@@ -1,0 +1,550 @@
+"use client";
+
+import { useEffect, useState, useMemo } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { toast } from "react-hot-toast";
+import {
+  HiOutlineArrowLeft,
+  HiOutlineClock,
+  HiOutlineMail,
+  HiOutlineUser,
+} from "react-icons/hi";
+import {
+  getSessionReport,
+  AnsweredQuestion,
+  SessionReport,
+  RiskEvent,
+} from "@/lib/actions/report/actions";
+import { scoreSession } from "@/lib/actions/report/score";
+import { RiskScoreBadge } from "@/components/RiskScoreBadge";
+import { RiskTimeline } from "@/components/RiskTimeline";
+import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
+import StatsSkeleton from "@/components/ui/Skeleton/StatsSkeleton";
+import TimelineSkeleton from "@/components/ui/Skeleton/TimelineSkeleton";
+import QuestionsSkeleton from "@/components/ui/Skeleton/QuestionsSkeleton";
+
+const statusColors: Record<string, string> = {
+  INVITED: "bg-yellow-500/10 text-yellow-500",
+  IN_PROGRESS: "bg-blue-500/10 text-blue-500",
+  SUBMITTED: "bg-green-500/10 text-green-500",
+  FLAGGED: "bg-red-500/10 text-red-500",
+};
+
+export default function SessionReportPage() {
+  const params = useParams();
+  const router = useRouter();
+  const orgId = params.orgId as string;
+  const jobId = params.jobId as string;
+  const interviewId = params.interviewId as string;
+  const sessionId = params.sessionId as string;
+
+  const [report, setReport] = useState<SessionReport | null>(null);
+
+  // Loading & Fetching
+  const [isInitialLoad, setIsInitialLoad] = useState(true);
+
+  // Pagination & Filtering
+  const [eventPage, setEventPage] = useState(1);
+  const [eventLimit, setEventLimit] = useState(10);
+  const [severityFilter, setSeverityFilter] = useState("ALL");
+
+  // Custom Scoring State
+  const [scores, setScores] = useState<Record<string, number>>({});
+  const [isScoring, setIsScoring] = useState(false);
+
+  // Used to prevent re-initializing scores on page changes
+  const [scoresInitialized, setScoresInitialized] = useState(false);
+
+  const loadReport = async () => {
+    // Only show full page spinner on initial load
+    if (!report) setIsInitialLoad(true);
+    const res = await getSessionReport(orgId, jobId, interviewId, sessionId);
+    if (res.success && res.data) {
+      setReport(res.data);
+      if (!scoresInitialized) {
+        const initialScores: Record<string, number> = {};
+        res.data.questions.forEach((q) => {
+          if (q.score !== null && q.score !== undefined) {
+            initialScores[q.id] = q.score;
+          } else if (
+            res.data!.isGraded &&
+            (q.type === "MCQ" || q.type === "MULTI_SELECT")
+          ) {
+            const ansString = Array.isArray(q.answer)
+              ? q.answer.join(", ")
+              : (q.answer ?? "");
+            let isCorrect = false;
+            if (q.correctAnswers && q.correctAnswers.length > 0) {
+              if (q.type === "MCQ") {
+                isCorrect = Array.isArray(q.answer)
+                  ? q.answer.some((a) => q.correctAnswers!.includes(a))
+                  : q.correctAnswers.includes(ansString);
+              } else if (q.type === "MULTI_SELECT") {
+                const candidateAnswers = Array.isArray(q.answer)
+                  ? q.answer
+                  : [ansString];
+                isCorrect =
+                  q.correctAnswers.length === candidateAnswers.length &&
+                  q.correctAnswers.every((a) => candidateAnswers.includes(a));
+              }
+            }
+            if (isCorrect) initialScores[q.id] = q.points ?? 10;
+          }
+        });
+        setScores(initialScores);
+        setScoresInitialized(true);
+      }
+    } else {
+      toast.error(res.error ?? "Report not found");
+      router.back();
+    }
+    setIsInitialLoad(false);
+  };
+
+  useEffect(() => {
+    loadReport();
+  }, [orgId, jobId, interviewId, sessionId]);
+
+  const handleSeverityChange = (val: string) => {
+    setSeverityFilter(val);
+    setEventPage(1);
+  };
+
+  const {
+    paginatedEvents,
+    totalFilteredPages,
+    totalFilteredEvents,
+    validPage,
+  } = useMemo(() => {
+    if (!report || !report.riskEvents)
+      return {
+        paginatedEvents: [],
+        totalFilteredPages: 1,
+        totalFilteredEvents: 0,
+        validPage: 1,
+      };
+
+    // 1. Filter
+    let filtered = report.riskEvents;
+    if (severityFilter !== "ALL") {
+      filtered = filtered.filter((e) => e.severity === severityFilter);
+    }
+
+    // 2. Count
+    const count = filtered.length;
+    const pages = Math.ceil(count / eventLimit) || 1;
+
+    // 3. Clamp Page (Handles edge case where filter reduces pages below current page)
+    const clampedPage = Math.max(1, Math.min(eventPage, pages));
+
+    // 4. Slice
+    const startIndex = (clampedPage - 1) * eventLimit;
+    const paginated = filtered.slice(startIndex, startIndex + eventLimit);
+
+    return {
+      paginatedEvents: paginated,
+      totalFilteredPages: pages,
+      totalFilteredEvents: count,
+      validPage: clampedPage,
+    };
+  }, [report, severityFilter, eventPage, eventLimit]);
+
+  const formatDuration = (seconds: number) => {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m}m ${s}s`;
+  };
+
+  if (isInitialLoad || !report) {
+    return (
+      <div>
+        <button
+          onClick={() => router.back()}
+          className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition mb-6"
+        >
+          <HiOutlineArrowLeft className="w-4 h-4" />
+          Back
+        </button>
+
+        <PageHeaderSkeleton />
+        <StatsSkeleton />
+        <TimelineSkeleton />
+        <QuestionsSkeleton />
+      </div>
+    );
+  }
+
+  const severityCounts = report.severityCounts ?? {};
+
+  return (
+    <div>
+      <button
+        onClick={() => router.back()}
+        className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition mb-6"
+      >
+        <HiOutlineArrowLeft className="w-4 h-4" />
+        Back
+      </button>
+
+      {/* Header */}
+      <div className="flex items-start justify-between mb-8">
+        <div>
+          <h1 className="text-2xl font-bold text-[var(--color-text)]">
+            Session Report
+          </h1>
+          <p className="text-[var(--color-text-secondary)] mt-1">
+            {report.interviewTitle} · {report.jobTitle}
+          </p>
+        </div>
+        <span
+          className={`px-3 py-1 rounded-full text-xs font-medium ${
+            statusColors[report.status] ?? "bg-gray-500/10 text-gray-400"
+          }`}
+        >
+          {report.status}
+        </span>
+      </div>
+
+      {/* Top Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+        {/* Candidate Info */}
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 flex items-center justify-center">
+              <HiOutlineUser className="w-5 h-5 text-indigo-500" />
+            </div>
+            <div>
+              <p className="font-semibold text-[var(--color-text)]">
+                {report.candidateName}
+              </p>
+              <p className="text-xs text-[var(--color-text-secondary)] flex items-center gap-1">
+                <HiOutlineMail className="w-3 h-3" />
+                {report.candidateEmail}
+              </p>
+            </div>
+          </div>
+          {report.duration !== null && (
+            <p className="text-sm text-[var(--color-text-secondary)] flex items-center gap-1">
+              <HiOutlineClock className="w-3.5 h-3.5" />
+              Duration: {formatDuration(report.duration)}
+            </p>
+          )}
+        </div>
+
+        {/* Risk Score */}
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center justify-center">
+          <RiskScoreBadge score={report.riskScore} size="lg" />
+        </div>
+
+        {/* Event Summary */}
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+          <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3">
+            Event Summary
+          </h3>
+          <div className="space-y-2">
+            {(["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const).map((sev) => {
+              const count = severityCounts[sev] ?? 0;
+              if (count === 0) return null;
+              const colors: Record<string, string> = {
+                CRITICAL: "text-red-500",
+                HIGH: "text-orange-500",
+                MEDIUM: "text-yellow-500",
+                LOW: "text-green-500",
+              };
+              return (
+                <div
+                  key={sev}
+                  className="flex items-center justify-between text-sm"
+                >
+                  <span className={`font-medium ${colors[sev]}`}>{sev}</span>
+                  <span className="text-[var(--color-text)] font-semibold">
+                    {count}
+                  </span>
+                </div>
+              );
+            })}
+            {report.riskEvents.length === 0 && (
+              <p className="text-sm text-[var(--color-text-secondary)]">
+                No events
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Interview Score Card */}
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex flex-col justify-center">
+          <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-2">
+            Interview Score
+          </h3>
+          <div className="flex items-baseline gap-1">
+            <span className="text-3xl font-bold text-[var(--color-text)]">
+              {report.manualScore !== null
+                ? report.manualScore
+                : report.maxScore
+                  ? Math.round(
+                      ((report.verifiedScore || 0) / report.maxScore) * 100,
+                    )
+                  : "—"}
+            </span>
+            <span className="text-lg text-[var(--color-text-secondary)] font-medium">
+              %
+            </span>
+          </div>
+          {report.manualScore !== null ? (
+            <p className="text-[10px] text-green-500 font-medium mt-1 uppercase tracking-tight">
+              Verified by Admin
+            </p>
+          ) : report.isGraded ? (
+            <p className="text-[10px] text-blue-500 font-medium mt-1 uppercase tracking-tight">
+              Auto-Graded
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Timeline */}
+      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-5 gap-4">
+          <h2 className="text-lg font-semibold text-[var(--color-text)]">
+            Risk Events Timeline ({report.totalRiskEvents})
+          </h2>
+          <select
+            value={severityFilter}
+            onChange={(e) => handleSeverityChange(e.target.value)}
+            className="px-3 py-2 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:outline-none transition cursor-pointer"
+          >
+            <option value="ALL">All Severities</option>
+            <option value="HIGH">High</option>
+            <option value="MEDIUM">Medium</option>
+            <option value="LOW">Low</option>
+          </select>
+        </div>
+
+        <div className="relative">
+          <RiskTimeline events={paginatedEvents} />
+        </div>
+
+        {/* Pagination Controls */}
+        {totalFilteredEvents > 0 && (
+          <div className="flex items-center justify-between mt-6 pt-4 border-t border-[var(--color-border)]">
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              Showing{" "}
+              <span className="font-semibold text-[var(--color-text)]">
+                {totalFilteredEvents === 0
+                  ? 0
+                  : (validPage - 1) * eventLimit + 1}
+              </span>{" "}
+              to{" "}
+              <span className="font-semibold text-[var(--color-text)]">
+                {Math.min(validPage * eventLimit, totalFilteredEvents)}
+              </span>{" "}
+              of{" "}
+              <span className="font-semibold text-[var(--color-text)]">
+                {totalFilteredEvents}
+              </span>{" "}
+              events
+            </p>
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <label className="text-sm text-[var(--color-text-secondary)]">
+                  Items:
+                </label>
+                <select
+                  value={eventLimit}
+                  onChange={(e) => {
+                    setEventLimit(Number(e.target.value));
+                    setEventPage(1);
+                  }}
+                  className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-md px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setEventPage((p) => Math.max(1, p - 1))}
+                  disabled={validPage <= 1}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                >
+                  Previous
+                </button>
+                <p className="text-sm text-[var(--color-text)] font-medium px-2">
+                  {validPage} / {totalFilteredPages}
+                </p>
+                <button
+                  onClick={() =>
+                    setEventPage((p) => Math.min(totalFilteredPages, p + 1))
+                  }
+                  disabled={validPage >= totalFilteredPages}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Answers & Scoring section */}
+      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6">
+        <div className="flex items-center justify-between mb-5">
+          <div className="flex items-center gap-4">
+            <h2 className="text-lg font-semibold text-[var(--color-text)]">
+              Interview Submission
+            </h2>
+            {report.manualScore !== null && (
+              <span className="text-sm font-medium bg-green-500/10 text-green-500 px-3 py-1 rounded-full border border-green-500/20">
+                Verified: {report.manualScore}%
+              </span>
+            )}
+            {report.isGraded && (
+              <span className="text-sm font-medium bg-blue-500/10 text-blue-500 px-3 py-1 rounded-full border border-blue-500/20">
+                Auto: {report.verifiedScore ?? 0} / {report.maxScore ?? 0}
+              </span>
+            )}
+          </div>
+          <button
+            onClick={async () => {
+              if (isScoring) return;
+              setIsScoring(true);
+
+              const res = await scoreSession(
+                orgId,
+                jobId,
+                interviewId,
+                sessionId,
+                scores,
+              );
+              if (res.success) {
+                toast.success(`Score saved: ${res.data?.interviewScore}%`);
+                // Update local state to reflect change immediately
+                setReport((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        manualScore:
+                          res.data?.interviewScore ?? prev.manualScore,
+                        isGraded: true, // Mark as graded if it wasn't
+                      }
+                    : null,
+                );
+              } else {
+                toast.error(res.error ?? "Failed to save score");
+              }
+              setIsScoring(false);
+            }}
+            disabled={isScoring}
+            className="px-4 py-2 bg-[var(--color-primary)] text-white rounded-lg text-sm font-medium hover:bg-opacity-90 transition disabled:opacity-50"
+          >
+            {isScoring ? "Saving..." : "Save Scores"}
+          </button>
+        </div>
+
+        {report.questions.length === 0 ? (
+          <p className="text-[var(--color-text-secondary)] text-sm">
+            No questions were configured for this interview.
+          </p>
+        ) : (
+          <div className="space-y-6">
+            {report.questions.map((q, idx) => {
+              const ansString = Array.isArray(q.answer)
+                ? q.answer.join(", ")
+                : (q.answer ?? "No answer provided");
+
+              let autoVerify = null;
+              if (
+                (q.type === "MCQ" || q.type === "MULTI_SELECT") &&
+                q.correctAnswers &&
+                q.correctAnswers.length > 0
+              ) {
+                let isCorrect = false;
+                if (q.type === "MCQ") {
+                  isCorrect = Array.isArray(q.answer)
+                    ? q.answer.some((a) => q.correctAnswers!.includes(a))
+                    : q.correctAnswers.includes(ansString);
+                } else if (q.type === "MULTI_SELECT") {
+                  const candidateAnswers = Array.isArray(q.answer)
+                    ? q.answer
+                    : [ansString];
+                  // Must contain all correct answers and no extra incorrect answers
+                  isCorrect =
+                    q.correctAnswers.length === candidateAnswers.length &&
+                    q.correctAnswers.every((a) => candidateAnswers.includes(a));
+                }
+
+                autoVerify = isCorrect ? (
+                  <span className="text-xs font-semibold text-green-500 bg-green-500/10 px-2 py-0.5 rounded-full ml-3">
+                    Correct
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-red-500 bg-red-500/10 px-2 py-0.5 rounded-full ml-3">
+                    Incorrect
+                  </span>
+                );
+              }
+
+              return (
+                <div
+                  key={q.id}
+                  className="p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)]"
+                >
+                  <div className="flex justify-between items-start mb-2">
+                    <div>
+                      <span className="text-xs font-semibold text-[var(--color-text-secondary)] tracking-wider uppercase">
+                        Q{idx + 1} • {q.type} • {q.points ?? 10}pt
+                      </span>
+                      <h3 className="text-md font-medium text-[var(--color-text)] mt-1">
+                        {q.text} {autoVerify}
+                      </h3>
+                    </div>
+
+                    {/* Scoring Input */}
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-[var(--color-text-secondary)]">
+                        Score:
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={q.points ?? 10}
+                        value={scores[q.id] ?? ""}
+                        onChange={(e) => {
+                          let val = parseInt(e.target.value);
+                          if (isNaN(val)) val = 0;
+
+                          // Clamp between 0 and max points locally for good UX
+                          const maxPts = q.points ?? 10;
+                          val = Math.max(0, Math.min(maxPts, val));
+
+                          setScores((s) => ({
+                            ...s,
+                            [q.id]: val,
+                          }));
+                        }}
+                        className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-md px-2 py-1 w-16 text-center text-sm text-[var(--color-text)] focus:outline-none focus:border-[var(--color-primary)]"
+                        placeholder={`/${q.points ?? 10}`}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 p-3 rounded-lg bg-[var(--color-bg-tertiary)] border border-[var(--color-border)]">
+                    <span className="text-xs text-[var(--color-text-secondary)] uppercase block mb-1">
+                      Candidate's Answer
+                    </span>
+                    <pre className="text-sm text-[var(--color-text)] whitespace-pre-wrap font-mono relative overflow-x-auto">
+                      {ansString}
+                    </pre>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

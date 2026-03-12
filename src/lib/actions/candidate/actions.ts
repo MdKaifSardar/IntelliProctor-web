@@ -1,0 +1,291 @@
+"use server";
+
+import { adminDb } from "@/lib/db/db";
+import { requireRole } from "@/lib/activity/org";
+import { getCurrentUser } from "@/lib/activity/auth";
+import { FieldValue } from "firebase-admin/firestore";
+
+interface ActionResult<T = null> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
+
+// ─── Join Code Generator ────────────────────────────
+
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I to avoid confusion
+const CODE_EXPIRY_HOURS = 48;
+
+async function generateUniqueJoinCode(): Promise<string> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const suffix = Array.from(
+      { length: 6 },
+      () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)],
+    ).join("");
+    const code = `IP-${suffix}`;
+
+    // Ensure uniqueness in the lookup collection
+    const existing = await adminDb.doc(`interview_codes/${code}`).get();
+    if (!existing.exists) return code;
+  }
+  throw new Error("Failed to generate unique join code after 10 attempts");
+}
+
+// ─── Invite Single Candidate ────────────────────────
+
+export async function inviteCandidate(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  candidateEmail: string,
+  candidateName?: string,
+): Promise<ActionResult<{ sessionId: string; joinCode: string }>> {
+  try {
+    const { uid } = await requireRole(orgId, [
+      "ORG_OWNER",
+      "ORG_ADMIN",
+      "HIRING_MANAGER",
+    ]);
+
+    const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`;
+
+    // Check interview exists
+    const interviewDoc = await adminDb.doc(path).get();
+    if (!interviewDoc.exists)
+      return { success: false, error: "Interview not found" };
+
+    const normalizedEmail = candidateEmail.toLowerCase();
+
+    // The uniqueness check ("already invited") has been removed to allow multiple
+    // sessions (e.g. for retakes) for the same candidate email.
+    // Each invite will simply generate a new Session Document with a unique Session ID
+    // and unique 6-digit Join Code.
+
+    // Generate a unique human-readable join code
+    const joinCode = await generateUniqueJoinCode();
+
+    // Code expires 48h from now
+    const expiresAt = new Date();
+    expiresAt.setHours(expiresAt.getHours() + CODE_EXPIRY_HOURS);
+
+    // Create session doc with join code
+    const sessionRef = adminDb.collection(`${path}/sessions`).doc();
+    await sessionRef.set({
+      candidate_email: normalizedEmail,
+      candidate_name: candidateName ?? candidateEmail.split("@")[0],
+      status: "INVITED",
+      join_code: joinCode,
+      code_expires_at: expiresAt,
+      risk_score: null,
+      risk_events: [],
+      invited_by: uid,
+      created_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp(),
+    });
+
+    // Write reverse-lookup doc for fast Flutter code resolution
+    await adminDb.doc(`interview_codes/${joinCode}`).set({
+      org_id: orgId,
+      job_id: jobId,
+      interview_id: interviewId,
+      session_id: sessionRef.id,
+      candidate_email: normalizedEmail,
+      expires_at: expiresAt,
+    });
+
+    // Send in-app notification with the join code (if candidate has an account)
+    const candidateQuery = await adminDb
+      .collection("users")
+      .where("email", "==", normalizedEmail)
+      .limit(1)
+      .get();
+
+    if (!candidateQuery.empty) {
+      const candidateUid = candidateQuery.docs[0].id;
+      const orgDoc = await adminDb.doc(`organizations/${orgId}`).get();
+      const orgName = orgDoc.data()?.name ?? "An organization";
+      const intData = interviewDoc.data()!;
+
+      await adminDb
+        .collection(`users/${candidateUid}/notifications`)
+        .doc()
+        .set({
+          type: "INTERVIEW_INVITE",
+          title: "New Interview Invitation",
+          message: `${orgName} invited you to "${intData.title}". Your interview code: ${joinCode}`,
+          join_code: joinCode,
+          link: `/dashboard`,
+          read: false,
+          created_at: FieldValue.serverTimestamp(),
+        });
+    }
+
+    return { success: true, data: { sessionId: sessionRef.id, joinCode } };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to invite";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── Bulk Invite Candidates ─────────────────────────
+
+interface BulkInviteResult {
+  invited: number;
+  skipped: string[];
+  failed: string[];
+}
+
+export async function bulkInviteCandidates(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  emails: string[],
+): Promise<ActionResult<BulkInviteResult>> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+
+    let invited = 0;
+    const skipped: string[] = [];
+    const failed: string[] = [];
+
+    for (const email of emails) {
+      const result = await inviteCandidate(orgId, jobId, interviewId, email);
+      if (result.success) {
+        invited++;
+      } else if (result.error?.includes("already invited")) {
+        skipped.push(email);
+      } else {
+        failed.push(email);
+      }
+    }
+
+    return { success: true, data: { invited, skipped, failed } };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Bulk invite failed";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── List Sessions (Candidates) for an Interview ────
+
+interface SessionListItem {
+  id: string;
+  candidateEmail: string;
+  candidateName: string;
+  status: string;
+  riskScore: number | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  duration: number | null;
+}
+
+export interface PaginatedSessions {
+  items: SessionListItem[];
+  totalCount: number;
+  totalPages: number;
+  currentPage: number;
+}
+
+export async function listSessions(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  page: number = 1,
+  limit: number = 10,
+  search: string = "",
+  statusFilter: string = "ALL",
+  sortField: string = "startedAt",
+  sortDirection: "asc" | "desc" = "desc",
+): Promise<ActionResult<PaginatedSessions>> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+
+    const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
+    const snap = await adminDb
+      .collection(path)
+      .orderBy("created_at", "desc")
+      .get();
+
+    let sessions = snap.docs.map((doc) => {
+      const d = doc.data();
+
+      const startedAt = d.started_at?.toDate?.()?.toISOString?.() ?? null;
+      const completedAt = d.completed_at?.toDate?.()?.toISOString?.() ?? null;
+
+      let duration: number | null = null;
+      if (startedAt && completedAt) {
+        duration = Math.round(
+          (new Date(completedAt).getTime() - new Date(startedAt).getTime()) /
+            1000,
+        );
+      }
+
+      return {
+        id: doc.id,
+        candidateEmail: d.candidate_email,
+        candidateName: d.candidate_name ?? "",
+        status: d.status,
+        riskScore: d.risk_score ?? null,
+        startedAt,
+        completedAt,
+        duration: d.duration ?? duration,
+      };
+    });
+
+    // 1. Filter by Status
+    if (statusFilter !== "ALL") {
+      sessions = sessions.filter((s) => s.status === statusFilter);
+    }
+
+    // 2. Filter by Search (Case-insensitive match on email or name)
+    if (search.trim() !== "") {
+      const q = search.toLowerCase().trim();
+      sessions = sessions.filter(
+        (s) =>
+          s.candidateEmail.toLowerCase().includes(q) ||
+          s.candidateName.toLowerCase().includes(q),
+      );
+    }
+
+    // 3. Sorting
+    sessions.sort((a, b) => {
+      let valA: any = a[sortField as keyof typeof a];
+      let valB: any = b[sortField as keyof typeof b];
+
+      // Handle nulls: always push nulls to the bottom regardless of sort direction
+      if (valA === null && valB !== null) return 1;
+      if (valA !== null && valB === null) return -1;
+      if (valA === null && valB === null) return 0;
+
+      if (typeof valA === "string" && typeof valB === "string") {
+        return sortDirection === "asc"
+          ? valA.localeCompare(valB)
+          : valB.localeCompare(valA);
+      }
+
+      if (valA < valB) return sortDirection === "asc" ? -1 : 1;
+      if (valA > valB) return sortDirection === "asc" ? 1 : -1;
+      return 0;
+    });
+
+    // 4. Pagination Slicing
+    const totalCount = sessions.length;
+    const totalPages = Math.ceil(totalCount / limit);
+    const validPage = Math.max(1, Math.min(page, totalPages || 1));
+    const startIndex = (validPage - 1) * limit;
+    const paginatedItems = sessions.slice(startIndex, startIndex + limit);
+
+    return {
+      success: true,
+      data: {
+        items: paginatedItems,
+        totalCount,
+        totalPages,
+        currentPage: validPage,
+      },
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to list sessions";
+    return { success: false, error: msg };
+  }
+}

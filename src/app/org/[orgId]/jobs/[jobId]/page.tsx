@@ -1,0 +1,877 @@
+"use client";
+
+import { useEffect, useState, useCallback } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { toast } from "react-hot-toast";
+import {
+  HiOutlineArrowLeft,
+  HiOutlinePlus,
+  HiOutlineClipboardCheck,
+  HiOutlineCalendar,
+  HiOutlineUsers,
+  HiOutlineCog,
+  HiOutlineUserAdd,
+  HiOutlineX,
+  HiOutlineChevronDown,
+} from "react-icons/hi";
+import ConfirmModal from "@/components/ConfirmModal";
+import { useAppSelector } from "@/store/hooks";
+import {
+  getJob,
+  updateJobStatus,
+  assignManager,
+  unassignManager,
+} from "@/lib/actions/job/actions";
+import {
+  listInterviews,
+  createInterview,
+} from "@/lib/actions/interview/actions";
+import { listOrgMembers } from "@/lib/actions/org/actions";
+
+interface JobDetail {
+  id: string;
+  title: string;
+  description: string;
+  department: string;
+  location: string;
+  remote: boolean;
+  status: string;
+  assignedManagers: string[];
+  interviewCount: number;
+}
+
+interface Interview {
+  id: string;
+  title: string;
+  status: string;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  candidateCount: number;
+}
+
+interface OrgMember {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: string;
+}
+
+const statusColors: Record<string, string> = {
+  DRAFT: "bg-gray-500/10 text-gray-400",
+  ACTIVE: "bg-green-500/10 text-green-500",
+  SCHEDULED: "bg-blue-500/10 text-blue-500",
+  COMPLETED: "bg-purple-500/10 text-purple-500",
+  PAUSED: "bg-yellow-500/10 text-yellow-500",
+  CLOSED: "bg-red-500/10 text-red-500",
+  ARCHIVED: "bg-gray-500/10 text-gray-400",
+};
+
+type ConfirmTarget =
+  | { type: "unassign"; uid: string; name: string }
+  | { type: "closeJob" };
+
+export default function JobDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const orgId = params.orgId as string;
+  const jobId = params.jobId as string;
+  const currentRole = useAppSelector((s) => s.organization.currentRole);
+
+  const [job, setJob] = useState<JobDetail | null>(null);
+  const [interviews, setInterviews] = useState<Interview[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [showCreateInterview, setShowCreateInterview] = useState(false);
+  const [newInterviewTitle, setNewInterviewTitle] = useState("");
+  const [newInterviewStart, setNewInterviewStart] = useState("");
+  const [newInterviewEnd, setNewInterviewEnd] = useState("");
+  const [createBusy, setCreateBusy] = useState(false);
+  const [orgMembers, setOrgMembers] = useState<OrgMember[]>([]);
+  const [showAssignDropdown, setShowAssignDropdown] = useState(false);
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(
+    null,
+  );
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  // Advanced config state
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [cfgActiveModules, setCfgActiveModules] = useState<string[]>([
+    "face",
+    "object",
+    "audio",
+  ]);
+  const [cfgForbiddenObjects, setCfgForbiddenObjects] = useState<string[]>([
+    "cell phone",
+    "book",
+  ]);
+  const [cfgConfidence, setCfgConfidence] = useState(0.5);
+  const [cfgAudioEnabled, setCfgAudioEnabled] = useState(true);
+  const [cfgNoiseSensitivity, setCfgNoiseSensitivity] = useState(0.01);
+  const [cfgGazeSensitivity, setCfgGazeSensitivity] = useState(0.2);
+  const [cfgFaceTimeout, setCfgFaceTimeout] = useState(1);
+  const [cfgAlertCooldown, setCfgAlertCooldown] = useState(2);
+  const [cfgWeights, setCfgWeights] = useState({
+    phone: 1.0,
+    multiple_faces: 0.8,
+    no_face: 0.6,
+    gaze: 0.5,
+    audio: 0.7,
+    headphone: 0.9,
+  });
+
+  const AVAILABLE_FORBIDDEN_OBJECTS = [
+    "cell phone",
+    "book",
+    "headphone",
+    "headset",
+    "tablet",
+    "laptop",
+    "smart watch",
+  ];
+
+  const toggleForbiddenObject = (obj: string) => {
+    setCfgForbiddenObjects((prev) =>
+      prev.includes(obj) ? prev.filter((o) => o !== obj) : [...prev, obj],
+    );
+  };
+
+  const toggleModule = (mod: string) => {
+    setCfgActiveModules((prev) =>
+      prev.includes(mod) ? prev.filter((m) => m !== mod) : [...prev, mod],
+    );
+  };
+
+  const isAdmin = currentRole === "ORG_OWNER" || currentRole === "ORG_ADMIN";
+
+  const loadData = async () => {
+    setIsLoading(true);
+    const [jobRes, intRes, membersRes] = await Promise.all([
+      getJob(orgId, jobId),
+      listInterviews(orgId, jobId),
+      listOrgMembers(orgId),
+    ]);
+    if (jobRes.success && jobRes.data) setJob(jobRes.data);
+    else {
+      toast.error(jobRes.error ?? "Job not found");
+      router.push(`/org/${orgId}/jobs`);
+      return;
+    }
+    if (intRes.success && intRes.data) setInterviews(intRes.data);
+    if (membersRes.success && membersRes.data) setOrgMembers(membersRes.data);
+    setIsLoading(false);
+  };
+
+  // Available HMs = org members with HIRING_MANAGER role who are NOT already assigned
+  const availableManagers = orgMembers.filter(
+    (m) =>
+      m.role === "HIRING_MANAGER" && !job?.assignedManagers?.includes(m.uid),
+  );
+
+  // Assigned HMs resolved to member info
+  const assignedManagerDetails = orgMembers.filter((m) =>
+    job?.assignedManagers?.includes(m.uid),
+  );
+
+  const handleAssign = async (managerUid: string) => {
+    setAssignBusy(true);
+    const res = await assignManager(orgId, jobId, managerUid);
+    if (res.success) {
+      toast.success("Manager assigned");
+      loadData();
+    } else {
+      toast.error(res.error ?? "Failed to assign");
+    }
+    setAssignBusy(false);
+    setShowAssignDropdown(false);
+  };
+
+  // Destructive actions only set the confirm target — never call server actions directly
+  const requestUnassign = (uid: string, name: string) => {
+    setConfirmTarget({ type: "unassign", uid, name });
+  };
+
+  useEffect(() => {
+    loadData();
+  }, [orgId, jobId]);
+
+  const handleStatusChange = async (newStatus: string) => {
+    // Intercept CLOSED — requires confirmation
+    if (newStatus === "CLOSED") {
+      setConfirmTarget({ type: "closeJob" });
+      return;
+    }
+    const result = await updateJobStatus(
+      orgId,
+      jobId,
+      newStatus as "DRAFT" | "ACTIVE" | "PAUSED" | "CLOSED",
+    );
+    if (result.success) {
+      toast.success("Status updated");
+      loadData();
+    } else {
+      toast.error(result.error ?? "Failed to update status");
+    }
+  };
+
+  // The ONLY place destructive server actions are called
+  const executeConfirmedAction = useCallback(async () => {
+    if (!confirmTarget) return;
+    setConfirmBusy(true);
+    try {
+      if (confirmTarget.type === "unassign") {
+        const res = await unassignManager(orgId, jobId, confirmTarget.uid);
+        if (res.success) {
+          toast.success("Manager removed");
+          loadData();
+        } else {
+          toast.error(res.error ?? "Failed to remove manager");
+        }
+      } else if (confirmTarget.type === "closeJob") {
+        const result = await updateJobStatus(orgId, jobId, "CLOSED");
+        if (result.success) {
+          toast.success("Job closed");
+          loadData();
+        } else {
+          toast.error(result.error ?? "Failed to close job");
+        }
+      }
+    } finally {
+      setConfirmBusy(false);
+      setConfirmTarget(null);
+    }
+  }, [confirmTarget, orgId, jobId]);
+
+  const handleCreateInterview = async () => {
+    if (!newInterviewTitle.trim()) {
+      toast.error("Title is required");
+      return;
+    }
+    setCreateBusy(true);
+    const result = await createInterview(orgId, jobId, {
+      title: newInterviewTitle.trim(),
+      scheduled_start: newInterviewStart || undefined,
+      scheduled_end: newInterviewEnd || undefined,
+      ...(showAdvanced
+        ? {
+            config: {
+              active_modules: cfgActiveModules,
+              forbidden_objects: cfgForbiddenObjects,
+              confidence_threshold: cfgConfidence,
+              audio_enabled: cfgAudioEnabled,
+              noise_sensitivity: cfgNoiseSensitivity,
+              gaze_sensitivity: cfgGazeSensitivity,
+              face_absence_timeout: cfgFaceTimeout,
+              alert_cooldown: cfgAlertCooldown,
+              risk_weights: cfgWeights,
+            },
+          }
+        : {}),
+    });
+    if (result.success) {
+      toast.success("Interview created");
+      setShowCreateInterview(false);
+      setNewInterviewTitle("");
+      setNewInterviewStart("");
+      setNewInterviewEnd("");
+      setShowAdvanced(false);
+      loadData();
+    } else {
+      toast.error(result.error ?? "Failed");
+    }
+    setCreateBusy(false);
+  };
+
+  if (isLoading || !job) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <svg
+          className="animate-spin h-6 w-6 text-[var(--color-primary)]"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <circle
+            className="opacity-25"
+            cx="12"
+            cy="12"
+            r="10"
+            stroke="currentColor"
+            strokeWidth="4"
+          />
+          <path
+            className="opacity-75"
+            fill="currentColor"
+            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {/* Back + Header */}
+      <button
+        onClick={() => router.push(`/org/${orgId}/jobs`)}
+        className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition mb-6"
+      >
+        <HiOutlineArrowLeft className="w-4 h-4" />
+        Back to Jobs
+      </button>
+
+      <div className="flex items-start justify-between mb-8">
+        <div>
+          <h1 className="text-2xl font-bold text-[var(--color-text)]">
+            {job.title}
+          </h1>
+          <p className="text-[var(--color-text-secondary)] mt-1">
+            {[job.department, job.location, job.remote && "Remote"]
+              .filter(Boolean)
+              .join(" · ") || "No details"}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-medium ${
+              statusColors[job.status] ?? statusColors.DRAFT
+            }`}
+          >
+            {job.status}
+          </span>
+          {isAdmin && (
+            <select
+              value={job.status}
+              onChange={(e) => handleStatusChange(e.target.value)}
+              className="px-3 py-1.5 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
+            >
+              <option value="DRAFT">Draft</option>
+              <option value="ACTIVE">Active</option>
+              <option value="PAUSED">Paused</option>
+              <option value="CLOSED">Closed</option>
+            </select>
+          )}
+        </div>
+      </div>
+
+      {/* Description */}
+      {job.description && (
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8">
+          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3">
+            Description
+          </h2>
+          <p className="text-[var(--color-text)] whitespace-pre-wrap">
+            {job.description}
+          </p>
+        </div>
+      )}
+
+      {/* Assigned Managers Section (Admin only) */}
+      {isAdmin && (
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+              Assigned Hiring Managers
+            </h2>
+            <div className="relative">
+              <button
+                onClick={() => setShowAssignDropdown(!showAssignDropdown)}
+                disabled={availableManagers.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--color-primary)] border border-[var(--color-primary)]/20 hover:bg-[var(--color-primary)]/10 disabled:opacity-40 disabled:cursor-not-allowed transition"
+              >
+                <HiOutlineUserAdd className="w-3.5 h-3.5" />
+                Assign
+              </button>
+              {/* Dropdown */}
+              {showAssignDropdown && availableManagers.length > 0 && (
+                <div className="absolute right-0 top-full mt-1 w-64 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl shadow-xl z-20 py-1 max-h-48 overflow-y-auto">
+                  {availableManagers.map((m) => (
+                    <button
+                      key={m.uid}
+                      onClick={() => handleAssign(m.uid)}
+                      disabled={assignBusy}
+                      className="w-full text-left px-4 py-2.5 hover:bg-[var(--color-bg-tertiary)] transition"
+                    >
+                      <p className="text-sm font-medium text-[var(--color-text)]">
+                        {m.displayName || m.email}
+                      </p>
+                      <p className="text-xs text-[var(--color-text-secondary)]">
+                        {m.email}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {assignedManagerDetails.length === 0 ? (
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              No hiring managers assigned yet.
+              {availableManagers.length === 0
+                ? " Add members with the Hiring Manager role from the Members page first."
+                : " Click Assign to add one."}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {assignedManagerDetails.map((m) => (
+                <div
+                  key={m.uid}
+                  className="flex items-center justify-between bg-[var(--color-bg)] rounded-xl px-4 py-3 border border-[var(--color-border)]"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-[var(--color-text)]">
+                      {m.displayName || m.email}
+                    </p>
+                    <p className="text-xs text-[var(--color-text-secondary)]">
+                      {m.email}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() =>
+                      requestUnassign(m.uid, m.displayName || m.email)
+                    }
+                    className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 transition"
+                    title="Remove manager"
+                  >
+                    <HiOutlineX className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Interviews Section */}
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-lg font-semibold text-[var(--color-text)]">
+          Interviews ({interviews.length})
+        </h2>
+        {isAdmin && (
+          <button
+            onClick={() => setShowCreateInterview(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-medium text-sm hover:from-indigo-600 hover:to-violet-700 transition"
+          >
+            <HiOutlinePlus className="w-4 h-4" />
+            New Interview
+          </button>
+        )}
+      </div>
+
+      {interviews.length === 0 ? (
+        <div className="text-center py-12 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl">
+          <HiOutlineClipboardCheck className="w-10 h-10 text-[var(--color-text-secondary)] mx-auto mb-3 opacity-50" />
+          <p className="text-[var(--color-text-secondary)]">
+            No interviews yet
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {interviews.map((iv) => (
+            <button
+              key={iv.id}
+              onClick={() =>
+                router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
+              }
+              className="w-full text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 hover:border-[var(--color-primary)]/40 transition group"
+            >
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition">
+                  {iv.title}
+                </h3>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                    statusColors[iv.status] ?? statusColors.DRAFT
+                  }`}
+                >
+                  {iv.status}
+                </span>
+              </div>
+              <div className="flex items-center gap-4 text-sm text-[var(--color-text-secondary)]">
+                {iv.scheduledStart && (
+                  <span className="flex items-center gap-1">
+                    <HiOutlineCalendar className="w-3.5 h-3.5" />
+                    {new Date(iv.scheduledStart).toLocaleDateString()}
+                  </span>
+                )}
+                <span className="flex items-center gap-1">
+                  <HiOutlineUsers className="w-3.5 h-3.5" />
+                  {iv.candidateCount} candidate
+                  {iv.candidateCount !== 1 ? "s" : ""}
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Create Interview — Full-Screen Modal */}
+      {showCreateInterview && (
+        <div className="fixed inset-0 z-50 bg-[var(--color-bg)] flex flex-col">
+          {/* ── Sticky Header ── */}
+          <div className="shrink-0 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-6 py-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-bold text-[var(--color-text)]">
+                Create Interview
+              </h2>
+              <p className="text-sm text-[var(--color-text-secondary)] mt-0.5">
+                Configure your proctored interview session
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setShowCreateInterview(false);
+                setShowAdvanced(false);
+              }}
+              className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] transition"
+            >
+              <HiOutlineX className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* ── Scrollable Body ── */}
+          <div className="flex-1 overflow-y-auto p-6">
+            <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* ── Left Column: Basic Info ── */}
+              <div className="space-y-5">
+                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+                  <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">
+                    Basic Information
+                  </h3>
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                        Interview Title *
+                      </label>
+                      <input
+                        type="text"
+                        value={newInterviewTitle}
+                        onChange={(e) => setNewInterviewTitle(e.target.value)}
+                        placeholder="e.g. Technical Screening"
+                        className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                          Scheduled Start
+                        </label>
+                        <input
+                          type="datetime-local"
+                          value={newInterviewStart}
+                          onChange={(e) => setNewInterviewStart(e.target.value)}
+                          className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                          Scheduled End
+                        </label>
+                        <input
+                          type="datetime-local"
+                          value={newInterviewEnd}
+                          onChange={(e) => setNewInterviewEnd(e.target.value)}
+                          className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                {/* Detection Modules Card */}
+                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+                  <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">
+                    Detection Modules
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {["face", "object", "audio"].map((mod) => (
+                      <button
+                        key={mod}
+                        type="button"
+                        onClick={() => toggleModule(mod)}
+                        className={`px-4 py-2 rounded-xl text-sm font-medium border-2 transition ${
+                          cfgActiveModules.includes(mod)
+                            ? "bg-[var(--color-primary)]/10 border-[var(--color-primary)]/40 text-[var(--color-primary)]"
+                            : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
+                        }`}
+                      >
+                        {mod.charAt(0).toUpperCase() + mod.slice(1)} Detection
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Forbidden Objects Card */}
+                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+                  <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">
+                    Forbidden Objects
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {AVAILABLE_FORBIDDEN_OBJECTS.map((obj) => (
+                      <button
+                        key={obj}
+                        type="button"
+                        onClick={() => toggleForbiddenObject(obj)}
+                        className={`px-4 py-2 rounded-xl text-sm font-medium border-2 transition ${
+                          cfgForbiddenObjects.includes(obj)
+                            ? "bg-red-500/10 border-red-500/40 text-red-500"
+                            : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
+                        }`}
+                      >
+                        {obj}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* ── Right Column: Detection Config ── */}
+              <div className="space-y-5">
+                {/* Confidence Threshold */}
+                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+                  <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">
+                    Object Detection
+                  </h3>
+                  <div className="flex justify-between mb-2">
+                    <span className="text-sm text-[var(--color-text)]">
+                      Confidence Threshold
+                    </span>
+                    <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                      {(cfgConfidence * 100).toFixed(0)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.3"
+                    max="0.9"
+                    step="0.05"
+                    value={cfgConfidence}
+                    onChange={(e) =>
+                      setCfgConfidence(parseFloat(e.target.value))
+                    }
+                    className="w-full accent-[var(--color-primary)]"
+                  />
+                  <p className="text-xs text-[var(--color-text-secondary)] mt-1">
+                    Higher values reduce false positives but may miss some
+                    violations
+                  </p>
+                </div>
+
+                {/* Audio */}
+                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                      Audio Monitoring
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setCfgAudioEnabled(!cfgAudioEnabled)}
+                      className={`w-10 h-6 rounded-full transition relative ${
+                        cfgAudioEnabled
+                          ? "bg-[var(--color-primary)]"
+                          : "bg-[var(--color-border)]"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                          cfgAudioEnabled ? "left-[18px]" : "left-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                  {cfgAudioEnabled && (
+                    <div>
+                      <div className="flex justify-between mb-2">
+                        <span className="text-sm text-[var(--color-text)]">
+                          Noise Sensitivity
+                        </span>
+                        <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                          {cfgNoiseSensitivity.toFixed(3)}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0.005"
+                        max="0.05"
+                        step="0.005"
+                        value={cfgNoiseSensitivity}
+                        onChange={(e) =>
+                          setCfgNoiseSensitivity(parseFloat(e.target.value))
+                        }
+                        className="w-full accent-[var(--color-primary)]"
+                      />
+                      <p className="text-xs text-[var(--color-text-secondary)] mt-1">
+                        Lower values detect quieter background noise
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Face & Gaze */}
+                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-5">
+                  <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                    Face & Gaze
+                  </h3>
+                  <div>
+                    <div className="flex justify-between mb-2">
+                      <span className="text-sm text-[var(--color-text)]">
+                        Gaze Sensitivity
+                      </span>
+                      <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                        {cfgGazeSensitivity.toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.10"
+                      max="0.40"
+                      step="0.05"
+                      value={cfgGazeSensitivity}
+                      onChange={(e) =>
+                        setCfgGazeSensitivity(parseFloat(e.target.value))
+                      }
+                      className="w-full accent-[var(--color-primary)]"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between mb-2">
+                      <span className="text-sm text-[var(--color-text)]">
+                        Face Absence Timeout
+                      </span>
+                      <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                        {cfgFaceTimeout}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.5"
+                      max="5"
+                      step="0.5"
+                      value={cfgFaceTimeout}
+                      onChange={(e) =>
+                        setCfgFaceTimeout(parseFloat(e.target.value))
+                      }
+                      className="w-full accent-[var(--color-primary)]"
+                    />
+                  </div>
+                </div>
+
+                {/* Risk Scoring */}
+                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-4">
+                  <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                    Risk Scoring
+                  </h3>
+                  <div>
+                    <div className="flex justify-between mb-2">
+                      <span className="text-sm text-[var(--color-text)]">
+                        Alert Cooldown
+                      </span>
+                      <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                        {cfgAlertCooldown}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="1"
+                      max="10"
+                      step="1"
+                      value={cfgAlertCooldown}
+                      onChange={(e) =>
+                        setCfgAlertCooldown(parseInt(e.target.value))
+                      }
+                      className="w-full accent-[var(--color-primary)]"
+                    />
+                  </div>
+                  <div className="border-t border-[var(--color-border)] pt-4">
+                    <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3">
+                      Event Weights
+                    </p>
+                    <div className="space-y-3">
+                      {(
+                        [
+                          ["phone", "Phone"],
+                          ["multiple_faces", "Multiple Faces"],
+                          ["no_face", "No Face"],
+                          ["gaze", "Gaze Violation"],
+                          ["audio", "Audio Noise"],
+                          ["headphone", "Headphone"],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <div key={key}>
+                          <div className="flex justify-between mb-1">
+                            <span className="text-xs text-[var(--color-text-secondary)]">
+                              {label}
+                            </span>
+                            <span className="text-xs font-mono text-[var(--color-text)]">
+                              {cfgWeights[key].toFixed(1)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0"
+                            max="1"
+                            step="0.1"
+                            value={cfgWeights[key]}
+                            onChange={(e) =>
+                              setCfgWeights((prev) => ({
+                                ...prev,
+                                [key]: parseFloat(e.target.value),
+                              }))
+                            }
+                            className="w-full accent-[var(--color-primary)]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ── Sticky Footer ── */}
+          <div className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-6 py-4">
+            <div className="max-w-5xl mx-auto flex gap-3 justify-end">
+              <button
+                onClick={() => {
+                  setShowCreateInterview(false);
+                  setShowAdvanced(false);
+                }}
+                className="px-6 py-2.5 rounded-xl border border-[var(--color-border)] text-[var(--color-text)] font-medium hover:bg-[var(--color-bg-tertiary)] transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleCreateInterview}
+                disabled={createBusy}
+                className="px-8 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-semibold hover:from-indigo-600 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+              >
+                {createBusy ? "Creating…" : "Create Interview"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal — the ONLY gateway to destructive actions */}
+      <ConfirmModal
+        isOpen={confirmTarget !== null}
+        title={
+          confirmTarget?.type === "unassign"
+            ? `Remove ${confirmTarget.name}?`
+            : "Close this job?"
+        }
+        message={
+          confirmTarget?.type === "unassign"
+            ? `This manager will no longer have access to this job and its interviews.`
+            : "Closing a job is a significant action. No new interviews can be created for a closed job."
+        }
+        confirmLabel={
+          confirmTarget?.type === "unassign" ? "Remove" : "Close Job"
+        }
+        variant={confirmTarget?.type === "unassign" ? "warning" : "danger"}
+        isLoading={confirmBusy}
+        onConfirm={executeConfirmedAction}
+        onCancel={() => !confirmBusy && setConfirmTarget(null)}
+      />
+    </div>
+  );
+}

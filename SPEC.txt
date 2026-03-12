@@ -1,0 +1,665 @@
+AI PROCTORING SAAS – FRONTEND-WEB (NEXT.JS) ARCHITECTURE PROMPT (FINAL)
+=========================================================================
+
+I am building the @frontend-web application using Next.js for a
+production-grade SaaS AI Proctoring platform.
+
+This system must be:
+
+- Modular
+- Scalable
+- Production-ready
+- Cleanly organized
+- High cohesion, low coupling
+- Not overengineered
+- Easy to maintain long-term
+
+IMPORTANT ARCHITECTURAL CONSTRAINTS
+------------------------------------
+
+1) DO NOT use Next.js App Router route handlers (API routes).
+2) Use Server Actions ("use server") for all server-side logic.
+3) All business logic must live inside /lib (never inside components).
+4) Authentication must use Firebase Authentication ONLY.
+5) Redux must be used for state management (modular slices).
+6) Support both Dark and Light UI themes.
+7) Maintain strict org-scoped RBAC enforcement.
+8) Keep architecture clean and meaningful — no unnecessary abstractions.
+9) Use TailwindCSS for all styling. No vanilla CSS or CSS modules.
+10) All Firestore access MUST go through Server Actions (Firebase Admin SDK).
+   No client-side Firestore SDK. This eliminates the need for Firestore
+   Security Rules — all access control is enforced in Server Action code
+   via /lib/activity RBAC helpers.
+
+
+=================================================================
+CORE SYSTEM CONTEXT
+=================================================================
+
+This is a multi-organization SaaS system with TWO user audiences:
+
+1) ADMIN SIDE (Org management, hiring, reports)
+2) CANDIDATE SIDE (View interviews, calendar, history)
+
+ROLES:
+- ORG_OWNER
+- ORG_ADMIN
+- HIRING_MANAGER
+- CANDIDATE (not an org member — scoped to interviews they're invited to)
+
+Users may belong to multiple organizations.
+Candidates exist independently — they see interviews across all orgs that invited them.
+
+RBAC must always be enforced server-side.
+
+SCOPE BOUNDARY:
+- The web app handles everything UP TO the candidate clicking "Join Interview"
+- The actual proctored interview session is handled by the Flutter desktop app
+- Flutter app receives interview config data and candidate logs in separately
+- The web app resumes after the session to show results/reports
+
+
+=================================================================
+AUTHENTICATION & AUTHORIZATION
+=================================================================
+
+- Firebase Authentication ONLY.
+- No custom password logic.
+- Server Actions verify Firebase ID tokens via Firebase Admin SDK.
+- After login, the system checks the user's role:
+  - If user has org memberships → show Org Selector / Admin Dashboard
+  - If user has candidate sessions → show Candidate Dashboard
+  - If user has both → show a role picker or combined home
+
+All auth-related logic must be inside:
+
+/lib/activity
+  /auth
+  /org
+  /user
+
+The /lib/activity folder will handle:
+- Token verification (Firebase Admin SDK)
+- User identity resolution
+- Org membership validation
+- Role validation
+- RBAC enforcement helpers
+
+
+=================================================================
+DATA ACCESS & SECURITY MODEL
+=================================================================
+
+ALL Firestore reads/writes go through Server Actions using Firebase Admin SDK.
+Firebase Admin SDK bypasses Firestore Security Rules entirely.
+
+This means:
+- Security is enforced INSIDE Server Action code, not in Firestore rules
+- Every Server Action validates: auth token + org membership + role permission
+- No client-side Firestore SDK is used anywhere
+- No Firestore Security Rules file needed
+
+RBAC enforcement pattern (in every Server Action):
+
+  1) Verify Firebase ID token (is user authenticated?)
+  2) Resolve user identity (get uid, email)
+  3) Check org membership (does user belong to this org?)
+  4) Check role permission (does their role allow this action?)
+  5) Proceed or reject
+
+RATE LIMITING:
+- Firebase Auth handles login attempt rate limiting natively
+- Server Actions: simple per-user action throttle where needed
+  (e.g., max 20 candidate invites per minute — check timestamp of last action)
+- Invite tokens auto-expire, so spam invites self-destruct
+
+
+=================================================================
+FOLDER STRUCTURE (MANDATORY)
+=================================================================
+
+/components
+  - Shared reusable UI components
+
+/_components
+  - Route-scoped UI components
+  - Feature-specific components (dashboard-specific etc.)
+
+/lib
+  - All backend logic
+
+/lib/activity
+  - Authentication & authorization logic
+  - Org membership validation
+  - Role resolution
+  - Access control helpers
+
+/lib/actions
+  - All Server Actions ("use server")
+  - Separated by modules:
+    /org
+    /user
+    /recruiting-member
+    /job            — Job/role CRUD
+    /interview
+    /invite
+    /candidate
+    /session        — Session lifecycle (up to "Join" only)
+    /report         — Results & reporting
+
+/lib/models
+  - All data models
+  - Zod validation schemas
+  - Type definitions
+
+/lib/db
+  - Central Firebase Admin SDK setup
+  - Firestore initialization (admin-only, no client SDK)
+  - Token verification utilities
+
+/lib/utils
+  - Backend utilities
+  - Email service setup
+  - Logging helpers
+  - Token generation utilities
+  - External service integrations
+  - Organized into subfolders
+
+/utils
+  - Frontend utility functions
+  - UI helpers
+  - Formatters
+  - Constants
+  - Theme helpers
+  - AND
+  /utils/data
+    - Hardcoded reusable datasets
+    - Static configuration objects
+    - Reusable object maps
+
+
+=================================================================
+JOB / ROLE MANAGEMENT
+=================================================================
+
+Jobs are the top-level entity that interviews belong to.
+
+FLOW:
+1) Org creates a Job (e.g., "Senior Backend Engineer")
+2) Job holds metadata:
+   - title, description
+   - department (optional)
+   - location / remote flag
+   - status: DRAFT | ACTIVE | PAUSED | CLOSED
+   - assigned_managers: [uid]  (which Hiring Managers can view this job)
+   - created_by, created_at, updated_at
+   - org_id
+
+3) Interviews are created UNDER a specific Job
+   - Each Job can have multiple interviews (rounds)
+   - e.g., Job "Senior Backend Engineer" → Round 1, Round 2
+
+4) Candidates are invited to a specific Interview within a Job
+
+HIERARCHY:
+  Organization
+    └── Job (position)
+         └── Interview (round with detection config + time window)
+              └── Candidate Session (individual invite/attempt)
+
+PERMISSIONS:
+- ORG_OWNER / ORG_ADMIN: Create, edit, close jobs, assign managers
+- HIRING_MANAGER: View and manage only jobs assigned to them
+- Jobs must be org-scoped (no cross-org access)
+
+
+=================================================================
+ORGANIZATION DASHBOARD (ORG_OWNER, ORG_ADMIN)
+=================================================================
+
+Features:
+
+1) Member Management
+- View members
+- Add admins
+- Add recruiting members (HIRING_MANAGER)
+- Change roles
+- Remove members
+
+2) Invite Recruiting Members
+- Admin enters email + role
+- Server Action generates secure invite link
+- Link sent via email (or copied manually by admin for MVP)
+- Recruiter clicks link → signs up/logs in via Firebase
+- Server Action validates token + email match
+- Membership created under the org
+
+3) Job Management
+- Create new jobs/roles
+- Edit job details (title, description, department, location)
+- Change job status (DRAFT → ACTIVE → PAUSED → CLOSED)
+- Assign hiring managers to specific jobs
+- View all jobs with candidate/interview counts
+
+4) Interview Management (within a Job)
+- Create interview rounds under a specific job
+- Configure detection parameters per interview
+- Set time window (scheduled_start, scheduled_end, buffer)
+- View interview schedule / status
+
+5) Add Candidates to Specific Interview
+- Admin selects a Job → then an Interview under that job
+- Enter candidate emails individually or via CSV bulk upload
+- Candidate receives invite (in-app notification + optional email)
+- Candidate sees interview appear on their dashboard/calendar
+- Candidate session record created with status INVITED
+
+BULK CANDIDATE IMPORT:
+- Admin uploads a .csv file with candidate emails (one column)
+- Server Action parses, validates emails with Zod
+- Creates session records in Firestore batch write (up to 500 per batch)
+- Shows progress: "Added 47/50 candidates (3 duplicates skipped)"
+
+
+=================================================================
+HIRING MANAGER WORKFLOW (HIRING_MANAGER)
+=================================================================
+
+STEP-BY-STEP:
+
+1) ONBOARDING
+   - Receives invite link from ORG_OWNER/ORG_ADMIN
+   - Clicks link → signs up or logs in via Firebase
+   - Server Action validates invite token → membership created
+   - Lands on their dashboard
+
+2) DAILY WORKFLOW
+   - Logs in → sees list of ASSIGNED JOBS only
+   - Clicks a job → sees interviews under that job
+   - Clicks an interview → sees candidate list with:
+     • Session status (Invited, Joined, Completed, Flagged, etc.)
+     • Risk score (after completion)
+     • Scheduled date/time
+   - Can filter/search candidates by status, risk score, date
+
+3) REVIEWING RESULTS
+   - Click a candidate session → see detailed proctoring report:
+     • Overall risk score
+     • Timeline of risk events
+     • Session duration
+     • Status (Completed / Flagged / Terminated)
+   - Can flag candidates for review or mark as cleared
+
+4) PERMISSIONS (what they CANNOT do)
+   - Cannot create or edit jobs
+   - Cannot create interviews
+   - Cannot manage org members
+   - Cannot invite other hiring managers
+   - Cannot see jobs not assigned to them
+   - Cannot access other org data
+
+DASHBOARD FEATURES:
+- Assigned jobs list with status badges
+- Recent candidate sessions (latest results)
+- Quick stats: total candidates, flagged count, pending reviews
+- Notification bell: new results, flagged candidates
+
+
+=================================================================
+CANDIDATE DASHBOARD (CANDIDATE)
+=================================================================
+
+Candidates are NOT org members. They exist as independent users
+who see interviews across ALL organizations that invited them.
+
+FEATURES:
+
+1) Interview History
+   - List of all past and current interview sessions
+   - Each entry shows: Job title, Org name, Interview round,
+     Date, Status (Completed / Flagged / Missed / Upcoming)
+   - Click to view basic result summary (if org allows)
+
+2) Upcoming Interviews
+   - List of scheduled interviews sorted by date
+   - Each shows: Job title, Org name, Scheduled date/time,
+     Countdown timer, "Join" button
+   - "Join" button:
+     • DISABLED if outside the time window (shows countdown)
+     • ENABLED during the scheduled window
+     • Opens/launches the Flutter desktop app for proctoring
+
+3) Calendar View
+   - Month/week view showing all scheduled interviews
+   - Color-coded by status (upcoming, completed, missed, flagged)
+   - Click a date to see interview details
+
+4) Notifications (In-App)
+   - New interview invitation received
+   - Reminder: Interview in 24h / 1h / 15min
+   - Interview results available (if org enables)
+
+5) Profile
+   - Display name, email
+   - Account settings
+
+
+=================================================================
+INTERVIEW TIME WINDOWS
+=================================================================
+
+Each interview has a configurable time window:
+
+  scheduled_start:  "2026-02-25T10:00:00Z"
+  scheduled_end:    "2026-02-25T11:00:00Z"
+  buffer_minutes:   5  (grace period before/after)
+
+ENFORCEMENT:
+- Web dashboard: "Join" button disabled outside window, shows countdown
+- Flutter app: Server validates timestamp before allowing session
+- Sessions outside window → auto-marked as MISSED
+
+STATES based on time:
+  Before window:      Status = UPCOMING (countdown shown)
+  Inside window:      Status = JOINABLE ("Join" button enabled)
+  After window:       Status = MISSED (if never joined)
+  During attempt:     Status = IN_PROGRESS (handled by Flutter)
+  After completion:   Status = COMPLETED / FLAGGED / TERMINATED
+
+
+=================================================================
+INTERVIEW MANAGEMENT
+=================================================================
+
+Admins can:
+- Create interview templates UNDER a specific Job
+- Configure only meaningful detection parameters
+- Set time windows for when candidates can attempt
+
+Parameters:
+- forbidden_objects
+- confidence_threshold
+- multiple_face_detection
+- tab_switch_tolerance
+- noise_threshold
+- face_absence_timeout
+
+Do NOT expose internal ML configs.
+
+Interviews must:
+- Be organization-scoped
+- Be linked to a parent Job
+- Have a time window (scheduled_start, scheduled_end)
+- Be versioned
+- Be auditable
+
+INTERVIEW LIFECYCLE:
+- DRAFT → SCHEDULED → ACTIVE → COMPLETED → ARCHIVED
+- Only SCHEDULED or ACTIVE interviews accept candidates
+
+
+=================================================================
+CANDIDATE SESSION LIFECYCLE
+=================================================================
+
+Each candidate's interview invite/attempt is a "Session":
+
+SESSION STATES (web app scope only):
+- INVITED       → Candidate notified, hasn't joined
+- UPCOMING      → Within 24h of scheduled time
+- JOINABLE      → Inside the time window, can click "Join"
+- IN_PROGRESS   → Handed off to Flutter (web shows "In Progress")
+- COMPLETED     → Finished normally (data comes back from Flutter/backend)
+- FLAGGED       → Risk score exceeded threshold
+- TERMINATED    → Ended early due to violations
+- MISSED        → Time window passed without joining
+
+SESSION DATA:
+- session_id
+- candidate_uid, candidate_email
+- interview_id, job_id, org_id
+- scheduled_start, scheduled_end
+- status
+- risk_score (populated after completion)
+- risk_events[] (populated after completion)
+- created_at
+
+
+=================================================================
+RESULTS & REPORTING
+=================================================================
+
+After a candidate session completes:
+
+1) Per-Candidate Report
+   - Overall risk score
+   - Timeline of risk events
+   - Session duration
+   - Status
+
+2) Per-Interview Summary
+   - Total candidates: invited / joined / completed / flagged / missed
+   - Average risk score
+   - Completion rates
+
+3) Per-Job Overview
+   - All interviews under the job
+   - Aggregate candidate statistics
+
+4) Export (future)
+   - CSV/PDF export of reports
+
+PERMISSIONS:
+- ORG_OWNER / ORG_ADMIN: Full access to all reports
+- HIRING_MANAGER: Reports only for assigned jobs
+- CANDIDATE: Own results only (if org enables)
+
+
+=================================================================
+NOTIFICATIONS SYSTEM
+=================================================================
+
+IN-APP notifications for all web users:
+
+ORG_OWNER / ORG_ADMIN:
+- New member accepted invite
+- Interview completed
+- High-risk candidate flagged
+
+HIRING_MANAGER:
+- Candidate completed interview
+- High-risk alert
+- New candidate added to assigned job
+
+CANDIDATE:
+- New interview invitation
+- Reminder: 24h, 1h, 15min before scheduled time
+- Results available (if org enables)
+
+EMAIL (for MVP — optional, can use copy-link instead):
+- Org invite link
+- Candidate interview invitation
+
+
+=================================================================
+SERVER ACTIONS REQUIREMENTS
+=================================================================
+
+- All server logic inside /lib/actions using "use server"
+- These are Next.js Server Actions (RPC-style function calls),
+  NOT API endpoints — they have no URL and are only callable
+  from the Next.js app
+- No business logic in UI components
+- Input validation via Zod schemas
+- Standardized error handling (try/catch, typed return objects)
+- Consistent response structure: { success, data, error }
+- Centralized RBAC enforcement from /lib/activity
+- All Firestore access uses Firebase Admin SDK (server-side only)
+
+NOTE: Server Actions are NOT accessible from Flutter or external
+clients. Flutter communicates with the Python backend directly.
+The Python backend writes results to Firestore, which Server
+Actions then read for the web dashboard.
+
+PAGINATION:
+- All list queries use cursor-based pagination via Firestore
+  orderBy() + startAfter() + limit()
+- Default page size: 20 items
+- "Load More" button pattern (no complex infinite scroll)
+- Applies to: jobs, interviews, candidates, sessions, notifications
+
+
+=================================================================
+REDUX STATE MANAGEMENT
+=================================================================
+
+Redux must be modular and separated by domain.
+
+Structure:
+
+/store
+  /modules
+    /auth
+    /organization
+    /job
+    /interviewCreation
+    /recruitingMember
+    /invite
+    /candidate
+    /session
+    /report
+    /notifications
+    /calendar
+    /dashboard
+    /theme
+
+Each module must contain:
+- Slice
+- Actions
+- Selectors
+- Async logic if needed
+- Strict domain boundaries
+
+Do NOT create a global monolithic slice.
+
+
+=================================================================
+FIRESTORE DATA MODEL
+=================================================================
+
+COLLECTIONS:
+
+users/{uid}
+  - email, displayName, photoURL
+  - role_hint: "admin" | "candidate" | "both"
+  - created_at
+
+organizations/{orgId}
+  - name, slug, created_by, created_at
+
+organizations/{orgId}/members/{uid}
+  - role: ORG_OWNER | ORG_ADMIN | HIRING_MANAGER
+  - joined_at, invited_by
+
+organizations/{orgId}/invites/{inviteId}
+  - email, role, token_hash, expires_at, status, created_by
+
+organizations/{orgId}/jobs/{jobId}
+  - title, description, department, location, remote
+  - status: DRAFT | ACTIVE | PAUSED | CLOSED
+  - assigned_managers: [uid]
+  - created_by, created_at, updated_at
+
+organizations/{orgId}/jobs/{jobId}/interviews/{interviewId}
+  - title (e.g., "Technical Round 1")
+  - config: { forbidden_objects, confidence_threshold, ... }
+  - status: DRAFT | SCHEDULED | ACTIVE | COMPLETED | ARCHIVED
+  - scheduled_start, scheduled_end, buffer_minutes
+  - created_by, created_at, updated_at
+
+organizations/{orgId}/jobs/{jobId}/interviews/{interviewId}/sessions/{sessionId}
+  - candidate_uid, candidate_email
+  - status: INVITED | UPCOMING | JOINABLE | IN_PROGRESS | COMPLETED | FLAGGED | TERMINATED | MISSED
+  - scheduled_start, scheduled_end
+  - risk_score, risk_events[]
+  - created_at
+
+notifications/{notificationId}
+  - user_uid
+  - type: INVITE | INTERVIEW_SCHEDULED | REMINDER | RESULT | ALERT
+  - title, message
+  - read: boolean
+  - link (optional — deep link to relevant page)
+  - created_at
+
+
+=================================================================
+UI / UX REQUIREMENTS
+=================================================================
+
+- Modern SaaS design
+- Uniform theme
+- Dark and Light theme toggle
+- Persistent theme preference
+- Clean typography
+- Proper loading indicators
+- Proper error states
+- Proper success states
+- Toast notifications
+- Accessible components
+- Responsive layout
+- Not visually overcomplicated
+- Maintain visual consistency
+
+
+=================================================================
+QUALITY & SECURITY REQUIREMENTS
+=================================================================
+
+- TypeScript everywhere
+- Strong typing
+- Zod validation for inputs
+- Hashed invite tokens
+- Expirable invite links
+- Time-gated interview access
+- No cross-org data leakage
+- All security enforced in Server Actions via Firebase Admin SDK
+- Auditability where required
+- Clean separation of concerns
+- DRY but not abstracted unnecessarily
+- Architecture ready for scaling
+
+
+=================================================================
+EXPECTED OUTPUT
+=================================================================
+
+Provide:
+
+1) High-level architecture overview
+2) Folder structure explanation
+3) Data models (including Job, Session, Notification)
+4) Auth flow design (role-based routing)
+5) Recruiting member invite flow
+6) Candidate interview invite flow
+7) RBAC enforcement design
+8) Job management flow
+9) Interview configuration + time window model
+10) Candidate session lifecycle (up to "Join")
+11) Candidate dashboard + calendar design
+12) Hiring manager workflow
+13) Results & reporting design
+14) Server Actions structure
+15) Redux structure breakdown
+16) Theme system design
+17) Notifications design
+18) Firestore schema
+19) Scalability explanation
+
+Focus on production readiness.
+Avoid overengineering.
+Keep everything clean, modular, and maintainable.
+
+=================================================================
+END OF PROMPT
+=================================================================

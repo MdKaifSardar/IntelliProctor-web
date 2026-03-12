@@ -1,0 +1,50 @@
+import { z } from "zod";
+
+// ─── Interview ──────────────────────────────────────
+
+export const InterviewStatusSchema = z.enum([
+  "DRAFT",
+  "SCHEDULED",
+  "ACTIVE",
+  "COMPLETED",
+  "ARCHIVED",
+]);
+export type InterviewStatus = z.infer<typeof InterviewStatusSchema>;
+
+export const DetectionConfigSchema = z.object({
+  forbidden_objects: z.array(z.string()).default(["cell phone", "book"]),
+  confidence_threshold: z.number().min(0).max(1).default(0.6),
+  multiple_face_detection: z.boolean().default(true),
+  tab_switch_tolerance: z.number().int().min(0).default(3),
+  noise_threshold: z.number().min(0).max(1).default(0.7),
+  face_absence_timeout: z.number().int().min(1).default(10), // seconds
+});
+
+export type DetectionConfig = z.infer<typeof DetectionConfigSchema>;
+
+export const InterviewSchema = z.object({
+  id: z.string().optional(),
+  title: z.string().min(2),
+  config: DetectionConfigSchema,
+  status: InterviewStatusSchema.default("DRAFT"),
+  scheduled_start: z.string().optional(), // ISO 8601
+  scheduled_end: z.string().optional(),
+  buffer_minutes: z.number().int().default(5),
+  created_by: z.string(),
+  created_at: z.any(),
+  updated_at: z.any(),
+});
+
+export type Interview = z.infer<typeof InterviewSchema>;
+
+// ─── Create Interview Input ─────────────────────────
+
+export const CreateInterviewSchema = z.object({
+  title: z.string().min(2, "Interview title is required"),
+  config: DetectionConfigSchema.optional(),
+  scheduled_start: z.string().optional(),
+  scheduled_end: z.string().optional(),
+  buffer_minutes: z.number().int().default(5),
+});
+
+export type CreateInterviewInput = z.infer<typeof CreateInterviewSchema>;

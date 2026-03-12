@@ -1,0 +1,446 @@
+"use server";
+
+import { adminDb } from "@/lib/db/db";
+import { requireAdmin, requireRole } from "@/lib/activity/org";
+import { FieldValue } from "firebase-admin/firestore";
+
+interface ActionResult<T = null> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
+
+// ─── Create Interview ───────────────────────────────
+
+interface InterviewConfig {
+  // Module toggles
+  active_modules: string[]; // ["face", "object", "audio"]
+
+  // Object detection
+  forbidden_objects: string[]; // ["cell phone", "headphone", ...]
+  confidence_threshold: number; // 0.3–0.9
+
+  // Audio
+  audio_enabled: boolean;
+  noise_sensitivity: number; // 0.005–0.05
+
+  // Face & gaze
+  gaze_sensitivity: number; // 0.1–0.4
+  face_absence_timeout: number; // seconds, 0.5–5
+
+  // Risk scoring
+  alert_cooldown: number; // seconds, 1–10
+  risk_weights: {
+    phone: number;
+    multiple_faces: number;
+    no_face: number;
+    gaze: number;
+    audio: number;
+    headphone: number;
+  };
+  time_limit_minutes: number; // 5 - 180
+}
+
+interface CreateInterviewInput {
+  title: string;
+  config?: Partial<InterviewConfig>;
+  scheduled_start?: string;
+  scheduled_end?: string;
+  buffer_minutes?: number;
+}
+
+export async function createInterview(
+  orgId: string,
+  jobId: string,
+  input: CreateInterviewInput,
+): Promise<ActionResult<{ interviewId: string }>> {
+  try {
+    const { uid } = await requireAdmin(orgId);
+
+    const defaultConfig: InterviewConfig = {
+      active_modules: ["face", "object", "audio"],
+      forbidden_objects: ["cell phone", "book"],
+      confidence_threshold: 0.5,
+      audio_enabled: true,
+      noise_sensitivity: 0.01,
+      gaze_sensitivity: 0.2,
+      face_absence_timeout: 1,
+      alert_cooldown: 2,
+      risk_weights: {
+        phone: 1.0,
+        multiple_faces: 0.8,
+        no_face: 0.6,
+        gaze: 0.5,
+        audio: 0.7,
+        headphone: 0.9,
+      },
+      time_limit_minutes: 60,
+    };
+
+    const ref = adminDb
+      .collection(`organizations/${orgId}/jobs/${jobId}/interviews`)
+      .doc();
+
+    await ref.set({
+      title: input.title,
+      config: {
+        ...defaultConfig,
+        ...input.config,
+        risk_weights: {
+          ...defaultConfig.risk_weights,
+          ...(input.config?.risk_weights ?? {}),
+        },
+      },
+      status: input.scheduled_start ? "SCHEDULED" : "DRAFT",
+      scheduled_start: input.scheduled_start ?? null,
+      scheduled_end: input.scheduled_end ?? null,
+      buffer_minutes: input.buffer_minutes ?? 5,
+      created_by: uid,
+      created_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp(),
+    });
+
+    return { success: true, data: { interviewId: ref.id } };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Failed to create interview";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── List Interviews for a Job ──────────────────────
+
+interface InterviewListItem {
+  id: string;
+  title: string;
+  status: string;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  candidateCount: number;
+}
+
+export async function listInterviews(
+  orgId: string,
+  jobId: string,
+): Promise<ActionResult<InterviewListItem[]>> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+
+    const snap = await adminDb
+      .collection(`organizations/${orgId}/jobs/${jobId}/interviews`)
+      .select(
+        "title",
+        "status",
+        "scheduled_start",
+        "scheduled_end",
+        "created_at",
+      )
+      .orderBy("created_at", "desc")
+      .get();
+
+    const interviews: InterviewListItem[] = [];
+    for (const doc of snap.docs) {
+      const data = doc.data();
+
+      const sessionsSnap = await adminDb
+        .collection(
+          `organizations/${orgId}/jobs/${jobId}/interviews/${doc.id}/sessions`,
+        )
+        .count()
+        .get();
+
+      interviews.push({
+        id: doc.id,
+        title: data.title,
+        status: data.status,
+        scheduledStart: data.scheduled_start ?? null,
+        scheduledEnd: data.scheduled_end ?? null,
+        candidateCount: sessionsSnap.data().count,
+      });
+    }
+
+    return { success: true, data: interviews };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Failed to list interviews";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── Get Interview Detail ───────────────────────────
+
+interface InterviewDetail extends InterviewListItem {
+  config: InterviewConfig;
+  bufferMinutes: number;
+  createdBy: string;
+}
+
+export async function getInterview(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+): Promise<ActionResult<InterviewDetail>> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+
+    const doc = await adminDb
+      .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`)
+      .get();
+
+    if (!doc.exists) return { success: false, error: "Interview not found" };
+    const data = doc.data()!;
+
+    const sessionsSnap = await adminDb
+      .collection(
+        `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`,
+      )
+      .count()
+      .get();
+
+    return {
+      success: true,
+      data: {
+        id: interviewId,
+        title: data.title,
+        status: data.status,
+        scheduledStart: data.scheduled_start ?? null,
+        scheduledEnd: data.scheduled_end ?? null,
+        candidateCount: sessionsSnap.data().count,
+        config: data.config,
+        bufferMinutes: data.buffer_minutes ?? 5,
+        createdBy: data.created_by,
+      },
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to get interview";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── Update Interview Status ────────────────────────
+
+export async function updateInterviewStatus(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  status: "DRAFT" | "SCHEDULED" | "ACTIVE" | "COMPLETED" | "ARCHIVED",
+): Promise<ActionResult> {
+  try {
+    await requireAdmin(orgId);
+
+    await adminDb
+      .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`)
+      .update({
+        status,
+        updated_at: FieldValue.serverTimestamp(),
+      });
+
+    return { success: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to update status";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── Update Interview (title, schedule, config) ─────
+
+interface UpdateInterviewInput {
+  title?: string;
+  scheduled_start?: string | null;
+  scheduled_end?: string | null;
+  buffer_minutes?: number;
+  config?: Partial<InterviewConfig>;
+}
+
+const ALLOWED_MODULES = ["face", "object", "audio"];
+const ALLOWED_FORBIDDEN_OBJECTS = [
+  "cell phone",
+  "book",
+  "headphone",
+  "headset",
+  "tablet",
+  "laptop",
+  "smart watch",
+];
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function validateConfig(
+  raw: Partial<InterviewConfig>,
+): Partial<InterviewConfig> {
+  const validated: Partial<InterviewConfig> = {};
+
+  if (raw.active_modules !== undefined) {
+    if (!Array.isArray(raw.active_modules))
+      throw new Error("active_modules must be an array");
+    validated.active_modules = raw.active_modules.filter((m) =>
+      ALLOWED_MODULES.includes(m),
+    );
+  }
+  if (raw.forbidden_objects !== undefined) {
+    if (!Array.isArray(raw.forbidden_objects))
+      throw new Error("forbidden_objects must be an array");
+    validated.forbidden_objects = raw.forbidden_objects.filter((o) =>
+      ALLOWED_FORBIDDEN_OBJECTS.includes(o),
+    );
+  }
+  if (raw.confidence_threshold !== undefined) {
+    if (typeof raw.confidence_threshold !== "number")
+      throw new Error("confidence_threshold must be a number");
+    validated.confidence_threshold = clamp(raw.confidence_threshold, 0.3, 0.9);
+  }
+  if (raw.audio_enabled !== undefined) {
+    validated.audio_enabled = Boolean(raw.audio_enabled);
+  }
+  if (raw.noise_sensitivity !== undefined) {
+    if (typeof raw.noise_sensitivity !== "number")
+      throw new Error("noise_sensitivity must be a number");
+    validated.noise_sensitivity = clamp(raw.noise_sensitivity, 0.005, 0.05);
+  }
+  if (raw.gaze_sensitivity !== undefined) {
+    if (typeof raw.gaze_sensitivity !== "number")
+      throw new Error("gaze_sensitivity must be a number");
+    validated.gaze_sensitivity = clamp(raw.gaze_sensitivity, 0.1, 0.4);
+  }
+  if (raw.face_absence_timeout !== undefined) {
+    if (typeof raw.face_absence_timeout !== "number")
+      throw new Error("face_absence_timeout must be a number");
+    validated.face_absence_timeout = clamp(raw.face_absence_timeout, 0.5, 5);
+  }
+  if (raw.alert_cooldown !== undefined) {
+    if (typeof raw.alert_cooldown !== "number")
+      throw new Error("alert_cooldown must be a number");
+    validated.alert_cooldown = clamp(raw.alert_cooldown, 1, 10);
+  }
+  if (raw.time_limit_minutes !== undefined) {
+    if (typeof raw.time_limit_minutes !== "number")
+      throw new Error("time_limit_minutes must be a number");
+    validated.time_limit_minutes = clamp(raw.time_limit_minutes, 5, 180);
+  }
+  if (raw.risk_weights !== undefined) {
+    if (typeof raw.risk_weights !== "object" || raw.risk_weights === null) {
+      throw new Error("risk_weights must be an object");
+    }
+    const allowedKeys = [
+      "phone",
+      "multiple_faces",
+      "no_face",
+      "gaze",
+      "audio",
+      "headphone",
+    ] as const;
+    const weights: Record<string, number> = {};
+    for (const key of allowedKeys) {
+      if (key in raw.risk_weights) {
+        const v = (raw.risk_weights as Record<string, unknown>)[key];
+        if (typeof v === "number") {
+          weights[key] = clamp(v, 0, 1);
+        }
+      }
+    }
+    if (Object.keys(weights).length > 0) {
+      validated.risk_weights = weights as InterviewConfig["risk_weights"];
+    }
+  }
+
+  return validated;
+}
+
+export async function updateInterview(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  input: UpdateInterviewInput,
+): Promise<ActionResult> {
+  try {
+    await requireAdmin(orgId);
+
+    // Fetch current interview to enforce status-based rules
+    const docRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`,
+    );
+    const snap = await docRef.get();
+    if (!snap.exists) {
+      return { success: false, error: "Interview not found" };
+    }
+
+    const current = snap.data()!;
+    const status = current.status as string;
+
+    // Hard block: no edits on completed or archived interviews
+    if (status === "COMPLETED" || status === "ARCHIVED") {
+      return {
+        success: false,
+        error: "Cannot edit a completed or archived interview",
+      };
+    }
+
+    // Build update payload — only include explicitly provided fields
+    const update: Record<string, unknown> = {
+      updated_at: FieldValue.serverTimestamp(),
+    };
+
+    if (input.title !== undefined) {
+      const trimmed = String(input.title).trim();
+      if (trimmed.length === 0) {
+        return { success: false, error: "Title cannot be empty" };
+      }
+      if (trimmed.length > 200) {
+        return {
+          success: false,
+          error: "Title must be 200 characters or fewer",
+        };
+      }
+      update.title = trimmed;
+    }
+
+    if (input.scheduled_start !== undefined) {
+      update.scheduled_start = input.scheduled_start;
+    }
+
+    if (input.scheduled_end !== undefined) {
+      update.scheduled_end = input.scheduled_end;
+    }
+
+    if (input.buffer_minutes !== undefined) {
+      const bm = Number(input.buffer_minutes);
+      if (isNaN(bm) || bm < 0 || bm > 60) {
+        return { success: false, error: "Buffer minutes must be 0–60" };
+      }
+      update.buffer_minutes = bm;
+    }
+
+    if (input.config !== undefined) {
+      // Block config edits on active interviews — candidates may be in-session
+      if (status === "ACTIVE") {
+        return {
+          success: false,
+          error:
+            "Cannot change detection config while the interview is active. Set it to Draft or Scheduled first.",
+        };
+      }
+
+      const validatedConfig = validateConfig(input.config);
+
+      // Deep merge with existing config
+      const existingConfig = current.config ?? {};
+      if (validatedConfig.risk_weights) {
+        validatedConfig.risk_weights = {
+          ...existingConfig.risk_weights,
+          ...validatedConfig.risk_weights,
+        };
+      }
+      update.config = { ...existingConfig, ...validatedConfig };
+    }
+
+    await docRef.update(update);
+
+    return { success: true };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Failed to update interview";
+    return { success: false, error: msg };
+  }
+}

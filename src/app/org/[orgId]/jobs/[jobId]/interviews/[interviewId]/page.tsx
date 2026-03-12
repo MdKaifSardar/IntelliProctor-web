@@ -1,0 +1,1536 @@
+"use client";
+
+import { useEffect, useState, useRef } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { toast } from "react-hot-toast";
+import {
+  HiOutlineArrowLeft,
+  HiOutlineUsers,
+  HiOutlineCog,
+  HiOutlineCalendar,
+  HiOutlineShieldCheck,
+  HiOutlineEye,
+  HiOutlineVolumeUp,
+  HiOutlineClock,
+  HiOutlineDeviceMobile,
+  HiOutlinePlus,
+  HiOutlineUpload,
+  HiOutlineX,
+  HiOutlineExclamationCircle,
+  HiOutlineRefresh,
+  HiSelector,
+  HiSortAscending,
+  HiSortDescending,
+} from "react-icons/hi";
+import { useAppSelector } from "@/store/hooks";
+import {
+  getInterview,
+  updateInterviewStatus,
+  updateInterview,
+} from "@/lib/actions/interview/actions";
+import {
+  inviteCandidate,
+  bulkInviteCandidates,
+  listSessions,
+} from "@/lib/actions/candidate/actions";
+import { parseCandidateCSV } from "@/lib/utils/csv";
+import QuestionManager from "@/components/QuestionManager";
+import ConfirmModal from "@/components/ConfirmModal";
+import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
+import StatsSkeleton from "@/components/ui/Skeleton/StatsSkeleton";
+import TableSkeleton from "@/components/ui/Skeleton/TableSkeleton";
+
+interface InterviewDetail {
+  id: string;
+  title: string;
+  status: string;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  candidateCount: number;
+  config: {
+    active_modules: string[];
+    forbidden_objects: string[];
+    confidence_threshold: number;
+    audio_enabled: boolean;
+    noise_sensitivity: number;
+    gaze_sensitivity: number;
+    face_absence_timeout: number;
+    alert_cooldown: number;
+    risk_weights: {
+      phone: number;
+      multiple_faces: number;
+      no_face: number;
+      gaze: number;
+      audio: number;
+      headphone: number;
+    };
+    time_limit_minutes: number;
+  };
+  bufferMinutes: number;
+}
+
+interface SessionItem {
+  id: string;
+  candidateEmail: string;
+  candidateName: string;
+  status: string;
+  riskScore: number | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  duration: number | null;
+}
+
+const statusColors: Record<string, string> = {
+  DRAFT: "bg-gray-500/10 text-gray-400",
+  ACTIVE: "bg-green-500/10 text-green-500",
+  SCHEDULED: "bg-blue-500/10 text-blue-500",
+  COMPLETED: "bg-purple-500/10 text-purple-500",
+  ARCHIVED: "bg-gray-500/10 text-gray-400",
+  INVITED: "bg-yellow-500/10 text-yellow-500",
+  IN_PROGRESS: "bg-blue-500/10 text-blue-500",
+  SUBMITTED: "bg-green-500/10 text-green-500",
+  FLAGGED: "bg-red-500/10 text-red-500",
+};
+
+export default function InterviewDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const orgId = params.orgId as string;
+  const jobId = params.jobId as string;
+  const interviewId = params.interviewId as string;
+  const currentRole = useAppSelector((s) => s.organization.currentRole);
+
+  const [interview, setInterview] = useState<InterviewDetail | null>(null);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
+
+  // Loading States
+  const [isInitialLoad, setIsInitialLoad] = useState(true);
+  const [isTableLoading, setIsTableLoading] = useState(false);
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [sortField, setSortField] = useState("startedAt");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+
+  // SWR State
+  const [isRevalidating, setIsRevalidating] = useState(false);
+  const queryCache = useRef<Record<string, any>>({});
+  const activeFetchKey = useRef<string>("");
+
+  // Invite states
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteTab, setInviteTab] = useState<"single" | "bulk">("single");
+  const [singleEmail, setSingleEmail] = useState("");
+  const [singleName, setSingleName] = useState("");
+  const [bulkCSV, setBulkCSV] = useState("");
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Edit mode states
+  const [isEditing, setIsEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editStart, setEditStart] = useState("");
+  const [editEnd, setEditEnd] = useState("");
+  const [editModules, setEditModules] = useState<string[]>([]);
+  const [editForbidden, setEditForbidden] = useState<string[]>([]);
+  const [editConfidence, setEditConfidence] = useState(0.5);
+  const [editAudioEnabled, setEditAudioEnabled] = useState(true);
+  const [editNoiseSens, setEditNoiseSens] = useState(0.01);
+  const [editGazeSens, setEditGazeSens] = useState(0.2);
+  const [editFaceTimeout, setEditFaceTimeout] = useState(1);
+  const [editAlertCooldown, setEditAlertCooldown] = useState(2);
+  const [editTimeLimit, setEditTimeLimit] = useState(60);
+  const [editWeights, setEditWeights] = useState({
+    phone: 1.0,
+    multiple_faces: 0.8,
+    no_face: 0.6,
+    gaze: 0.5,
+    audio: 0.7,
+    headphone: 0.9,
+  });
+  const [saveBusy, setSaveBusy] = useState(false);
+
+  // Confirmation state
+  const [confirmTargetStatus, setConfirmTargetStatus] = useState<string | null>(
+    null,
+  );
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const AVAILABLE_FORBIDDEN_OBJECTS = [
+    "cell phone",
+    "book",
+    "headphone",
+    "headset",
+    "tablet",
+    "laptop",
+    "smart watch",
+  ];
+
+  const isAdmin = currentRole === "ORG_OWNER" || currentRole === "ORG_ADMIN";
+  const canInvite = isAdmin || currentRole === "HIRING_MANAGER";
+
+  // Runs exactly once on mount to get static interview details
+  useEffect(() => {
+    const fetchInterview = async () => {
+      const intRes = await getInterview(orgId, jobId, interviewId);
+      if (intRes.success && intRes.data) {
+        setInterview(intRes.data);
+      } else {
+        toast.error(intRes.error ?? "Interview not found");
+        router.push(`/org/${orgId}/jobs/${jobId}`);
+      }
+      setIsInitialLoad(false);
+    };
+    fetchInterview();
+  }, [orgId, jobId, interviewId, router]);
+
+  // Runs on pagination/filter changes
+  const fetchCandidates = async (
+    page: number = currentPage,
+    search: string = searchQuery,
+    status: string = statusFilter,
+    sField: string = sortField,
+    sDir: "asc" | "desc" = sortDirection,
+    forceRefresh: boolean = false,
+    fetchLimit: number = limit,
+  ) => {
+    const cacheKey = JSON.stringify({
+      page,
+      limit: fetchLimit,
+      search,
+      status,
+      sField,
+      sDir,
+    });
+    activeFetchKey.current = cacheKey;
+
+    if (!forceRefresh && queryCache.current[cacheKey]) {
+      const cached = queryCache.current[cacheKey];
+      setSessions(cached.items);
+      setTotalPages(cached.totalPages);
+      setTotalCount(cached.totalCount);
+      setCurrentPage(cached.currentPage);
+      setIsRevalidating(false);
+      setIsTableLoading(false);
+      return; // DO NOT SEND NETWORK REQUEST - Preserving strict user caching requirement!
+    }
+
+    if (forceRefresh) setIsRevalidating(true);
+    else setIsTableLoading(true);
+
+    const sessRes = await listSessions(
+      orgId,
+      jobId,
+      interviewId,
+      page,
+      fetchLimit,
+      search,
+      status,
+      sField,
+      sDir,
+    );
+
+    // Escape hatch: If the user navigated away from this request while it was fetching, abort!
+    if (activeFetchKey.current !== cacheKey) return;
+
+    if (sessRes.success && sessRes.data) {
+      queryCache.current[cacheKey] = sessRes.data;
+      setSessions(sessRes.data.items);
+      setTotalPages(sessRes.data.totalPages);
+      setTotalCount(sessRes.data.totalCount);
+      setCurrentPage(sessRes.data.currentPage);
+    }
+    setIsTableLoading(false);
+    setIsRevalidating(false);
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      // Don't fetch candidates until the interview static data finishes its first load
+      if (!isInitialLoad) {
+        fetchCandidates(
+          currentPage,
+          searchQuery,
+          statusFilter,
+          sortField,
+          sortDirection,
+        );
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    currentPage,
+    limit,
+    searchQuery,
+    statusFilter,
+    sortField,
+    sortDirection,
+    isInitialLoad,
+  ]);
+
+  const handleSearchChange = (val: string) => {
+    setSearchQuery(val);
+    setCurrentPage(1);
+  };
+
+  const handleStatusFilterChange = (val: string) => {
+    setStatusFilter(val);
+    setCurrentPage(1);
+  };
+
+  const handleSort = (field: string) => {
+    if (sortField === field) {
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+    } else {
+      setSortField(field);
+      setSortDirection("desc");
+    }
+    setCurrentPage(1);
+  };
+
+  const handleStatusChange = (newStatus: string) => {
+    // Stage the status update and open the confirmation modal
+    setConfirmTargetStatus(newStatus);
+  };
+
+  const executeStatusChange = async () => {
+    if (!confirmTargetStatus) return;
+    setConfirmBusy(true);
+    const result = await updateInterviewStatus(
+      orgId,
+      jobId,
+      interviewId,
+      confirmTargetStatus as
+        | "DRAFT"
+        | "SCHEDULED"
+        | "ACTIVE"
+        | "COMPLETED"
+        | "ARCHIVED",
+    );
+    if (result.success) {
+      toast.success("Status updated");
+      const intRes = await getInterview(orgId, jobId, interviewId);
+      if (intRes.success && intRes.data) {
+        setInterview(intRes.data);
+      }
+    } else {
+      toast.error(result.error ?? "Failed to update status");
+    }
+    setConfirmBusy(false);
+    setConfirmTargetStatus(null);
+  };
+
+  const enterEditMode = () => {
+    if (!interview) return;
+    setEditTitle(interview.title);
+    setEditStart(interview.scheduledStart ?? "");
+    setEditEnd(interview.scheduledEnd ?? "");
+    setEditModules(
+      interview.config.active_modules ?? ["face", "object", "audio"],
+    );
+    setEditForbidden(
+      interview.config.forbidden_objects ?? ["cell phone", "book"],
+    );
+    setEditConfidence(interview.config.confidence_threshold ?? 0.5);
+    setEditAudioEnabled(interview.config.audio_enabled ?? true);
+    setEditNoiseSens(interview.config.noise_sensitivity ?? 0.01);
+    setEditGazeSens(interview.config.gaze_sensitivity ?? 0.2);
+    setEditFaceTimeout(interview.config.face_absence_timeout ?? 1);
+    setEditAlertCooldown(interview.config.alert_cooldown ?? 2);
+    setEditTimeLimit(interview.config.time_limit_minutes ?? 60);
+    setEditWeights(
+      interview.config.risk_weights ?? {
+        phone: 1.0,
+        multiple_faces: 0.8,
+        no_face: 0.6,
+        gaze: 0.5,
+        audio: 0.7,
+        headphone: 0.9,
+      },
+    );
+    setIsEditing(true);
+  };
+
+  const handleSave = async () => {
+    if (!interview) return;
+    if (!editTitle.trim()) {
+      toast.error("Title cannot be empty");
+      return;
+    }
+    setSaveBusy(true);
+
+    const isLocked =
+      interview.status === "COMPLETED" || interview.status === "ARCHIVED";
+    const isActive = interview.status === "ACTIVE";
+
+    const payload: Record<string, unknown> = {
+      title: editTitle.trim(),
+      scheduled_start: editStart || null,
+      scheduled_end: editEnd || null,
+    };
+
+    // Only send config if not active (backend will reject but we avoid the round-trip)
+    if (!isLocked && !isActive) {
+      payload.config = {
+        active_modules: editModules,
+        forbidden_objects: editForbidden,
+        confidence_threshold: editConfidence,
+        audio_enabled: editAudioEnabled,
+        noise_sensitivity: editNoiseSens,
+        gaze_sensitivity: editGazeSens,
+        face_absence_timeout: editFaceTimeout,
+        alert_cooldown: editAlertCooldown,
+        time_limit_minutes: editTimeLimit,
+        risk_weights: editWeights,
+      };
+    }
+
+    const result = await updateInterview(
+      orgId,
+      jobId,
+      interviewId,
+      payload as any,
+    );
+    if (result.success) {
+      toast.success("Interview updated");
+      setIsEditing(false);
+      // Re-fetch interview details to update the UI
+      const intRes = await getInterview(orgId, jobId, interviewId);
+      if (intRes.success && intRes.data) {
+        setInterview(intRes.data);
+      }
+    } else {
+      toast.error(result.error ?? "Failed to update");
+    }
+    setSaveBusy(false);
+  };
+
+  const handleSingleInvite = async () => {
+    if (!singleEmail.trim()) {
+      toast.error("Email is required");
+      return;
+    }
+    setInviteBusy(true);
+    const result = await inviteCandidate(
+      orgId,
+      jobId,
+      interviewId,
+      singleEmail.trim(),
+      singleName.trim() || undefined,
+    );
+    if (result.success) {
+      toast.success("Candidate invited!");
+      setSingleEmail("");
+      setSingleName("");
+      setShowInviteModal(false);
+      // Invalidate cache and fetch fresh list
+      queryCache.current = {};
+      fetchCandidates(
+        1,
+        searchQuery,
+        statusFilter,
+        sortField,
+        sortDirection,
+        true,
+        limit,
+      );
+    } else {
+      toast.error(result.error ?? "Failed to invite");
+    }
+    setInviteBusy(false);
+  };
+
+  const handleBulkInvite = async () => {
+    const { valid, invalid } = parseCandidateCSV(bulkCSV);
+    if (valid.length === 0) {
+      toast.error("No valid emails found");
+      return;
+    }
+    if (invalid.length > 0) {
+      toast.error(`${invalid.length} invalid email(s) skipped`);
+    }
+    setInviteBusy(true);
+    const result = await bulkInviteCandidates(orgId, jobId, interviewId, valid);
+    if (result.success && result.data) {
+      const { invited, skipped } = result.data;
+      toast.success(
+        `Invited ${invited} candidate${invited !== 1 ? "s" : ""}` +
+          (skipped.length > 0 ? `, ${skipped.length} already invited` : ""),
+      );
+      setBulkCSV("");
+      setShowInviteModal(false);
+      // Invalidate cache and fetch fresh list
+      queryCache.current = {};
+      fetchCandidates(
+        1,
+        searchQuery,
+        statusFilter,
+        sortField,
+        sortDirection,
+        true,
+        limit,
+      );
+    } else {
+      toast.error(result.error ?? "Bulk invite failed");
+    }
+    setInviteBusy(false);
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setBulkCSV(reader.result as string);
+    };
+    reader.readAsText(file);
+  };
+
+  const getRiskColor = (score: number | null) => {
+    if (score === null) return "text-[var(--color-text-secondary)]";
+    if (score >= 70) return "text-red-500";
+    if (score >= 40) return "text-yellow-500";
+    return "text-green-500";
+  };
+
+  if (!interview) {
+    return (
+      <div className="container mx-auto py-8 px-4">
+        {/* Back */}
+        <button
+          onClick={() => router.push(`/org/${orgId}/jobs/${jobId}`)}
+          className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition mb-6"
+        >
+          <HiOutlineArrowLeft className="w-4 h-4" />
+          Back to Job
+        </button>
+
+        <PageHeaderSkeleton />
+        <StatsSkeleton />
+        <div className="mb-8">
+          <QuestionManager
+            orgId={orgId}
+            jobId={jobId}
+            interviewId={interviewId}
+            isLocked={false}
+          />
+        </div>
+        <TableSkeleton />
+      </div>
+    );
+  }
+
+  const configItems = [
+    {
+      icon: HiOutlineCog,
+      label: "Active Modules",
+      value: interview.config.active_modules?.join(", ") || "None",
+    },
+    {
+      icon: HiOutlineDeviceMobile,
+      label: "Forbidden Objects",
+      value: interview.config.forbidden_objects?.join(", ") || "None",
+    },
+    {
+      icon: HiOutlineShieldCheck,
+      label: "Confidence Threshold",
+      value: `${(interview.config.confidence_threshold * 100).toFixed(0)}%`,
+    },
+    {
+      icon: HiOutlineVolumeUp,
+      label: "Audio Monitoring",
+      value: interview.config.audio_enabled
+        ? `On (sensitivity: ${interview.config.noise_sensitivity})`
+        : "Off",
+    },
+    {
+      icon: HiOutlineEye,
+      label: "Gaze Sensitivity",
+      value: interview.config.gaze_sensitivity?.toFixed(2) ?? "0.20",
+    },
+    {
+      icon: HiOutlineClock,
+      label: "Time Limit",
+      value: `${interview.config.time_limit_minutes ?? 60} mins`,
+    },
+    {
+      icon: HiOutlineClock,
+      label: "Face Absence Timeout",
+      value: `${interview.config.face_absence_timeout}s`,
+    },
+    {
+      icon: HiOutlineExclamationCircle,
+      label: "Alert Cooldown",
+      value: `${interview.config.alert_cooldown ?? 2}s`,
+    },
+    {
+      icon: HiOutlineShieldCheck,
+      label: "Risk Weights",
+      value: interview.config.risk_weights
+        ? Object.entries(interview.config.risk_weights)
+            .map(([k, v]) => `${k.replace("_", " ")}: ${v}`)
+            .join(", ")
+        : "Default",
+    },
+  ];
+
+  return (
+    <div className="container mx-auto py-8 px-4">
+      {/* Back */}
+      <button
+        onClick={() => router.push(`/org/${orgId}/jobs/${jobId}`)}
+        className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition mb-6"
+      >
+        <HiOutlineArrowLeft className="w-4 h-4" />
+        Back to Job
+      </button>
+
+      {/* Header */}
+      <div className="flex items-start justify-between mb-8">
+        <div className="flex-1 min-w-0">
+          {isEditing ? (
+            <input
+              type="text"
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              className="text-2xl font-bold text-[var(--color-text)] bg-transparent border-b-2 border-[var(--color-primary)] outline-none w-full pb-1 mb-2"
+            />
+          ) : (
+            <h1 className="text-2xl font-bold text-[var(--color-text)]">
+              {interview.title}
+            </h1>
+          )}
+
+          <div className="flex items-center gap-4 mt-2 text-sm text-[var(--color-text-secondary)]">
+            {isEditing ? (
+              <div className="flex items-center gap-2 flex-wrap">
+                <HiOutlineCalendar className="w-4 h-4" />
+                <input
+                  type="datetime-local"
+                  value={editStart}
+                  onChange={(e) => setEditStart(e.target.value)}
+                  className="px-2 py-1 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+                />
+                <span>—</span>
+                <input
+                  type="datetime-local"
+                  value={editEnd}
+                  onChange={(e) => setEditEnd(e.target.value)}
+                  className="px-2 py-1 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+                />
+              </div>
+            ) : (
+              <>
+                {interview.scheduledStart && (
+                  <span className="flex items-center gap-1">
+                    <HiOutlineCalendar className="w-4 h-4" />
+                    {new Date(interview.scheduledStart).toLocaleString()} —{" "}
+                    {interview.scheduledEnd
+                      ? new Date(interview.scheduledEnd).toLocaleString()
+                      : "Open"}
+                  </span>
+                )}
+              </>
+            )}
+            <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+              <HiOutlineUsers className="w-4 h-4" />
+              <span>
+                {interview.candidateCount} candidate
+                {interview.candidateCount !== 1 ? "s" : ""}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-medium ${
+              statusColors[interview.status] ?? statusColors.DRAFT
+            }`}
+          >
+            {interview.status}
+          </span>
+          {isAdmin && !isEditing && (
+            <select
+              value={interview.status}
+              onChange={(e) => handleStatusChange(e.target.value)}
+              className="px-3 py-1.5 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
+            >
+              <option value="DRAFT">Draft</option>
+              <option value="SCHEDULED">Scheduled</option>
+              <option value="ACTIVE">Active</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="ARCHIVED">Archived</option>
+            </select>
+          )}
+          {isAdmin && (
+            <>
+              {isEditing ? (
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setIsEditing(false)}
+                    disabled={saveBusy}
+                    className="px-4 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] transition disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleSave}
+                    disabled={saveBusy}
+                    className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-medium text-sm hover:from-indigo-600 hover:to-violet-700 disabled:opacity-50 transition"
+                  >
+                    {saveBusy ? "Saving…" : "Save"}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={enterEditMode}
+                  disabled={
+                    interview.status === "COMPLETED" ||
+                    interview.status === "ARCHIVED"
+                  }
+                  title={
+                    interview.status === "COMPLETED" ||
+                    interview.status === "ARCHIVED"
+                      ? "Cannot edit completed or archived interviews"
+                      : "Edit interview"
+                  }
+                  className="px-4 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] transition disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  Edit
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Stats Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
+          <div className="w-12 h-12 rounded-xl bg-indigo-500/10 flex items-center justify-center">
+            <HiOutlineUsers className="w-6 h-6 text-indigo-500" />
+          </div>
+          <div>
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              Total Candidates
+            </p>
+            <p className="text-2xl font-bold text-[var(--color-text)]">
+              {interview.candidateCount}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
+          <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center">
+            <HiOutlineClock className="w-6 h-6 text-blue-500" />
+          </div>
+          <div>
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              Total Duration
+            </p>
+            <p className="text-2xl font-bold text-[var(--color-text)]">
+              {interview.config.time_limit_minutes}m
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
+          <div className="w-12 h-12 rounded-xl bg-green-500/10 flex items-center justify-center">
+            <HiOutlineShieldCheck className="w-6 h-6 text-green-500" />
+          </div>
+          <div>
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              Active Sessions
+            </p>
+            <p className="text-2xl font-bold text-[var(--color-text)]">
+              {sessions.filter((s) => s.status === "IN_PROGRESS").length}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
+          <div className="w-12 h-12 rounded-xl bg-purple-500/10 flex items-center justify-center">
+            <HiOutlineExclamationCircle className="w-6 h-6 text-purple-500" />
+          </div>
+          <div>
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              Completion Rate
+            </p>
+            <p className="text-2xl font-bold text-[var(--color-text)]">
+              {totalCount > 0
+                ? Math.round(
+                    (sessions.filter(
+                      (s) =>
+                        s.status === "COMPLETED" || s.status === "SUBMITTED",
+                    ).length /
+                      totalCount) *
+                      100,
+                  )
+                : 0}
+              %
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Detection Config */}
+      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8">
+        <div className="flex items-center gap-2 mb-5">
+          <HiOutlineCog className="w-5 h-5 text-[var(--color-primary)]" />
+          <h2 className="text-lg font-semibold text-[var(--color-text)]">
+            Detection Configuration
+          </h2>
+        </div>
+
+        {isEditing && interview.status !== "ACTIVE" ? (
+          <div className="space-y-6">
+            {/* Modules */}
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-2">
+                Detection Modules
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {["face", "object", "audio"].map((mod) => (
+                  <button
+                    key={mod}
+                    type="button"
+                    onClick={() =>
+                      setEditModules((prev) =>
+                        prev.includes(mod)
+                          ? prev.filter((m) => m !== mod)
+                          : [...prev, mod],
+                      )
+                    }
+                    className={`px-4 py-2 rounded-xl text-sm font-medium border-2 transition ${
+                      editModules.includes(mod)
+                        ? "bg-[var(--color-primary)]/10 border-[var(--color-primary)]/40 text-[var(--color-primary)]"
+                        : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
+                    }`}
+                  >
+                    {mod.charAt(0).toUpperCase() + mod.slice(1)} Detection
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Forbidden Objects */}
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-2">
+                Forbidden Objects
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {AVAILABLE_FORBIDDEN_OBJECTS.map((obj) => (
+                  <button
+                    key={obj}
+                    type="button"
+                    onClick={() =>
+                      setEditForbidden((prev) =>
+                        prev.includes(obj)
+                          ? prev.filter((o) => o !== obj)
+                          : [...prev, obj],
+                      )
+                    }
+                    className={`px-4 py-2 rounded-xl text-sm font-medium border-2 transition ${
+                      editForbidden.includes(obj)
+                        ? "bg-red-500/10 border-red-500/40 text-red-500"
+                        : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
+                    }`}
+                  >
+                    {obj}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Sliders Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              {/* Confidence */}
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm text-[var(--color-text)]">
+                    Confidence Threshold
+                  </span>
+                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                    {(editConfidence * 100).toFixed(0)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0.3"
+                  max="0.9"
+                  step="0.05"
+                  value={editConfidence}
+                  onChange={(e) =>
+                    setEditConfidence(parseFloat(e.target.value))
+                  }
+                  className="w-full accent-[var(--color-primary)]"
+                />
+              </div>
+
+              {/* Gaze */}
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm text-[var(--color-text)]">
+                    Gaze Sensitivity
+                  </span>
+                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                    {editGazeSens.toFixed(2)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0.10"
+                  max="0.40"
+                  step="0.05"
+                  value={editGazeSens}
+                  onChange={(e) => setEditGazeSens(parseFloat(e.target.value))}
+                  className="w-full accent-[var(--color-primary)]"
+                />
+              </div>
+
+              {/* Time Limit */}
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm text-[var(--color-text)]">
+                    Time Limit (Minutes)
+                  </span>
+                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                    {editTimeLimit}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="5"
+                  max="180"
+                  step="5"
+                  value={editTimeLimit}
+                  onChange={(e) => setEditTimeLimit(parseInt(e.target.value))}
+                  className="w-full accent-[var(--color-primary)]"
+                />
+              </div>
+
+              {/* Face Timeout */}
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm text-[var(--color-text)]">
+                    Face Absence Timeout
+                  </span>
+                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                    {editFaceTimeout}s
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="5"
+                  step="0.5"
+                  value={editFaceTimeout}
+                  onChange={(e) =>
+                    setEditFaceTimeout(parseFloat(e.target.value))
+                  }
+                  className="w-full accent-[var(--color-primary)]"
+                />
+              </div>
+
+              {/* Alert Cooldown */}
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm text-[var(--color-text)]">
+                    Alert Cooldown
+                  </span>
+                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                    {editAlertCooldown}s
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="1"
+                  max="10"
+                  step="1"
+                  value={editAlertCooldown}
+                  onChange={(e) =>
+                    setEditAlertCooldown(parseInt(e.target.value))
+                  }
+                  className="w-full accent-[var(--color-primary)]"
+                />
+              </div>
+            </div>
+
+            {/* Audio Toggle */}
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-[var(--color-text)]">
+                Audio Monitoring
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditAudioEnabled(!editAudioEnabled)}
+                className={`w-10 h-6 rounded-full transition relative ${editAudioEnabled ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`}
+              >
+                <span
+                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${editAudioEnabled ? "left-[18px]" : "left-0.5"}`}
+                />
+              </button>
+            </div>
+            {editAudioEnabled && (
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm text-[var(--color-text)]">
+                    Noise Sensitivity
+                  </span>
+                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                    {editNoiseSens.toFixed(3)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0.005"
+                  max="0.05"
+                  step="0.005"
+                  value={editNoiseSens}
+                  onChange={(e) => setEditNoiseSens(parseFloat(e.target.value))}
+                  className="w-full accent-[var(--color-primary)]"
+                />
+              </div>
+            )}
+
+            {/* Event Weights */}
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3">
+                Event Weights
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(
+                  [
+                    ["phone", "Phone"],
+                    ["multiple_faces", "Multiple Faces"],
+                    ["no_face", "No Face"],
+                    ["gaze", "Gaze Violation"],
+                    ["audio", "Audio Noise"],
+                    ["headphone", "Headphone"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <div key={key}>
+                    <div className="flex justify-between mb-1">
+                      <span className="text-xs text-[var(--color-text-secondary)]">
+                        {label}
+                      </span>
+                      <span className="text-xs font-mono text-[var(--color-text)]">
+                        {editWeights[key].toFixed(1)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.1"
+                      value={editWeights[key]}
+                      onChange={(e) =>
+                        setEditWeights((prev) => ({
+                          ...prev,
+                          [key]: parseFloat(e.target.value),
+                        }))
+                      }
+                      className="w-full accent-[var(--color-primary)]"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : isEditing && interview.status === "ACTIVE" ? (
+          <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-4 text-sm text-yellow-500">
+            <HiOutlineExclamationCircle className="w-5 h-5 inline mr-2 -mt-0.5" />
+            Config cannot be changed while the interview is active. Set it to
+            Draft or Scheduled first to edit settings.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {configItems.map((item) => (
+              <div
+                key={item.label}
+                className="flex items-start gap-3 bg-[var(--color-bg)] rounded-xl p-4"
+              >
+                <div className="w-8 h-8 rounded-lg bg-[var(--color-primary)]/10 flex items-center justify-center shrink-0">
+                  <item.icon className="w-4 h-4 text-[var(--color-primary)]" />
+                </div>
+                <div>
+                  <p className="text-xs text-[var(--color-text-secondary)]">
+                    {item.label}
+                  </p>
+                  <p className="text-sm font-medium text-[var(--color-text)]">
+                    {item.value}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Questions Manager */}
+      <div className="mb-8">
+        <QuestionManager
+          orgId={orgId}
+          jobId={jobId}
+          interviewId={interviewId}
+          isLocked={
+            interview.status === "COMPLETED" || interview.status === "ARCHIVED"
+          }
+        />
+      </div>
+
+      {/* Candidates Section */}
+      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-5 gap-4">
+          <div className="flex items-center gap-3">
+            <h2 className="text-lg font-semibold text-[var(--color-text)]">
+              Candidates ({totalCount})
+            </h2>
+            {isRevalidating ? (
+              <span className="flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)] bg-[var(--color-bg)] px-2 py-1 rounded-md border border-[var(--color-border)]">
+                <svg
+                  className="animate-spin h-3 w-3 text-[var(--color-primary)]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                  />
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                  />
+                </svg>
+                Syncing...
+              </span>
+            ) : (
+              <button
+                onClick={() =>
+                  fetchCandidates(
+                    currentPage,
+                    searchQuery,
+                    statusFilter,
+                    sortField,
+                    sortDirection,
+                    true,
+                    limit,
+                  )
+                }
+                className="p-1 rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-bg)] hover:text-[var(--color-text)] transition border border-transparent hover:border-[var(--color-border)]"
+                title="Refresh Live Data"
+              >
+                <HiOutlineRefresh className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            {/* Search Input */}
+            <input
+              type="text"
+              placeholder="Search by name/email..."
+              value={searchQuery}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              className="px-3 py-2 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:outline-none w-full sm:w-48 transition"
+            />
+            {/* Status Filter */}
+            <select
+              value={statusFilter}
+              onChange={(e) => handleStatusFilterChange(e.target.value)}
+              className="px-3 py-2 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:outline-none w-full sm:w-auto transition cursor-pointer"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="INVITED">Invited</option>
+              <option value="JOINED">Joined</option>
+              <option value="IN_PROGRESS">In Progress</option>
+              <option value="SUBMITTED">Submitted</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="FLAGGED">Flagged</option>
+            </select>
+            {canInvite && (
+              <button
+                onClick={() => setShowInviteModal(true)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-medium text-sm hover:from-indigo-600 hover:to-violet-700 transition w-full sm:w-auto whitespace-nowrap"
+              >
+                <HiOutlinePlus className="w-4 h-4" />
+                Invite
+              </button>
+            )}
+          </div>
+        </div>
+
+        {sessions.length === 0 && !isTableLoading ? (
+          <div className="text-center py-10">
+            <HiOutlineUsers className="w-10 h-10 text-[var(--color-text-secondary)] mx-auto mb-3 opacity-40" />
+            <p className="text-[var(--color-text-secondary)]">
+              No candidates found
+            </p>
+          </div>
+        ) : (
+          <div className="relative">
+            {/* Inline Table Loader */}
+            {isTableLoading && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--color-bg-secondary)]/80 backdrop-blur-sm rounded-xl">
+                <svg
+                  className="animate-spin h-6 w-6 text-[var(--color-primary)]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                  />
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                  />
+                </svg>
+              </div>
+            )}
+
+            <div className="overflow-x-auto min-h-[200px]">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-[var(--color-border)]">
+                    <th
+                      className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
+                      onClick={() => handleSort("candidateName")}
+                    >
+                      <div className="flex items-center gap-1">
+                        Candidate{" "}
+                        {sortField === "candidateName" ? (
+                          sortDirection === "asc" ? (
+                            <HiSortAscending className="w-4 h-4 ml-1" />
+                          ) : (
+                            <HiSortDescending className="w-4 h-4 ml-1" />
+                          )
+                        ) : (
+                          <HiSelector className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition" />
+                        )}
+                      </div>
+                    </th>
+                    <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                      Status
+                    </th>
+                    <th
+                      className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
+                      onClick={() => handleSort("duration")}
+                    >
+                      <div className="flex items-center gap-1">
+                        Duration{" "}
+                        {sortField === "duration" ? (
+                          sortDirection === "asc" ? (
+                            <HiSortAscending className="w-4 h-4 ml-1" />
+                          ) : (
+                            <HiSortDescending className="w-4 h-4 ml-1" />
+                          )
+                        ) : (
+                          <HiSelector className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition" />
+                        )}
+                      </div>
+                    </th>
+                    <th
+                      className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
+                      onClick={() => handleSort("riskScore")}
+                    >
+                      <div className="flex items-center gap-1">
+                        Risk Score{" "}
+                        {sortField === "riskScore" ? (
+                          sortDirection === "asc" ? (
+                            <HiSortAscending className="w-4 h-4 ml-1" />
+                          ) : (
+                            <HiSortDescending className="w-4 h-4 ml-1" />
+                          )
+                        ) : (
+                          <HiSelector className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition" />
+                        )}
+                      </div>
+                    </th>
+                    <th className="text-right px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {sessions.map((s) => (
+                    <tr
+                      key={s.id}
+                      className="hover:bg-[var(--color-bg-tertiary)] transition"
+                    >
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-[var(--color-text)]">
+                          {s.candidateName}
+                        </p>
+                        <p className="text-sm text-[var(--color-text-secondary)]">
+                          {s.candidateEmail}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                            statusColors[s.status] ??
+                            "bg-gray-500/10 text-gray-400"
+                          }`}
+                        >
+                          {s.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-sm text-[var(--color-text-secondary)]">
+                        {s.duration !== null
+                          ? `${Math.floor(s.duration / 60)}m ${s.duration % 60}s`
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`font-semibold ${getRiskColor(s.riskScore)}`}
+                        >
+                          {s.riskScore !== null ? `${s.riskScore}%` : "—"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {(s.status === "COMPLETED" ||
+                          s.status === "FLAGGED") && (
+                          <button
+                            onClick={() =>
+                              router.push(
+                                `/org/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${s.id}`,
+                              )
+                            }
+                            className="text-sm text-[var(--color-primary)] hover:underline font-medium"
+                          >
+                            View Report
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination Controls - Now Always Render */}
+            <div className="flex flex-col sm:flex-row items-center justify-between px-4 py-4 border-t border-[var(--color-border)] mt-4 gap-4">
+              <div className="flex items-center gap-4">
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  Showing{" "}
+                  <span className="font-semibold text-[var(--color-text)]">
+                    {totalCount === 0 ? 0 : (currentPage - 1) * limit + 1}
+                  </span>{" "}
+                  to{" "}
+                  <span className="font-semibold text-[var(--color-text)]">
+                    {Math.min(currentPage * limit, totalCount)}
+                  </span>{" "}
+                  of{" "}
+                  <span className="font-semibold text-[var(--color-text)]">
+                    {totalCount}
+                  </span>{" "}
+                  candidates
+                </p>
+                <div className="flex items-center gap-2">
+                  <label className="text-sm text-[var(--color-text-secondary)]">
+                    Rows per page:
+                  </label>
+                  <select
+                    value={limit}
+                    onChange={(e) => {
+                      setLimit(Number(e.target.value));
+                      setCurrentPage(1);
+                    }}
+                    disabled={isTableLoading}
+                    className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-md px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] disabled:opacity-50"
+                  >
+                    <option value={5}>5</option>
+                    <option value={10}>10</option>
+                    <option value={20}>20</option>
+                    <option value={50}>50</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage <= 1 || isTableLoading}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                >
+                  Previous
+                </button>
+                <p className="text-sm text-[var(--color-text)] font-medium px-2">
+                  {totalPages === 0 ? 1 : currentPage} /{" "}
+                  {totalPages === 0 ? 1 : totalPages}
+                </p>
+                <button
+                  onClick={() =>
+                    setCurrentPage((p) => Math.min(totalPages, p + 1))
+                  }
+                  disabled={currentPage >= totalPages || isTableLoading}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Invite Modal */}
+      {showInviteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 w-full max-w-lg shadow-xl">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-lg font-semibold text-[var(--color-text)]">
+                Invite Candidates
+              </h3>
+              <button
+                onClick={() => setShowInviteModal(false)}
+                className="p-1 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] transition"
+              >
+                <HiOutlineX className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Tab Switcher */}
+            <div className="flex gap-1 bg-[var(--color-bg)] rounded-xl p-1 mb-5">
+              <button
+                onClick={() => setInviteTab("single")}
+                className={`flex-1 py-2 rounded-lg text-sm font-medium transition ${
+                  inviteTab === "single"
+                    ? "bg-[var(--color-bg-secondary)] text-[var(--color-text)] shadow-sm"
+                    : "text-[var(--color-text-secondary)]"
+                }`}
+              >
+                Single Invite
+              </button>
+              <button
+                onClick={() => setInviteTab("bulk")}
+                className={`flex-1 py-2 rounded-lg text-sm font-medium transition ${
+                  inviteTab === "bulk"
+                    ? "bg-[var(--color-bg-secondary)] text-[var(--color-text)] shadow-sm"
+                    : "text-[var(--color-text-secondary)]"
+                }`}
+              >
+                Bulk / CSV
+              </button>
+            </div>
+
+            {inviteTab === "single" ? (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                    Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    value={singleEmail}
+                    onChange={(e) => setSingleEmail(e.target.value)}
+                    placeholder="candidate@example.com"
+                    className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                    Name (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={singleName}
+                    onChange={(e) => setSingleName(e.target.value)}
+                    placeholder="John Doe"
+                    className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+                  />
+                </div>
+                <button
+                  onClick={handleSingleInvite}
+                  disabled={inviteBusy}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-semibold hover:from-indigo-600 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                >
+                  {inviteBusy ? "Inviting…" : "Send Invite"}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                    Paste emails or upload CSV
+                  </label>
+                  <textarea
+                    value={bulkCSV}
+                    onChange={(e) => setBulkCSV(e.target.value)}
+                    placeholder={`one@example.com\ntwo@example.com\nor comma-separated`}
+                    rows={5}
+                    className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition resize-none font-mono text-sm"
+                  />
+                </div>
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full py-2.5 rounded-xl border border-dashed border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition flex items-center justify-center gap-2 text-sm"
+                >
+                  <HiOutlineUpload className="w-4 h-4" />
+                  Upload CSV File
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.txt"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+                {bulkCSV && (
+                  <p className="text-xs text-[var(--color-text-secondary)]">
+                    {parseCandidateCSV(bulkCSV).valid.length} valid email(s)
+                    found
+                  </p>
+                )}
+                <button
+                  onClick={handleBulkInvite}
+                  disabled={inviteBusy || !bulkCSV.trim()}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-semibold hover:from-indigo-600 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                >
+                  {inviteBusy ? "Inviting…" : "Invite All"}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal */}
+      <ConfirmModal
+        isOpen={confirmTargetStatus !== null}
+        title="Update Interview Status?"
+        message={`Are you sure you want to change the interview status to ${confirmTargetStatus}? ${
+          confirmTargetStatus === "COMPLETED" ||
+          confirmTargetStatus === "ARCHIVED"
+            ? "WARNING: This action will permanently lock the interview. Candidates will no longer be able to join, and configuration settings cannot be edited. This cannot be undone."
+            : ""
+        }`}
+        confirmLabel="Confirm Update"
+        variant={
+          confirmTargetStatus === "COMPLETED" ||
+          confirmTargetStatus === "ARCHIVED"
+            ? "danger"
+            : "warning"
+        }
+        isLoading={confirmBusy}
+        onConfirm={executeStatusChange}
+        onCancel={() => !confirmBusy && setConfirmTargetStatus(null)}
+      />
+    </div>
+  );
+}
