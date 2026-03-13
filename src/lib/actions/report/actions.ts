@@ -24,6 +24,7 @@ import { Question } from "@/lib/actions/question/actions";
 export interface AnsweredQuestion extends Question {
   answer: string | string[] | null;
   score?: number | null;
+  isCorrect?: boolean | null;
 }
 
 export interface SessionReport {
@@ -91,35 +92,22 @@ export async function getSessionReport(
     // Fetch questions to map answers
     let questions: AnsweredQuestion[] = [];
     if (sessData.snapshot && Array.isArray(sessData.snapshot)) {
-      questions = await Promise.all(
-        sessData.snapshot.map(async (q: any) => {
-          let correctAnswers: string[] = [];
-          if (q.type === "MCQ" || q.type === "MULTI_SELECT") {
-            const secretSnap = await adminDb
-              .doc(
-                `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions/${q.id}/grading/secret`,
-              )
-              .get();
-            if (secretSnap.exists) {
-              correctAnswers = secretSnap.data()?.correctAnswers || [];
-            }
-          }
-          return {
-            id: q.id as string,
-            type: q.type as Question["type"],
-            text: q.text as string,
-            options: (q.options || []) as string[],
-            correctAnswers,
-            codeLanguage: (q.codeLanguage || "") as string,
-            order: (q.order ?? 0) as number,
-            points: (q.points ?? 10) as number,
-            answer: sessData.answers?.[q.id] ?? null,
-            score: sessData.scores?.[q.id] ?? null,
-          };
-        }),
-      );
+      questions = sessData.snapshot.map((q: any) => {
+        return {
+          id: q.id as string,
+          type: q.type as Question["type"],
+          text: q.text as string,
+          options: (q.options || []) as string[],
+          codeLanguage: (q.codeLanguage || "") as string,
+          order: (q.order ?? 0) as number,
+          points: (q.points ?? 10) as number,
+          answer: sessData.answers?.[q.id] ?? null,
+          score: sessData.scores?.[q.id] ?? null,
+          isCorrect: typeof q.isCorrect === "boolean" ? q.isCorrect : null,
+        };
+      });
     } else {
-      // Legacy Fallback
+      // Legacy Fallback (for old incomplete sessions)
       const questionsSnap = await adminDb
         .collection(
           `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`,
@@ -127,32 +115,20 @@ export async function getSessionReport(
         .orderBy("order", "asc")
         .get();
 
-      questions = await Promise.all(
-        questionsSnap.docs.map(async (doc) => {
-          const q = doc.data() as Question;
-          let correctAnswers: string[] = [];
-          if (q.type === "MCQ" || q.type === "MULTI_SELECT") {
-            const secretSnap = await doc.ref
-              .collection("grading")
-              .doc("secret")
-              .get();
-            if (secretSnap.exists) {
-              correctAnswers = secretSnap.data()?.correctAnswers || [];
-            }
-          }
-          return {
-            id: doc.id,
-            type: q.type,
-            text: q.text,
-            options: q.options || [],
-            correctAnswers,
-            codeLanguage: q.codeLanguage || "",
-            order: q.order,
-            points: q.points ?? 10,
-            answer: sessData.answers?.[doc.id] ?? null,
-          };
-        }),
-      );
+      questions = questionsSnap.docs.map((doc) => {
+        const q = doc.data() as Question;
+        return {
+          id: doc.id,
+          type: q.type,
+          text: q.text,
+          options: q.options || [],
+          codeLanguage: q.codeLanguage || "",
+          order: q.order,
+          points: q.points ?? 10,
+          answer: sessData.answers?.[doc.id] ?? null,
+          isCorrect: null, // Legacy fallback does not compute this anymore
+        };
+      });
     }
 
     // Process Risk Events Pagination

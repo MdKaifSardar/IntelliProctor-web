@@ -86,7 +86,7 @@ export async function POST(req: Request) {
       const points = qData.points ?? 10;
 
       // Build safe snapshot for candidate
-      snapshotArray.push({
+      const snapshotItem: any = {
         id: qDoc.id,
         type: qData.type,
         text: qData.text,
@@ -94,7 +94,8 @@ export async function POST(req: Request) {
         codeLanguage: qData.codeLanguage ?? null,
         points: points,
         order: qData.order,
-      });
+        isCorrect: null, // Will be updated if gradable
+      };
 
       // Max score includes all questions (even text/code which might need manual grading later)
       // but for auto-score, we just track auto gradable parts or max overall
@@ -122,13 +123,15 @@ export async function POST(req: Request) {
                 const qScore = points;
                 verifiedScore += qScore;
                 scores[qDoc.id] = qScore;
+                snapshotItem.isCorrect = true;
               } else {
                 scores[qDoc.id] = 0;
+                snapshotItem.isCorrect = false;
               }
             } else if (qData.type === "MULTI_SELECT") {
               const selectedAnswers: string[] = Array.isArray(candidateAnswer)
                 ? candidateAnswer
-                : [];
+                : [candidateAnswer];
 
               const totalCorrect = correctAnswers.length;
               if (totalCorrect > 0) {
@@ -143,28 +146,45 @@ export async function POST(req: Request) {
                   }
                 }
 
-                // Grant proportion, subtract penalty for blindly guessing many
-                let ratio =
-                  correctSelections / totalCorrect -
-                  incorrectSelections / totalCorrect;
-                ratio = Math.max(0, Math.min(1, ratio)); // Clamp between 0 and 1
-
-                const qScore = Math.round(points * ratio);
-                verifiedScore += qScore;
-                scores[qDoc.id] = qScore;
+                // Exact match logic matching frontend: must contain all correct answers and NO extra incorrect answers
+                if (
+                  correctSelections === totalCorrect &&
+                  incorrectSelections === 0
+                ) {
+                  const qScore = points;
+                  verifiedScore += qScore;
+                  scores[qDoc.id] = qScore;
+                  snapshotItem.isCorrect = true;
+                } else {
+                  scores[qDoc.id] = 0;
+                  snapshotItem.isCorrect = false;
+                }
               } else {
                 scores[qDoc.id] = 0;
+                snapshotItem.isCorrect = false;
               }
             }
+          } else {
+            // Secret missing
+            scores[qDoc.id] = 0;
+            snapshotItem.isCorrect = false;
           }
         } else {
           // Non-gradable or no answer, still set to 0 for consistency
           scores[qDoc.id] = 0;
+          snapshotItem.isCorrect = null;
         }
       } else {
         // No answer provided
         scores[qDoc.id] = 0;
+        if (qData.type === "MCQ" || qData.type === "MULTI_SELECT") {
+          snapshotItem.isCorrect = false;
+        } else {
+          snapshotItem.isCorrect = null;
+        }
       }
+
+      snapshotArray.push(snapshotItem);
     }
 
     // 5. Calculate Final Risk Score based on Telemetry
