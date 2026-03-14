@@ -684,7 +684,7 @@ export default function InterviewDetailPage() {
   ];
 
   return (
-    <div className="container mx-auto py-8 px-4">
+    <div className="pb-8">
       {/* Back */}
       <button
         onClick={() => router.push(`/org/${orgId}/jobs/${jobId}`)}
@@ -733,9 +733,28 @@ export default function InterviewDetailPage() {
                 {interview.scheduledStart && (
                   <span className="flex items-center gap-1">
                     <HiOutlineCalendar className="w-4 h-4" />
-                    {new Date(interview.scheduledStart).toLocaleString()} —{" "}
+                    {new Date(interview.scheduledStart).toLocaleString(
+                      "en-GB",
+                      {
+                        day: "2-digit",
+                        month: "2-digit",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      },
+                    )}{" "}
+                    —{" "}
                     {interview.scheduledEnd
-                      ? new Date(interview.scheduledEnd).toLocaleString()
+                      ? new Date(interview.scheduledEnd).toLocaleString(
+                          "en-GB",
+                          {
+                            day: "2-digit",
+                            month: "2-digit",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          },
+                        )
                       : "Open"}
                   </span>
                 )}
@@ -1449,7 +1468,11 @@ export default function InterviewDetailPage() {
                       </td>
                       <td className="px-4 py-3 text-sm text-[var(--color-text-secondary)] whitespace-nowrap">
                         {s.createdAt
-                          ? new Date(s.createdAt).toLocaleDateString("en-IN")
+                          ? new Date(s.createdAt).toLocaleDateString("en-GB", {
+                              day: "2-digit",
+                              month: "2-digit",
+                              year: "numeric",
+                            })
                           : "—"}
                       </td>
                       <td className="px-4 py-3">
