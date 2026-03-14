@@ -35,7 +35,8 @@ interface InviteData {
 
 type ConfirmTarget =
   | { type: "remove"; uid: string; name: string }
-  | { type: "revoke"; inviteId: string; email: string };
+  | { type: "revoke"; inviteId: string; email: string }
+  | { type: "role_change"; uid: string; name: string; newRole: string };
 
 export default function MembersPage() {
   const params = useParams();
@@ -45,7 +46,12 @@ export default function MembersPage() {
 
   const [members, setMembers] = useState<MemberData[]>([]);
   const [invites, setInvites] = useState<InviteData[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [membersSearch, setMembersSearch] = useState("");
+  const [membersPage, setMembersPage] = useState(1);
+  const [invitesSearch, setInvitesSearch] = useState("");
+  const [invitesPage, setInvitesPage] = useState(1);
+  const [isMembersLoading, setIsMembersLoading] = useState(true);
+  const [isInvitesLoading, setIsInvitesLoading] = useState(true);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"ORG_ADMIN" | "HIRING_MANAGER">(
@@ -58,20 +64,28 @@ export default function MembersPage() {
   );
   const [confirmBusy, setConfirmBusy] = useState(false);
 
-  const loadData = async () => {
-    setIsLoading(true);
-    const [membersRes, invitesRes] = await Promise.all([
-      listOrgMembers(orgId),
-      listInvites(orgId),
-    ]);
+  const loadMembers = useCallback(async () => {
+    setIsMembersLoading(true);
+    const membersRes = await listOrgMembers(orgId);
     if (membersRes.success && membersRes.data) setMembers(membersRes.data);
+    setIsMembersLoading(false);
+  }, [orgId]);
+
+  const loadInvites = useCallback(async () => {
+    setIsInvitesLoading(true);
+    const invitesRes = await listInvites(orgId);
     if (invitesRes.success && invitesRes.data) setInvites(invitesRes.data);
-    setIsLoading(false);
-  };
+    setIsInvitesLoading(false);
+  }, [orgId]);
+
+  const loadData = useCallback(() => {
+    loadMembers();
+    loadInvites();
+  }, [loadMembers, loadInvites]);
 
   useEffect(() => {
     loadData();
-  }, [orgId]);
+  }, [loadData]);
 
   const handleInvite = async () => {
     if (!inviteEmail.trim()) {
@@ -85,7 +99,7 @@ export default function MembersPage() {
       const link = `${window.location.origin}/invite/${result.data.inviteId}`;
       setGeneratedInviteLink(link);
       setInviteEmail("");
-      loadData();
+      loadInvites();
     } else {
       toast.error(result.error ?? "Failed to create invite");
     }
@@ -101,18 +115,8 @@ export default function MembersPage() {
     }
   };
 
-  const handleRoleChange = async (uid: string, newRole: string) => {
-    const result = await updateMemberRole(
-      orgId,
-      uid,
-      newRole as "ORG_ADMIN" | "HIRING_MANAGER" | "ORG_OWNER",
-    );
-    if (result.success) {
-      toast.success("Role updated");
-      loadData();
-    } else {
-      toast.error(result.error ?? "Failed to update role");
-    }
+  const requestRoleChange = (uid: string, name: string, newRole: string) => {
+    setConfirmTarget({ type: "role_change", uid, name, newRole });
   };
 
   // Destructive actions only set the confirm target — never call server actions directly
@@ -133,15 +137,27 @@ export default function MembersPage() {
         const result = await removeMember(orgId, confirmTarget.uid);
         if (result.success) {
           toast.success("Member removed");
-          loadData();
+          loadMembers();
         } else {
           toast.error(result.error ?? "Failed to remove member");
+        }
+      } else if (confirmTarget.type === "role_change") {
+        const result = await updateMemberRole(
+          orgId,
+          confirmTarget.uid,
+          confirmTarget.newRole as "ORG_ADMIN" | "HIRING_MANAGER" | "ORG_OWNER",
+        );
+        if (result.success) {
+          toast.success("Role updated");
+          loadMembers();
+        } else {
+          toast.error(result.error ?? "Failed to update role");
         }
       } else if (confirmTarget.type === "revoke") {
         const result = await revokeInvite(orgId, confirmTarget.inviteId);
         if (result.success) {
           toast.success("Invite revoked");
-          loadData();
+          loadInvites();
         } else {
           toast.error(result.error ?? "Failed to revoke invite");
         }
@@ -154,17 +170,37 @@ export default function MembersPage() {
 
   const isAdmin = currentRole === "ORG_OWNER" || currentRole === "ORG_ADMIN";
 
-  if (isLoading) {
-    return (
-      <div className="space-y-8">
-        <PageHeaderSkeleton />
-        <TableSkeleton />
-      </div>
-    );
-  }
+  // --- Filtering & Pagination Logic ---
+  const PAGE_SIZE = 10;
+
+  const filteredMembers = members.filter(
+    (m) =>
+      m.email.toLowerCase().includes(membersSearch.toLowerCase()) ||
+      (m.displayName || "").toLowerCase().includes(membersSearch.toLowerCase()),
+  );
+  const totalMemberPages = Math.max(
+    1,
+    Math.ceil(filteredMembers.length / PAGE_SIZE),
+  );
+  const paginatedMembers = filteredMembers.slice(
+    (membersPage - 1) * PAGE_SIZE,
+    membersPage * PAGE_SIZE,
+  );
+
+  const filteredInvites = invites.filter((i) =>
+    i.email.toLowerCase().includes(invitesSearch.toLowerCase()),
+  );
+  const totalInvitePages = Math.max(
+    1,
+    Math.ceil(filteredInvites.length / PAGE_SIZE),
+  );
+  const paginatedInvites = filteredInvites.slice(
+    (invitesPage - 1) * PAGE_SIZE,
+    invitesPage * PAGE_SIZE,
+  );
 
   return (
-    <div>
+    <div className="space-y-8">
       {/* Header */}
       <div className="flex items-center justify-between mb-8">
         <div>
@@ -187,156 +223,278 @@ export default function MembersPage() {
       </div>
 
       {/* Members Table */}
-      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl overflow-hidden mb-8">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[800px]">
-            <thead>
-              <tr className="border-b border-[var(--color-border)]">
-                <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
-                  Member
-                </th>
-                <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
-                  Role
-                </th>
-                {isAdmin && (
-                  <th className="text-right px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
-                    Actions
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)]">
-              {members.map((m) => (
-                <tr
-                  key={m.uid}
-                  className="hover:bg-[var(--color-bg-tertiary)] transition"
-                >
-                  <td className="px-6 py-4">
-                    <div>
-                      <p className="font-medium text-[var(--color-text)]">
-                        {m.displayName || m.email}
-                        {m.uid === currentUid && (
-                          <span className="ml-2 text-xs text-[var(--color-primary)]">
-                            (you)
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-sm text-[var(--color-text-secondary)]">
-                        {m.email}
-                      </p>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    {isAdmin &&
-                    m.role !== "ORG_OWNER" &&
-                    m.uid !== currentUid ? (
-                      <select
-                        value={m.role}
-                        onChange={(e) =>
-                          handleRoleChange(m.uid, e.target.value)
-                        }
-                        className="px-3 py-1.5 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
-                      >
-                        <option value="ORG_ADMIN">Admin</option>
-                        <option value="HIRING_MANAGER">Hiring Manager</option>
-                      </select>
-                    ) : (
-                      <span className="inline-flex px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)]">
-                        {m.role.replace("_", " ")}
-                      </span>
-                    )}
-                  </td>
-                  {isAdmin && (
-                    <td className="px-6 py-4 text-right">
-                      {m.role !== "ORG_OWNER" && m.uid !== currentUid && (
-                        <button
-                          onClick={() =>
-                            requestRemove(m.uid, m.displayName || m.email)
-                          }
-                          className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:bg-red-500/10 hover:text-red-500 transition"
-                          title="Remove member"
-                        >
-                          <HiOutlineTrash className="w-4 h-4" />
-                        </button>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {isMembersLoading ? (
+        <TableSkeleton />
+      ) : (
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl overflow-hidden mb-8">
+          {/* Members Toolbar */}
+          <div className="p-4 border-b border-[var(--color-border)] flex flex-wrap items-center justify-between gap-4">
+            <input
+              type="text"
+              placeholder="Search members..."
+              value={membersSearch}
+              onChange={(e) => {
+                setMembersSearch(e.target.value);
+                setMembersPage(1); // Reset page on search
+              }}
+              className="px-4 py-2 w-full max-w-sm rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+            />
+          </div>
 
-      {/* Pending Invites */}
-      {isAdmin && invites.length > 0 && (
-        <div>
-          <h2 className="text-lg font-semibold text-[var(--color-text)] mb-4">
-            Pending Invites
-          </h2>
-          <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[800px]">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)]">
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                      Email
-                    </th>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                      Role
-                    </th>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                      Status
-                    </th>
-                    <th className="text-right px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[800px]">
+              <thead>
+                <tr className="border-b border-[var(--color-border)]">
+                  <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                    Member
+                  </th>
+                  <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                    Role
+                  </th>
+                  {isAdmin && (
+                    <th className="text-right px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
                       Actions
                     </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {invites.map((inv) => (
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--color-border)]">
+                {paginatedMembers.length > 0 ? (
+                  paginatedMembers.map((m) => (
                     <tr
-                      key={inv.id}
+                      key={m.uid}
                       className="hover:bg-[var(--color-bg-tertiary)] transition"
                     >
-                      <td className="px-6 py-4 text-[var(--color-text)]">
-                        {inv.email}
-                      </td>
-                      <td className="px-6 py-4 text-sm text-[var(--color-text-secondary)]">
-                        {inv.role.replace("_", " ")}
+                      <td className="px-6 py-4">
+                        <div>
+                          <p className="font-medium text-[var(--color-text)]">
+                            {m.displayName || m.email}
+                            {m.uid === currentUid && (
+                              <span className="ml-2 text-xs text-[var(--color-primary)]">
+                                (you)
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-sm text-[var(--color-text-secondary)]">
+                            {m.email}
+                          </p>
+                        </div>
                       </td>
                       <td className="px-6 py-4">
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                            inv.status === "PENDING"
-                              ? "bg-yellow-500/10 text-yellow-500"
-                              : inv.status === "ACCEPTED"
-                                ? "bg-green-500/10 text-green-500"
-                                : "bg-red-500/10 text-red-500"
-                          }`}
-                        >
-                          {inv.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        {inv.status === "PENDING" && (
-                          <button
-                            onClick={() => requestRevoke(inv.id, inv.email)}
-                            className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:bg-red-500/10 hover:text-red-500 transition"
-                            title="Revoke invite"
+                        {isAdmin &&
+                        m.role !== "ORG_OWNER" &&
+                        m.uid !== currentUid ? (
+                          <select
+                            value={m.role}
+                            onChange={(e) =>
+                              requestRoleChange(
+                                m.uid,
+                                m.displayName || m.email,
+                                e.target.value,
+                              )
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
                           >
-                            <HiOutlineTrash className="w-4 h-4" />
-                          </button>
+                            <option value="ORG_ADMIN">Admin</option>
+                            <option value="HIRING_MANAGER">
+                              Hiring Manager
+                            </option>
+                          </select>
+                        ) : (
+                          <span className="inline-flex px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)]">
+                            {m.role.replace("_", " ")}
+                          </span>
                         )}
                       </td>
+                      {isAdmin && (
+                        <td className="px-6 py-4 text-right">
+                          {m.role !== "ORG_OWNER" && m.uid !== currentUid && (
+                            <button
+                              onClick={() =>
+                                requestRemove(m.uid, m.displayName || m.email)
+                              }
+                              className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:bg-red-500/10 hover:text-red-500 transition"
+                              title="Remove member"
+                            >
+                              <HiOutlineTrash className="w-4 h-4" />
+                            </button>
+                          )}
+                        </td>
+                      )}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan={isAdmin ? 3 : 2}
+                      className="px-6 py-8 text-center text-sm text-[var(--color-text-secondary)]"
+                    >
+                      No members found matching "{membersSearch}"
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
+
+          {/* Members Pagination */}
+          {totalMemberPages > 1 && (
+            <div className="p-4 border-t border-[var(--color-border)] flex items-center justify-between">
+              <span className="text-sm text-[var(--color-text-secondary)]">
+                Showing{" "}
+                {Math.min(
+                  (membersPage - 1) * PAGE_SIZE + 1,
+                  filteredMembers.length,
+                )}{" "}
+                to {Math.min(membersPage * PAGE_SIZE, filteredMembers.length)}{" "}
+                of {filteredMembers.length}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setMembersPage((p) => Math.max(1, p - 1))}
+                  disabled={membersPage === 1}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-50 disabled:cursor-not-allowed transition"
+                >
+                  Previous
+                </button>
+                <div className="text-sm font-medium text-[var(--color-text)] bg-[var(--color-bg-tertiary)] px-3 py-1.5 rounded-lg">
+                  {membersPage} / {totalMemberPages}
+                </div>
+                <button
+                  onClick={() =>
+                    setMembersPage((p) => Math.min(totalMemberPages, p + 1))
+                  }
+                  disabled={membersPage === totalMemberPages}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-50 disabled:cursor-not-allowed transition"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
+
+      {/* Invite History */}
+      {isAdmin &&
+        (isInvitesLoading ? (
+          <div className="mt-8">
+            <h2 className="text-lg font-semibold text-[var(--color-text)] mb-4">
+              Invite History
+            </h2>
+            <TableSkeleton />
+          </div>
+        ) : invites.length > 0 ? (
+          <div>
+            <h2 className="text-lg font-semibold text-[var(--color-text)] mb-4">
+              Invite History
+            </h2>
+            <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[800px]">
+                  <thead>
+                    <tr className="border-b border-[var(--color-border)]">
+                      <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                        Email
+                      </th>
+                      <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                        Role
+                      </th>
+                      <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                        Status
+                      </th>
+                      <th className="text-right px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-border)]">
+                    {paginatedInvites.length > 0 ? (
+                      paginatedInvites.map((inv) => (
+                        <tr
+                          key={inv.id}
+                          className="hover:bg-[var(--color-bg-tertiary)] transition"
+                        >
+                          <td className="px-6 py-4 text-[var(--color-text)]">
+                            {inv.email}
+                          </td>
+                          <td className="px-6 py-4 text-sm text-[var(--color-text-secondary)]">
+                            {inv.role.replace("_", " ")}
+                          </td>
+                          <td className="px-6 py-4">
+                            <span
+                              className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                                inv.status === "PENDING"
+                                  ? "bg-yellow-500/10 text-yellow-500"
+                                  : inv.status === "ACCEPTED"
+                                    ? "bg-green-500/10 text-green-500"
+                                    : "bg-red-500/10 text-red-500"
+                              }`}
+                            >
+                              {inv.status}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4 text-right">
+                            {inv.status === "PENDING" && (
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  onClick={async () => {
+                                    try {
+                                      await navigator.clipboard.writeText(
+                                        `${window.location.origin}/invite/${inv.id}`,
+                                      );
+                                      toast.success("Link copied!");
+                                    } catch {
+                                      toast.error("Failed to copy");
+                                    }
+                                  }}
+                                  className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-primary)] transition"
+                                  title="Copy invite link"
+                                >
+                                  <svg
+                                    className="w-4 h-4"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    viewBox="0 0 24 24"
+                                  >
+                                    <path
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      strokeWidth={2}
+                                      d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
+                                    />
+                                  </svg>
+                                </button>
+                                <button
+                                  onClick={() =>
+                                    requestRevoke(inv.id, inv.email)
+                                  }
+                                  className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:bg-red-500/10 hover:text-red-500 transition"
+                                  title="Revoke invite"
+                                >
+                                  <HiOutlineTrash className="w-4 h-4" />
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td
+                          colSpan={4}
+                          className="px-6 py-8 text-center text-sm text-[var(--color-text-secondary)]"
+                        >
+                          No invites found matching "{invitesSearch}"
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ) : null)}
 
       {/* Invite Modal */}
       {showInviteModal && (
@@ -436,16 +594,26 @@ export default function MembersPage() {
         title={
           confirmTarget?.type === "remove"
             ? `Remove ${confirmTarget.name}?`
-            : "Revoke invite?"
+            : confirmTarget?.type === "role_change"
+              ? `Change role for ${confirmTarget.name}?`
+              : "Revoke invite?"
         }
         message={
           confirmTarget?.type === "remove"
             ? `${confirmTarget.name} will lose access to this organization and be removed from all job assignments. This action cannot be undone.`
-            : confirmTarget?.type === "revoke"
-              ? `The invite link for ${confirmTarget.email} will be permanently invalidated.`
-              : ""
+            : confirmTarget?.type === "role_change"
+              ? `${confirmTarget.name} will be assigned the role of ${confirmTarget.newRole.replace("_", " ")}.`
+              : confirmTarget?.type === "revoke"
+                ? `The invite link for ${confirmTarget.email} will be permanently invalidated.`
+                : ""
         }
-        confirmLabel={confirmTarget?.type === "remove" ? "Remove" : "Revoke"}
+        confirmLabel={
+          confirmTarget?.type === "remove"
+            ? "Remove"
+            : confirmTarget?.type === "role_change"
+              ? "Confirm Change"
+              : "Revoke"
+        }
         variant={confirmTarget?.type === "remove" ? "danger" : "warning"}
         isLoading={confirmBusy}
         onConfirm={executeConfirmedAction}

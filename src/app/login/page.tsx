@@ -111,6 +111,19 @@ export default function LoginPage() {
     }
   };
 
+  if (isLoading) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-[var(--color-bg)] px-4">
+        <div className="flex flex-col items-center gap-4">
+          <div className="w-8 h-8 rounded-full border-2 border-[var(--color-primary)] border-t-transparent animate-spin" />
+          <p className="text-sm text-[var(--color-text-secondary)] animate-pulse">
+            Authenticating...
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="min-h-screen flex items-center justify-center bg-[var(--color-bg)] px-4">
       <div className="w-full max-w-md">
