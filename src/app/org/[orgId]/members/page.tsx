@@ -6,6 +6,8 @@ import { toast } from "react-hot-toast";
 import { HiOutlineUserAdd, HiOutlineTrash, HiOutlineX } from "react-icons/hi";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useAppSelector } from "@/store/hooks";
+import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
+import TableSkeleton from "@/components/ui/Skeleton/TableSkeleton";
 import {
   listOrgMembers,
   updateMemberRole,
@@ -154,26 +156,9 @@ export default function MembersPage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <svg
-          className="animate-spin h-6 w-6 text-[var(--color-primary)]"
-          viewBox="0 0 24 24"
-          fill="none"
-        >
-          <circle
-            className="opacity-25"
-            cx="12"
-            cy="12"
-            r="10"
-            stroke="currentColor"
-            strokeWidth="4"
-          />
-          <path
-            className="opacity-75"
-            fill="currentColor"
-            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-          />
-        </svg>
+      <div className="space-y-8">
+        <PageHeaderSkeleton />
+        <TableSkeleton />
       </div>
     );
   }
@@ -203,78 +188,84 @@ export default function MembersPage() {
 
       {/* Members Table */}
       <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl overflow-hidden mb-8">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-[var(--color-border)]">
-              <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
-                Member
-              </th>
-              <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
-                Role
-              </th>
-              {isAdmin && (
-                <th className="text-right px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
-                  Actions
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[800px]">
+            <thead>
+              <tr className="border-b border-[var(--color-border)]">
+                <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                  Member
                 </th>
-              )}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--color-border)]">
-            {members.map((m) => (
-              <tr
-                key={m.uid}
-                className="hover:bg-[var(--color-bg-tertiary)] transition"
-              >
-                <td className="px-6 py-4">
-                  <div>
-                    <p className="font-medium text-[var(--color-text)]">
-                      {m.displayName || m.email}
-                      {m.uid === currentUid && (
-                        <span className="ml-2 text-xs text-[var(--color-primary)]">
-                          (you)
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-sm text-[var(--color-text-secondary)]">
-                      {m.email}
-                    </p>
-                  </div>
-                </td>
-                <td className="px-6 py-4">
-                  {isAdmin && m.role !== "ORG_OWNER" && m.uid !== currentUid ? (
-                    <select
-                      value={m.role}
-                      onChange={(e) => handleRoleChange(m.uid, e.target.value)}
-                      className="px-3 py-1.5 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
-                    >
-                      <option value="ORG_ADMIN">Admin</option>
-                      <option value="HIRING_MANAGER">Hiring Manager</option>
-                    </select>
-                  ) : (
-                    <span className="inline-flex px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)]">
-                      {m.role.replace("_", " ")}
-                    </span>
-                  )}
-                </td>
+                <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                  Role
+                </th>
                 {isAdmin && (
-                  <td className="px-6 py-4 text-right">
-                    {m.role !== "ORG_OWNER" && m.uid !== currentUid && (
-                      <button
-                        onClick={() =>
-                          requestRemove(m.uid, m.displayName || m.email)
-                        }
-                        className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:bg-red-500/10 hover:text-red-500 transition"
-                        title="Remove member"
-                      >
-                        <HiOutlineTrash className="w-4 h-4" />
-                      </button>
-                    )}
-                  </td>
+                  <th className="text-right px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                    Actions
+                  </th>
                 )}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-[var(--color-border)]">
+              {members.map((m) => (
+                <tr
+                  key={m.uid}
+                  className="hover:bg-[var(--color-bg-tertiary)] transition"
+                >
+                  <td className="px-6 py-4">
+                    <div>
+                      <p className="font-medium text-[var(--color-text)]">
+                        {m.displayName || m.email}
+                        {m.uid === currentUid && (
+                          <span className="ml-2 text-xs text-[var(--color-primary)]">
+                            (you)
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-sm text-[var(--color-text-secondary)]">
+                        {m.email}
+                      </p>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4">
+                    {isAdmin &&
+                    m.role !== "ORG_OWNER" &&
+                    m.uid !== currentUid ? (
+                      <select
+                        value={m.role}
+                        onChange={(e) =>
+                          handleRoleChange(m.uid, e.target.value)
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
+                      >
+                        <option value="ORG_ADMIN">Admin</option>
+                        <option value="HIRING_MANAGER">Hiring Manager</option>
+                      </select>
+                    ) : (
+                      <span className="inline-flex px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)]">
+                        {m.role.replace("_", " ")}
+                      </span>
+                    )}
+                  </td>
+                  {isAdmin && (
+                    <td className="px-6 py-4 text-right">
+                      {m.role !== "ORG_OWNER" && m.uid !== currentUid && (
+                        <button
+                          onClick={() =>
+                            requestRemove(m.uid, m.displayName || m.email)
+                          }
+                          className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:bg-red-500/10 hover:text-red-500 transition"
+                          title="Remove member"
+                        >
+                          <HiOutlineTrash className="w-4 h-4" />
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Pending Invites */}
@@ -284,63 +275,65 @@ export default function MembersPage() {
             Pending Invites
           </h2>
           <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl overflow-hidden">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-[var(--color-border)]">
-                  <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                    Email
-                  </th>
-                  <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                    Role
-                  </th>
-                  <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                    Status
-                  </th>
-                  <th className="text-right px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {invites.map((inv) => (
-                  <tr
-                    key={inv.id}
-                    className="hover:bg-[var(--color-bg-tertiary)] transition"
-                  >
-                    <td className="px-6 py-4 text-[var(--color-text)]">
-                      {inv.email}
-                    </td>
-                    <td className="px-6 py-4 text-sm text-[var(--color-text-secondary)]">
-                      {inv.role.replace("_", " ")}
-                    </td>
-                    <td className="px-6 py-4">
-                      <span
-                        className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                          inv.status === "PENDING"
-                            ? "bg-yellow-500/10 text-yellow-500"
-                            : inv.status === "ACCEPTED"
-                              ? "bg-green-500/10 text-green-500"
-                              : "bg-red-500/10 text-red-500"
-                        }`}
-                      >
-                        {inv.status}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      {inv.status === "PENDING" && (
-                        <button
-                          onClick={() => requestRevoke(inv.id, inv.email)}
-                          className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:bg-red-500/10 hover:text-red-500 transition"
-                          title="Revoke invite"
-                        >
-                          <HiOutlineTrash className="w-4 h-4" />
-                        </button>
-                      )}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[800px]">
+                <thead>
+                  <tr className="border-b border-[var(--color-border)]">
+                    <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                      Email
+                    </th>
+                    <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                      Role
+                    </th>
+                    <th className="text-left px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                      Status
+                    </th>
+                    <th className="text-right px-6 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                      Actions
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {invites.map((inv) => (
+                    <tr
+                      key={inv.id}
+                      className="hover:bg-[var(--color-bg-tertiary)] transition"
+                    >
+                      <td className="px-6 py-4 text-[var(--color-text)]">
+                        {inv.email}
+                      </td>
+                      <td className="px-6 py-4 text-sm text-[var(--color-text-secondary)]">
+                        {inv.role.replace("_", " ")}
+                      </td>
+                      <td className="px-6 py-4">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                            inv.status === "PENDING"
+                              ? "bg-yellow-500/10 text-yellow-500"
+                              : inv.status === "ACCEPTED"
+                                ? "bg-green-500/10 text-green-500"
+                                : "bg-red-500/10 text-red-500"
+                          }`}
+                        >
+                          {inv.status}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        {inv.status === "PENDING" && (
+                          <button
+                            onClick={() => requestRevoke(inv.id, inv.email)}
+                            className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:bg-red-500/10 hover:text-red-500 transition"
+                            title="Revoke invite"
+                          >
+                            <HiOutlineTrash className="w-4 h-4" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

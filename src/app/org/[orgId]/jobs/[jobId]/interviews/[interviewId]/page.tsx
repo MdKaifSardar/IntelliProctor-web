@@ -604,7 +604,7 @@ export default function InterviewDetailPage() {
 
   if (!interview) {
     return (
-      <div className="container mx-auto py-8 px-4">
+      <div className="pb-8">
         {/* Back */}
         <button
           onClick={() => router.push(`/org/${orgId}/jobs/${jobId}`)}
@@ -1308,7 +1308,7 @@ export default function InterviewDetailPage() {
             )}
 
             <div className="overflow-x-auto min-h-[200px]">
-              <table className="w-full">
+              <table className="w-full min-w-[900px]">
                 <thead>
                   <tr className="border-b border-[var(--color-border)]">
                     <th className="w-12 px-4 py-3 text-left">
@@ -1340,7 +1340,24 @@ export default function InterviewDetailPage() {
                       </div>
                     </th>
                     <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                      Status & Date
+                      Status
+                    </th>
+                    <th
+                      className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
+                      onClick={() => handleSort("createdAt")}
+                    >
+                      <div className="flex items-center gap-1">
+                        Invite Sent{" "}
+                        {sortField === "createdAt" ? (
+                          sortDirection === "asc" ? (
+                            <HiSortAscending className="w-4 h-4 ml-1" />
+                          ) : (
+                            <HiSortDescending className="w-4 h-4 ml-1" />
+                          )
+                        ) : (
+                          <HiSelector className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition" />
+                        )}
+                      </div>
                     </th>
                     <th
                       className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
@@ -1421,23 +1438,19 @@ export default function InterviewDetailPage() {
                         </p>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex flex-col gap-1 items-start">
-                          <span
-                            className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                              statusColors[s.status] ??
-                              "bg-gray-500/10 text-gray-400"
-                            }`}
-                          >
-                            {s.status}
-                          </span>
-                          <span className="text-xs text-[var(--color-text-secondary)]">
-                            {s.completedAt
-                              ? new Date(s.completedAt).toLocaleDateString()
-                              : s.createdAt
-                                ? new Date(s.createdAt).toLocaleDateString()
-                                : "—"}
-                          </span>
-                        </div>
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${
+                            statusColors[s.status] ??
+                            "bg-gray-500/10 text-gray-400"
+                          }`}
+                        >
+                          {s.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-sm text-[var(--color-text-secondary)] whitespace-nowrap">
+                        {s.createdAt
+                          ? new Date(s.createdAt).toLocaleDateString("en-IN")
+                          : "—"}
                       </td>
                       <td className="px-4 py-3">
                         {s.status === "COMPLETED" || s.status === "FLAGGED" ? (

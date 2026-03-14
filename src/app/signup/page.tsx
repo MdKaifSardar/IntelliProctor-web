@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "react-hot-toast";
@@ -15,6 +15,7 @@ import { signUp, signInWithGoogle } from "@/lib/firebase-client";
 import { signupUser } from "@/lib/actions/auth/actions";
 import { useAppDispatch } from "@/store/hooks";
 import { setUser } from "@/store/modules/auth/slice";
+import { checkSession } from "@/lib/actions/auth/actions";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -25,8 +26,29 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  // Prevent authenticated users from accessing signup
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const res = await checkSession();
+      if (!mounted) return;
+      if (res.success && res.data) {
+        if (res.data.orgMemberships.length > 0) {
+          router.replace("/home");
+        } else {
+          router.replace("/dashboard");
+        }
+      } else {
+        setIsLoading(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
