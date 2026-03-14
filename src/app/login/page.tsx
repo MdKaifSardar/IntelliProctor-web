@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "react-hot-toast";
@@ -11,7 +11,7 @@ import {
   HiOutlineEyeOff,
 } from "react-icons/hi";
 import { signIn, signInWithGoogle } from "@/lib/firebase-client";
-import { loginUser } from "@/lib/actions/auth/actions";
+import { checkSession, loginUser } from "@/lib/actions/auth/actions";
 import { useAppDispatch } from "@/store/hooks";
 import { setUser } from "@/store/modules/auth/slice";
 import { setMemberships } from "@/store/modules/organization/slice";
@@ -23,8 +23,29 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  // Prevent authenticated users from accessing login
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const res = await checkSession();
+      if (!mounted) return;
+      if (res.success && res.data) {
+        if (res.data.orgMemberships.length > 0) {
+          router.replace("/home");
+        } else {
+          router.replace("/dashboard");
+        }
+      } else {
+        setIsLoading(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -18,6 +18,7 @@ import {
   HiOutlineX,
   HiOutlineTrash,
 } from "react-icons/hi";
+import ConfirmModal from "@/components/ConfirmModal";
 import {
   listNotifications,
   listAllNotifications,
@@ -141,6 +142,11 @@ export default function NotificationsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
+  // Confirmation Modal State
+  const [confirmTarget, setConfirmTarget] = useState<string | "BULK" | null>(
+    null,
+  );
+
   // Filters
   const [statusFilter, setStatusFilter] = useState<"ALL" | "UNREAD">("ALL");
   const [typeFilter, setTypeFilter] = useState("ALL");
@@ -261,41 +267,52 @@ export default function NotificationsPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    // Optimistically remove immediately
-    removeFromLocal([id]);
-    const res = await deleteNotification(id);
-    if (!res.success) {
-      toast.error(res.error ?? "Failed to delete");
-      // Reload to restore the item on failure
-      isFiltering
-        ? void listAllNotifications().then(
-            (r) => r.success && r.data && setAllItems(r.data.items),
-          )
-        : loadFirstPage();
-    }
+  const handleDeleteRequest = (id: string) => {
+    setConfirmTarget(id);
   };
 
-  const handleBulkDelete = async () => {
+  const handleBulkDeleteRequest = () => {
     if (selected.size === 0) return;
-    const ids = Array.from(selected);
-    setIsBulkDeleting(true);
-    // Optimistically remove
-    removeFromLocal(ids);
-    const res = await bulkDeleteNotifications(ids);
-    if (!res.success) {
-      toast.error(res.error ?? "Failed to delete selected notifications");
-      isFiltering
-        ? void listAllNotifications().then(
-            (r) => r.success && r.data && setAllItems(r.data.items),
-          )
-        : loadFirstPage();
+    setConfirmTarget("BULK");
+  };
+
+  const executeConfirmedAction = async () => {
+    if (!confirmTarget) return;
+
+    if (confirmTarget === "BULK") {
+      const ids = Array.from(selected);
+      setIsBulkDeleting(true);
+      removeFromLocal(ids);
+      const res = await bulkDeleteNotifications(ids);
+      if (!res.success) {
+        toast.error(res.error ?? "Failed to delete selected notifications");
+        isFiltering
+          ? void listAllNotifications().then(
+              (r) => r.success && r.data && setAllItems(r.data.items),
+            )
+          : loadFirstPage();
+      } else {
+        toast.success(
+          `Deleted ${ids.length} notification${ids.length !== 1 ? "s" : ""}`,
+        );
+      }
+      setIsBulkDeleting(false);
     } else {
-      toast.success(
-        `Deleted ${ids.length} notification${ids.length !== 1 ? "s" : ""}`,
-      );
+      const id = confirmTarget;
+      removeFromLocal([id]);
+      const res = await deleteNotification(id);
+      if (!res.success) {
+        toast.error(res.error ?? "Failed to delete");
+        isFiltering
+          ? void listAllNotifications().then(
+              (r) => r.success && r.data && setAllItems(r.data.items),
+            )
+          : loadFirstPage();
+      } else {
+        toast.success("Notification deleted");
+      }
     }
-    setIsBulkDeleting(false);
+    setConfirmTarget(null);
   };
 
   const clearAllFilters = () => {
@@ -624,7 +641,9 @@ export default function NotificationsPage() {
                         </div>
                         {notif.createdAt && (
                           <span className="text-xs text-[var(--color-text-secondary)] shrink-0">
-                            {new Date(notif.createdAt).toLocaleDateString()}
+                            {new Date(notif.createdAt).toLocaleDateString(
+                              "en-IN",
+                            )}
                           </span>
                         )}
                       </div>
@@ -645,7 +664,7 @@ export default function NotificationsPage() {
                         </button>
                       )}
                       <button
-                        onClick={() => handleDelete(notif.id)}
+                        onClick={() => handleDeleteRequest(notif.id)}
                         className="p-1 rounded-lg text-[var(--color-text-secondary)]/50 hover:text-red-400 hover:bg-red-500/10 transition"
                         title="Delete notification"
                       >
@@ -712,7 +731,7 @@ export default function NotificationsPage() {
           </span>
           <div className="h-5 w-px bg-[var(--color-border)]" />
           <button
-            onClick={handleBulkDelete}
+            onClick={handleBulkDeleteRequest}
             disabled={isBulkDeleting}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-red-400 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 transition disabled:opacity-50"
           >
@@ -728,6 +747,25 @@ export default function NotificationsPage() {
           </button>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={confirmTarget !== null}
+        title={
+          confirmTarget === "BULK"
+            ? "Delete selected notifications?"
+            : "Delete notification?"
+        }
+        message={
+          confirmTarget === "BULK"
+            ? `You are about to permanently delete ${selected.size} notifications. This action cannot be undone.`
+            : "Are you sure you want to delete this notification? This action cannot be undone."
+        }
+        confirmLabel="Delete"
+        variant="danger"
+        isLoading={isBulkDeleting}
+        onConfirm={executeConfirmedAction}
+        onCancel={() => confirmTarget !== null && setConfirmTarget(null)}
+      />
     </div>
   );
 }

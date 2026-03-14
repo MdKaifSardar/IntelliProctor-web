@@ -206,7 +206,7 @@ export default function HMJobDetailPage() {
                   {iv.scheduledStart && (
                     <span className="flex items-center gap-1">
                       <HiOutlineCalendar className="w-3.5 h-3.5" />
-                      {new Date(iv.scheduledStart).toLocaleDateString()}
+                      {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
                     </span>
                   )}
                   <span className="flex items-center gap-1">

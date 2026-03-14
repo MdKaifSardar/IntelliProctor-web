@@ -89,9 +89,7 @@ export async function listNotifications(cursor?: string): Promise<
   }
 }
 
-// ─── List ALL Notifications (used when filters are active) ──────────────────
-// No cursor, no limit — downloads the full collection for accurate client-side filtering.
-// Safe because a user's notification collection is bounded (typically < 500 docs).
+// ─── List All Notifications (Unbounded) ─────────────
 
 export async function listAllNotifications(): Promise<
   ActionResult<{ items: NotificationItem[]; unreadCount: number }>
@@ -102,10 +100,13 @@ export async function listAllNotifications(): Promise<
 
     const notifsRef = adminDb.collection(`users/${user.uid}/notifications`);
 
-    // Parallel fetch: unread count + full document list
-    const [countSnap, allSnap] = await Promise.all([
-      notifsRef.where("read", "==", false).count().get(),
-      notifsRef.orderBy("created_at", "desc").get(),
+    // Fetch all for client-side filtering
+    const allQuery = notifsRef.orderBy("created_at", "desc");
+    const countQuery = notifsRef.where("read", "==", false).count();
+
+    const [allSnap, countSnap] = await Promise.all([
+      allQuery.get(),
+      countQuery.get(),
     ]);
 
     const unreadCount = countSnap.data().count;
@@ -126,7 +127,7 @@ export async function listAllNotifications(): Promise<
     return { success: true, data: { items, unreadCount } };
   } catch (err) {
     const msg =
-      err instanceof Error ? err.message : "Failed to load notifications";
+      err instanceof Error ? err.message : "Failed to load all notifications";
     return { success: false, error: msg };
   }
 }
