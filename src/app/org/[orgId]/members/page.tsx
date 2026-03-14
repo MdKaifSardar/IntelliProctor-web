@@ -48,8 +48,11 @@ export default function MembersPage() {
   const [invites, setInvites] = useState<InviteData[]>([]);
   const [membersSearch, setMembersSearch] = useState("");
   const [membersPage, setMembersPage] = useState(1);
+  const [membersPerPage, setMembersPerPage] = useState(10);
   const [invitesSearch, setInvitesSearch] = useState("");
+  const [invitesStatusFilter, setInvitesStatusFilter] = useState("ALL");
   const [invitesPage, setInvitesPage] = useState(1);
+  const [invitesPerPage, setInvitesPerPage] = useState(10);
   const [isMembersLoading, setIsMembersLoading] = useState(true);
   const [isInvitesLoading, setIsInvitesLoading] = useState(true);
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -171,8 +174,6 @@ export default function MembersPage() {
   const isAdmin = currentRole === "ORG_OWNER" || currentRole === "ORG_ADMIN";
 
   // --- Filtering & Pagination Logic ---
-  const PAGE_SIZE = 10;
-
   const filteredMembers = members.filter(
     (m) =>
       m.email.toLowerCase().includes(membersSearch.toLowerCase()) ||
@@ -180,23 +181,28 @@ export default function MembersPage() {
   );
   const totalMemberPages = Math.max(
     1,
-    Math.ceil(filteredMembers.length / PAGE_SIZE),
+    Math.ceil(filteredMembers.length / membersPerPage),
   );
   const paginatedMembers = filteredMembers.slice(
-    (membersPage - 1) * PAGE_SIZE,
-    membersPage * PAGE_SIZE,
+    (membersPage - 1) * membersPerPage,
+    membersPage * membersPerPage,
   );
 
-  const filteredInvites = invites.filter((i) =>
-    i.email.toLowerCase().includes(invitesSearch.toLowerCase()),
-  );
+  const filteredInvites = invites.filter((i) => {
+    const matchesSearch = i.email
+      .toLowerCase()
+      .includes(invitesSearch.toLowerCase());
+    const matchesStatus =
+      invitesStatusFilter === "ALL" || i.status === invitesStatusFilter;
+    return matchesSearch && matchesStatus;
+  });
   const totalInvitePages = Math.max(
     1,
-    Math.ceil(filteredInvites.length / PAGE_SIZE),
+    Math.ceil(filteredInvites.length / invitesPerPage),
   );
   const paginatedInvites = filteredInvites.slice(
-    (invitesPage - 1) * PAGE_SIZE,
-    invitesPage * PAGE_SIZE,
+    (invitesPage - 1) * invitesPerPage,
+    invitesPage * invitesPerPage,
   );
 
   return (
@@ -237,8 +243,26 @@ export default function MembersPage() {
                 setMembersSearch(e.target.value);
                 setMembersPage(1); // Reset page on search
               }}
-              className="px-4 py-2 w-full max-w-sm rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+              className="px-4 py-2 w-full max-w-[280px] rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition text-sm"
             />
+            <div className="flex items-center gap-3">
+              <label className="text-sm font-medium text-[var(--color-text-secondary)] whitespace-nowrap">
+                Rows per page:
+              </label>
+              <select
+                value={membersPerPage}
+                onChange={(e) => {
+                  setMembersPerPage(Number(e.target.value));
+                  setMembersPage(1); // Reset page on limit change
+                }}
+                className="pl-3 pr-8 py-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent cursor-pointer"
+              >
+                <option value={5}>5</option>
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+              </select>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -343,10 +367,11 @@ export default function MembersPage() {
               <span className="text-sm text-[var(--color-text-secondary)]">
                 Showing{" "}
                 {Math.min(
-                  (membersPage - 1) * PAGE_SIZE + 1,
+                  (membersPage - 1) * membersPerPage + 1,
                   filteredMembers.length,
                 )}{" "}
-                to {Math.min(membersPage * PAGE_SIZE, filteredMembers.length)}{" "}
+                to{" "}
+                {Math.min(membersPage * membersPerPage, filteredMembers.length)}{" "}
                 of {filteredMembers.length}
               </span>
               <div className="flex items-center gap-2">
@@ -390,6 +415,55 @@ export default function MembersPage() {
               Invite History
             </h2>
             <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl overflow-hidden">
+              {/* Invites Toolbar */}
+              <div className="p-4 border-b border-[var(--color-border)] flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[300px]">
+                  <input
+                    type="text"
+                    placeholder="Search invites by email..."
+                    value={invitesSearch}
+                    onChange={(e) => {
+                      setInvitesSearch(e.target.value);
+                      setInvitesPage(1);
+                    }}
+                    className="px-4 py-2 w-full max-w-[280px] rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition text-sm"
+                  />
+                  <select
+                    value={invitesStatusFilter}
+                    onChange={(e) => {
+                      setInvitesStatusFilter(e.target.value);
+                      setInvitesPage(1);
+                    }}
+                    className="pl-3 pr-8 py-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent appearance-none cursor-pointer"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="PENDING">Pending</option>
+                    <option value="ACCEPTED">Accepted</option>
+                    <option value="DECLINED">Declined</option>
+                    <option value="EXPIRED">Expired</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <label className="text-sm font-medium text-[var(--color-text-secondary)] whitespace-nowrap">
+                    Rows per page:
+                  </label>
+                  <select
+                    value={invitesPerPage}
+                    onChange={(e) => {
+                      setInvitesPerPage(Number(e.target.value));
+                      setInvitesPage(1);
+                    }}
+                    className="pl-3 pr-8 py-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent cursor-pointer"
+                  >
+                    <option value={5}>5</option>
+                    <option value={10}>10</option>
+                    <option value={20}>20</option>
+                    <option value={50}>50</option>
+                  </select>
+                </div>
+              </div>
+
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[800px]">
                   <thead>
@@ -482,10 +556,10 @@ export default function MembersPage() {
                     ) : (
                       <tr>
                         <td
-                          colSpan={4}
+                          colSpan={isAdmin ? 4 : 3}
                           className="px-6 py-8 text-center text-sm text-[var(--color-text-secondary)]"
                         >
-                          No invites found matching "{invitesSearch}"
+                          No invites found matching your criteria.
                         </td>
                       </tr>
                     )}
@@ -493,6 +567,46 @@ export default function MembersPage() {
                 </table>
               </div>
             </div>
+
+            {/* Invites Pagination */}
+            {totalInvitePages > 1 && (
+              <div className="p-4 bg-[var(--color-bg-secondary)] border-x border-b border-[var(--color-border)] rounded-b-2xl flex items-center justify-between">
+                <span className="text-sm text-[var(--color-text-secondary)]">
+                  Showing{" "}
+                  {Math.min(
+                    (invitesPage - 1) * invitesPerPage + 1,
+                    filteredInvites.length,
+                  )}{" "}
+                  to{" "}
+                  {Math.min(
+                    invitesPage * invitesPerPage,
+                    filteredInvites.length,
+                  )}{" "}
+                  of {filteredInvites.length}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setInvitesPage((p) => Math.max(1, p - 1))}
+                    disabled={invitesPage === 1}
+                    className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-50 disabled:cursor-not-allowed transition"
+                  >
+                    Previous
+                  </button>
+                  <div className="text-sm font-medium text-[var(--color-text)] bg-[var(--color-bg-tertiary)] px-3 py-1.5 rounded-lg">
+                    {invitesPage} / {totalInvitePages}
+                  </div>
+                  <button
+                    onClick={() =>
+                      setInvitesPage((p) => Math.min(totalInvitePages, p + 1))
+                    }
+                    disabled={invitesPage === totalInvitePages}
+                    className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-50 disabled:cursor-not-allowed transition"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         ) : null)}
 
