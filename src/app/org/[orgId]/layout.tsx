@@ -130,7 +130,7 @@ export default function OrgLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-screen bg-[var(--color-bg)]">
+    <div className="flex h-screen overflow-hidden bg-[var(--color-bg)]">
       <Sidebar
         orgId={orgId}
         orgName={currentOrgName ?? ""}
@@ -142,7 +142,7 @@ export default function OrgLayout({ children }: { children: ReactNode }) {
       />
       <MobileMenuButton onClick={() => setMobileOpen(true)} />
       <main className="flex-1 overflow-auto">
-        <div className="max-w-6xl mx-auto px-4 sm:px-8 py-8 md:pl-8 pl-14">
+        <div className="max-w-6xl mx-auto px-4 sm:px-8 py-8 md:pl-8 pt-16 md:pt-8">
           {children}
         </div>
       </main>

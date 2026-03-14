@@ -33,6 +33,7 @@ import {
   bulkInviteCandidates,
   listSessions,
   updateCandidateDecisions,
+  notifyCandidates,
 } from "@/lib/actions/candidate/actions";
 import { parseCandidateCSV } from "@/lib/utils/csv";
 import QuestionManager from "@/components/QuestionManager";
@@ -178,6 +179,7 @@ export default function InterviewDetailPage() {
     new Set(),
   );
   const [decisionBusy, setDecisionBusy] = useState(false);
+  const [notifyBusy, setNotifyBusy] = useState(false);
 
   const AVAILABLE_FORBIDDEN_OBJECTS = [
     "cell phone",
@@ -393,6 +395,38 @@ export default function InterviewDetailPage() {
       toast.error(result.error ?? "Failed to update decisions");
     }
     setDecisionBusy(false);
+  };
+
+  const handleNotifyCandidates = async () => {
+    if (selectedSessions.size === 0) return;
+    setNotifyBusy(true);
+
+    const result = await notifyCandidates(
+      orgId,
+      jobId,
+      interviewId,
+      Array.from(selectedSessions),
+    );
+
+    if (result.success && result.data) {
+      const { notified, skipped } = result.data;
+      if (notified > 0) {
+        toast.success(
+          `Notified ${notified} candidate${notified !== 1 ? "s" : ""} of their current decision.${
+            skipped > 0 ? ` (${skipped} skipped — no account or pending)` : ""
+          }`,
+        );
+      } else {
+        toast(
+          `No candidates were notified. Make sure selected candidates have a non-pending decision and a registered account.`,
+          { icon: "ℹ️" },
+        );
+      }
+      setSelectedSessions(new Set());
+    } else {
+      toast.error(result.error ?? "Failed to notify candidates");
+    }
+    setNotifyBusy(false);
   };
 
   const enterEditMode = () => {
@@ -1684,33 +1718,43 @@ export default function InterviewDetailPage() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => handleBulkDecision("REJECT")}
-              disabled={decisionBusy}
+              disabled={decisionBusy || notifyBusy}
               className="px-4 py-2 rounded-xl text-sm font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/20 transition disabled:opacity-50"
             >
               Reject
             </button>
             <button
               onClick={() => handleBulkDecision("PENDING")}
-              disabled={decisionBusy}
+              disabled={decisionBusy || notifyBusy}
               className="px-4 py-2 rounded-xl text-sm font-semibold text-gray-500 bg-gray-500/10 hover:bg-gray-500/20 transition disabled:opacity-50"
             >
               Pending
             </button>
             <button
               onClick={() => handleBulkDecision("ADVANCE")}
-              disabled={decisionBusy}
+              disabled={decisionBusy || notifyBusy}
               className="px-4 py-2 rounded-xl text-sm font-semibold text-green-500 bg-green-500/10 hover:bg-green-500/20 transition disabled:opacity-50"
             >
               Advance
             </button>
             <button
               onClick={() => handleBulkDecision("OFFER")}
-              disabled={decisionBusy}
+              disabled={decisionBusy || notifyBusy}
               className="px-4 py-2 rounded-xl text-sm font-semibold text-purple-500 bg-purple-500/10 hover:bg-purple-500/20 transition disabled:opacity-50"
             >
               Offer
             </button>
           </div>
+          <div className="h-6 w-px bg-[var(--color-border)]" />
+          {/* Deferred Notify — fires the message ONLY after HM is satisfied with decisions */}
+          <button
+            onClick={handleNotifyCandidates}
+            disabled={notifyBusy || decisionBusy}
+            className="px-4 py-2 rounded-xl text-sm font-semibold text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 transition disabled:opacity-50"
+            title="Send a notification to selected candidates based on their current decision status"
+          >
+            {notifyBusy ? "Notifying…" : "📩 Notify Candidates"}
+          </button>
           <button
             onClick={() => setSelectedSessions(new Set())}
             className="ml-2 p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] rounded-lg transition"
