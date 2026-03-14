@@ -253,7 +253,7 @@ export default function QuestionManager({
         </div>
       )}
 
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
         <h2 className="text-lg font-semibold text-[var(--color-text)] flex items-center gap-2">
           <HiOutlineDocumentText className="w-5 h-5 text-[var(--color-primary)]" />
           Interview Questions ({questions.length})
@@ -410,7 +410,7 @@ export default function QuestionManager({
             {questions.map((q, i) => (
               <div
                 key={q.id}
-                className="flex items-start justify-between bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 gap-4 hover:shadow-sm transition"
+                className="flex flex-col sm:flex-row sm:items-start sm:justify-between bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 gap-3 hover:shadow-sm transition"
               >
                 <div className="w-10 h-10 rounded-lg bg-[var(--color-bg-tertiary)] flex flex-col items-center justify-center shrink-0 text-xs font-semibold text-[var(--color-text-secondary)]">
                   Q{i + 1}
@@ -456,7 +456,7 @@ export default function QuestionManager({
                 </div>
 
                 {!isLocked && (
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1 self-start sm:self-auto shrink-0">
                     <button
                       onClick={() => handleEdit(q)}
                       className="p-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 rounded-lg transition"
