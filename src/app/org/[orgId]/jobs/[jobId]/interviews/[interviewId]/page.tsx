@@ -695,7 +695,7 @@ export default function InterviewDetailPage() {
       </button>
 
       {/* Header */}
-      <div className="flex items-start justify-between mb-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-8">
         <div className="flex-1 min-w-0">
           {isEditing ? (
             <input
@@ -710,7 +710,7 @@ export default function InterviewDetailPage() {
             </h1>
           )}
 
-          <div className="flex items-center gap-4 mt-2 text-sm text-[var(--color-text-secondary)]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-sm text-[var(--color-text-secondary)]">
             {isEditing ? (
               <div className="flex items-center gap-2 flex-wrap">
                 <HiOutlineCalendar className="w-4 h-4" />
@@ -750,7 +750,7 @@ export default function InterviewDetailPage() {
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <span
             className={`px-3 py-1 rounded-full text-xs font-medium ${
               statusColors[interview.status] ?? statusColors.DRAFT

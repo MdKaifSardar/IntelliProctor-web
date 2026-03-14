@@ -80,7 +80,7 @@ export default function Sidebar({
     onMobileClose();
   };
 
-  const sidebarContent = (
+  const renderSidebarContent = (isMobile: boolean) => (
     <div className="flex flex-col h-full">
       {/* Header / Back */}
       <div className="p-4 border-b border-[var(--color-border)]">
@@ -99,21 +99,21 @@ export default function Sidebar({
 
         <button
           onClick={() => handleNav("/home")}
-          className={`flex items-center gap-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition mb-3 ${collapsed ? "justify-center" : ""}`}
+          className={`flex items-center gap-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition mb-3 ${collapsed && !isMobile ? "justify-center" : ""}`}
           title="All Organizations"
         >
           <HiOutlineChevronLeft className="w-4 h-4 shrink-0" />
-          {!collapsed && <span>All Organizations</span>}
+          {(!collapsed || isMobile) && <span>All Organizations</span>}
         </button>
         <div
-          className={`flex items-center gap-3 ${collapsed ? "justify-center" : ""}`}
+          className={`flex items-center gap-3 ${collapsed && !isMobile ? "justify-center" : ""}`}
         >
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shrink-0">
             <span className="text-sm font-bold text-white">
               {orgName.charAt(0).toUpperCase()}
             </span>
           </div>
-          {!collapsed && (
+          {(!collapsed || isMobile) && (
             <div className="min-w-0">
               <p className="font-semibold text-[var(--color-text)] truncate">
                 {orgName}
@@ -141,9 +141,9 @@ export default function Sidebar({
               <button
                 key={item.path}
                 onClick={() => handleNav(fullPath)}
-                title={collapsed ? item.label : undefined}
+                title={collapsed && !isMobile ? item.label : undefined}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition ${
-                  collapsed ? "justify-center" : ""
+                  collapsed && !isMobile ? "justify-center" : ""
                 } ${
                   isActive
                     ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)] font-medium"
@@ -151,7 +151,7 @@ export default function Sidebar({
                 }`}
               >
                 <item.icon className="w-5 h-5 shrink-0" />
-                {!collapsed && <span>{item.label}</span>}
+                {(!collapsed || isMobile) && <span>{item.label}</span>}
               </button>
             );
           })}
@@ -162,28 +162,29 @@ export default function Sidebar({
         <button
           onClick={() => dispatch(toggleTheme())}
           title={
-            collapsed
+            collapsed && !isMobile
               ? themeMode === "dark"
                 ? "Light mode"
                 : "Dark mode"
               : undefined
           }
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] transition ${collapsed ? "justify-center" : ""}`}
+          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] transition ${collapsed && !isMobile ? "justify-center" : ""}`}
         >
           {themeMode === "dark" ? (
             <HiOutlineSun className="w-5 h-5 shrink-0" />
           ) : (
             <HiOutlineMoon className="w-5 h-5 shrink-0" />
           )}
-          {!collapsed && (themeMode === "dark" ? "Light mode" : "Dark mode")}
+          {(!collapsed || isMobile) &&
+            (themeMode === "dark" ? "Light mode" : "Dark mode")}
         </button>
         <button
           onClick={handleLogout}
-          title={collapsed ? "Sign out" : undefined}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-red-400 transition ${collapsed ? "justify-center" : ""}`}
+          title={collapsed && !isMobile ? "Sign out" : undefined}
+          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-red-400 transition ${collapsed && !isMobile ? "justify-center" : ""}`}
         >
           <HiOutlineLogout className="w-5 h-5 shrink-0" />
-          {!collapsed && "Sign out"}
+          {(!collapsed || isMobile) && "Sign out"}
         </button>
       </div>
     </div>
@@ -197,7 +198,7 @@ export default function Sidebar({
           collapsed ? "w-16" : "w-64"
         }`}
       >
-        {sidebarContent}
+        {renderSidebarContent(false)}
 
         {/* Floating collapse toggle on right edge — visible on hover */}
         <button
@@ -221,9 +222,9 @@ export default function Sidebar({
             className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             onClick={onMobileClose}
           />
-          {/* Drawer */}
+          {/* Drawer — isMobile=true so labels always visible */}
           <aside className="relative w-72 h-full bg-[var(--color-sidebar)] border-r border-[var(--color-border)] shadow-2xl animate-slide-in">
-            {sidebarContent}
+            {renderSidebarContent(true)}
           </aside>
         </div>
       )}
