@@ -29,19 +29,21 @@ export async function listNotifications(): Promise<
     const user = await getCurrentUser();
     if (!user) return { success: false, error: "Not authenticated" };
 
-    const snap = await adminDb
-      .collection(`users/${user.uid}/notifications`)
-      .orderBy("created_at", "desc")
-      .limit(50)
-      .get();
+    const notifsRef = adminDb.collection(`users/${user.uid}/notifications`);
 
-    let unreadCount = 0;
+    // 1. Fetch exactly how many unread notifications exist across the entire DB using aggregation
+    const countQuery = await notifsRef.where("read", "==", false).count().get();
+    const unreadCount = countQuery.data().count;
+
+    // 2. Fetch a larger batch size (100) to support instantaneous zero-latency client-side filtering
+    const snap = await notifsRef.orderBy("created_at", "desc").limit(100).get();
+
     const items: NotificationItem[] = snap.docs.map((doc) => {
       const d = doc.data();
-      if (!d.read) unreadCount++;
       return {
         id: doc.id,
-        type: d.type ?? "",
+        // Safe fallback for old legacy documents without a type
+        type: d.type ?? "SYSTEM",
         title: d.title ?? "",
         message: d.message ?? "",
         link: d.link ?? "",
