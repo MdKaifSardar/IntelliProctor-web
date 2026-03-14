@@ -177,6 +177,11 @@ interface SessionListItem {
   startedAt: string | null;
   completedAt: string | null;
   duration: number | null;
+  verifiedScore: number | null;
+  maxScore: number | null;
+  manualScore: number | null;
+  hmDecision: string | null;
+  createdAt: string | null;
 }
 
 export interface PaginatedSessions {
@@ -211,6 +216,7 @@ export async function listSessions(
 
       const startedAt = d.started_at?.toDate?.()?.toISOString?.() ?? null;
       const completedAt = d.completed_at?.toDate?.()?.toISOString?.() ?? null;
+      const createdAt = d.created_at?.toDate?.()?.toISOString?.() ?? null;
 
       let duration: number | null = null;
       if (startedAt && completedAt) {
@@ -229,6 +235,11 @@ export async function listSessions(
         startedAt,
         completedAt,
         duration: d.duration ?? duration,
+        verifiedScore: d.verified_score ?? null,
+        maxScore: d.max_score ?? null,
+        manualScore: d.manual_score ?? null,
+        hmDecision: d.hm_decision ?? null,
+        createdAt,
       };
     });
 
@@ -286,6 +297,96 @@ export async function listSessions(
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to list sessions";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── Bulk Update Candidate Decisions ────────────────
+
+export async function updateCandidateDecisions(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  sessionIds: string[],
+  decision: "ADVANCE" | "REJECT" | "OFFER" | "PENDING",
+): Promise<ActionResult> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+
+    const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
+
+    // Fetch Organization & Interview Data for personalized notifications
+    const orgDoc = await adminDb.doc(`organizations/${orgId}`).get();
+    const intDoc = await adminDb
+      .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`)
+      .get();
+    const orgName = orgDoc.data()?.name ?? "an organization";
+    const intTitle = intDoc.data()?.title ?? "your interview";
+
+    // Use a batch write for atomic updates (max 500 ops per batch)
+    const batch = adminDb.batch();
+
+    for (const sessionId of sessionIds) {
+      const sessionRef = adminDb.collection(path).doc(sessionId);
+
+      // Update the Session document itself
+      batch.update(sessionRef, {
+        hm_decision: decision,
+        updated_at: FieldValue.serverTimestamp(),
+      });
+
+      // Skip notifications for "PENDING" since it's an internal reset state
+      if (decision === "PENDING") continue;
+
+      // Notify the User (if they have an actual account)
+      const sessionDoc = await sessionRef.get();
+      if (!sessionDoc.exists) continue;
+
+      const email = sessionDoc.data()?.candidate_email;
+      if (!email) continue;
+
+      const userQuery = await adminDb
+        .collection("users")
+        .where("email", "==", email)
+        .limit(1)
+        .get();
+      if (userQuery.empty) continue;
+
+      const candidateUid = userQuery.docs[0].id;
+      const notifRef = adminDb
+        .collection(`users/${candidateUid}/notifications`)
+        .doc();
+
+      let title = "Interview Update";
+      let message = `There is an update regarding your interview with ${orgName}.`;
+
+      if (decision === "REJECT") {
+        title = "Application Update";
+        message = `Thank you for completing your interview with ${orgName}. Unfortunately, the team has decided not to move forward with your application at this time.`;
+      } else if (decision === "ADVANCE") {
+        title = "Interview Result: Advanced!";
+        message = `Congratulations! Your interview for "${intTitle}" was successful, and ${orgName} has advanced your application to the next stage.`;
+      } else if (decision === "OFFER") {
+        title = "Job Offer Extended! 🎉";
+        message = `Congratulations! ${orgName} has extended an offer regarding your application for "${intTitle}". Check your email for further details.`;
+      }
+
+      batch.set(notifRef, {
+        type: "INTERVIEW_UPDATE",
+        title,
+        message,
+        link: `/dashboard`,
+        read: false,
+        created_at: FieldValue.serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+
+    return { success: true };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Failed to update decisions";
     return { success: false, error: msg };
   }
 }

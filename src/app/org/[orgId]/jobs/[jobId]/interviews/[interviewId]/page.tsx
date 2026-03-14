@@ -32,6 +32,7 @@ import {
   inviteCandidate,
   bulkInviteCandidates,
   listSessions,
+  updateCandidateDecisions,
 } from "@/lib/actions/candidate/actions";
 import { parseCandidateCSV } from "@/lib/utils/csv";
 import QuestionManager from "@/components/QuestionManager";
@@ -78,7 +79,19 @@ interface SessionItem {
   startedAt: string | null;
   completedAt: string | null;
   duration: number | null;
+  verifiedScore: number | null;
+  maxScore: number | null;
+  manualScore: number | null;
+  hmDecision: string | null;
+  createdAt: string | null;
 }
+
+const hmDecisionColors: Record<string, string> = {
+  ADVANCE: "bg-green-500/10 text-green-500 border-green-500/20",
+  REJECT: "bg-red-500/10 text-red-500 border-red-500/20",
+  OFFER: "bg-purple-500/10 text-purple-500 border-purple-500/20",
+  PENDING: "bg-gray-500/10 text-gray-500 border-gray-500/20",
+};
 
 const statusColors: Record<string, string> = {
   DRAFT: "bg-gray-500/10 text-gray-400",
@@ -155,11 +168,16 @@ export default function InterviewDetailPage() {
   });
   const [saveBusy, setSaveBusy] = useState(false);
 
-  // Confirmation state
   const [confirmTargetStatus, setConfirmTargetStatus] = useState<string | null>(
     null,
   );
   const [confirmBusy, setConfirmBusy] = useState(false);
+
+  // Bulk Actions State
+  const [selectedSessions, setSelectedSessions] = useState<Set<string>>(
+    new Set(),
+  );
+  const [decisionBusy, setDecisionBusy] = useState(false);
 
   const AVAILABLE_FORBIDDEN_OBJECTS = [
     "cell phone",
@@ -324,6 +342,57 @@ export default function InterviewDetailPage() {
     }
     setConfirmBusy(false);
     setConfirmTargetStatus(null);
+  };
+
+  const toggleSelection = (id: string) => {
+    const newSet = new Set(selectedSessions);
+    if (newSet.has(id)) newSet.delete(id);
+    else newSet.add(id);
+    setSelectedSessions(newSet);
+  };
+
+  const toggleAllSelection = () => {
+    if (selectedSessions.size === sessions.length && sessions.length > 0) {
+      setSelectedSessions(new Set());
+    } else {
+      setSelectedSessions(new Set(sessions.map((s) => s.id)));
+    }
+  };
+
+  const handleBulkDecision = async (
+    decision: "ADVANCE" | "REJECT" | "OFFER" | "PENDING",
+  ) => {
+    if (selectedSessions.size === 0) return;
+    setDecisionBusy(true);
+
+    const result = await updateCandidateDecisions(
+      orgId,
+      jobId,
+      interviewId,
+      Array.from(selectedSessions),
+      decision,
+    );
+
+    if (result.success) {
+      toast.success(
+        `Updated ${selectedSessions.size} candidates to ${decision}`,
+      );
+      setSelectedSessions(new Set());
+      // Refresh without resetting page
+      queryCache.current = {};
+      fetchCandidates(
+        currentPage,
+        searchQuery,
+        statusFilter,
+        sortField,
+        sortDirection,
+        true,
+        limit,
+      );
+    } else {
+      toast.error(result.error ?? "Failed to update decisions");
+    }
+    setDecisionBusy(false);
   };
 
   const enterEditMode = () => {
@@ -1208,6 +1277,17 @@ export default function InterviewDetailPage() {
               <table className="w-full">
                 <thead>
                   <tr className="border-b border-[var(--color-border)]">
+                    <th className="w-12 px-4 py-3 text-left">
+                      <input
+                        type="checkbox"
+                        className="rounded border-[var(--color-border)] text-[var(--color-primary)] focus:ring-[var(--color-primary)] cursor-pointer"
+                        checked={
+                          sessions.length > 0 &&
+                          selectedSessions.size === sessions.length
+                        }
+                        onChange={toggleAllSelection}
+                      />
+                    </th>
                     <th
                       className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
                       onClick={() => handleSort("candidateName")}
@@ -1226,15 +1306,15 @@ export default function InterviewDetailPage() {
                       </div>
                     </th>
                     <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                      Status
+                      Status & Date
                     </th>
                     <th
                       className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
-                      onClick={() => handleSort("duration")}
+                      onClick={() => handleSort("verifiedScore")}
                     >
                       <div className="flex items-center gap-1">
-                        Duration{" "}
-                        {sortField === "duration" ? (
+                        Score{" "}
+                        {sortField === "verifiedScore" ? (
                           sortDirection === "asc" ? (
                             <HiSortAscending className="w-4 h-4 ml-1" />
                           ) : (
@@ -1262,6 +1342,23 @@ export default function InterviewDetailPage() {
                         )}
                       </div>
                     </th>
+                    <th
+                      className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
+                      onClick={() => handleSort("hmDecision")}
+                    >
+                      <div className="flex items-center gap-1">
+                        Decision{" "}
+                        {sortField === "hmDecision" ? (
+                          sortDirection === "asc" ? (
+                            <HiSortAscending className="w-4 h-4 ml-1" />
+                          ) : (
+                            <HiSortDescending className="w-4 h-4 ml-1" />
+                          )
+                        ) : (
+                          <HiSelector className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition" />
+                        )}
+                      </div>
+                    </th>
                     <th className="text-right px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
                       Actions
                     </th>
@@ -1271,8 +1368,16 @@ export default function InterviewDetailPage() {
                   {sessions.map((s) => (
                     <tr
                       key={s.id}
-                      className="hover:bg-[var(--color-bg-tertiary)] transition"
+                      className={`transition ${selectedSessions.has(s.id) ? "bg-[var(--color-primary)]/5" : "hover:bg-[var(--color-bg-tertiary)]"}`}
                     >
+                      <td className="px-4 py-3">
+                        <input
+                          type="checkbox"
+                          className="rounded border-[var(--color-border)] text-[var(--color-primary)] focus:ring-[var(--color-primary)] cursor-pointer"
+                          checked={selectedSessions.has(s.id)}
+                          onChange={() => toggleSelection(s.id)}
+                        />
+                      </td>
                       <td className="px-4 py-3">
                         <p className="font-medium text-[var(--color-text)]">
                           {s.candidateName}
@@ -1282,25 +1387,57 @@ export default function InterviewDetailPage() {
                         </p>
                       </td>
                       <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                            statusColors[s.status] ??
-                            "bg-gray-500/10 text-gray-400"
-                          }`}
-                        >
-                          {s.status}
-                        </span>
+                        <div className="flex flex-col gap-1 items-start">
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                              statusColors[s.status] ??
+                              "bg-gray-500/10 text-gray-400"
+                            }`}
+                          >
+                            {s.status}
+                          </span>
+                          <span className="text-xs text-[var(--color-text-secondary)]">
+                            {s.completedAt
+                              ? new Date(s.completedAt).toLocaleDateString()
+                              : s.createdAt
+                                ? new Date(s.createdAt).toLocaleDateString()
+                                : "—"}
+                          </span>
+                        </div>
                       </td>
-                      <td className="px-4 py-3 text-sm text-[var(--color-text-secondary)]">
-                        {s.duration !== null
-                          ? `${Math.floor(s.duration / 60)}m ${s.duration % 60}s`
-                          : "—"}
+                      <td className="px-4 py-3">
+                        {s.status === "COMPLETED" || s.status === "FLAGGED" ? (
+                          <div className="flex flex-col gap-0.5 whitespace-nowrap">
+                            <span className="font-semibold text-[var(--color-text)] text-sm">
+                              {s.manualScore !== null
+                                ? s.manualScore
+                                : (s.verifiedScore ?? 0)}{" "}
+                              / {s.maxScore ?? 0}
+                            </span>
+                            {s.manualScore !== null && (
+                              <span className="text-[10px] text-[var(--color-primary)] font-medium uppercase tracking-wider">
+                                Manual
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-sm text-[var(--color-text-secondary)]">
+                            —
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <span
                           className={`font-semibold ${getRiskColor(s.riskScore)}`}
                         >
                           {s.riskScore !== null ? `${s.riskScore}%` : "—"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-md border text-xs font-medium whitespace-nowrap ${hmDecisionColors[s.hmDecision ?? "PENDING"]}`}
+                        >
+                          {s.hmDecision ?? "PENDING"}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
@@ -1312,7 +1449,7 @@ export default function InterviewDetailPage() {
                                 `/org/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${s.id}`,
                               )
                             }
-                            className="text-sm text-[var(--color-primary)] hover:underline font-medium"
+                            className="text-sm text-[var(--color-primary)] hover:underline font-medium whitespace-nowrap"
                           >
                             View Report
                           </button>
@@ -1531,6 +1668,58 @@ export default function InterviewDetailPage() {
         onConfirm={executeStatusChange}
         onCancel={() => !confirmBusy && setConfirmTargetStatus(null)}
       />
+
+      {/* Sticky Bulk Action Bar */}
+      {selectedSessions.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] shadow-2xl rounded-2xl px-6 py-4 flex items-center gap-6 z-50 animate-in slide-in-from-bottom-5">
+          <div className="flex items-center gap-2">
+            <span className="flex items-center justify-center w-6 h-6 rounded-full bg-[var(--color-primary)] text-white text-xs font-bold">
+              {selectedSessions.size}
+            </span>
+            <span className="text-sm font-medium text-[var(--color-text)]">
+              Candidates Selected
+            </span>
+          </div>
+          <div className="h-6 w-px bg-[var(--color-border)]" />
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => handleBulkDecision("REJECT")}
+              disabled={decisionBusy}
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/20 transition disabled:opacity-50"
+            >
+              Reject
+            </button>
+            <button
+              onClick={() => handleBulkDecision("PENDING")}
+              disabled={decisionBusy}
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-gray-500 bg-gray-500/10 hover:bg-gray-500/20 transition disabled:opacity-50"
+            >
+              Pending
+            </button>
+            <button
+              onClick={() => handleBulkDecision("ADVANCE")}
+              disabled={decisionBusy}
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-green-500 bg-green-500/10 hover:bg-green-500/20 transition disabled:opacity-50"
+            >
+              Advance
+            </button>
+            <button
+              onClick={() => handleBulkDecision("OFFER")}
+              disabled={decisionBusy}
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-purple-500 bg-purple-500/10 hover:bg-purple-500/20 transition disabled:opacity-50"
+            >
+              Offer
+            </button>
+          </div>
+          <button
+            onClick={() => setSelectedSessions(new Set())}
+            className="ml-2 p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] rounded-lg transition"
+            title="Clear selection"
+          >
+            <HiOutlineX className="w-5 h-5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
