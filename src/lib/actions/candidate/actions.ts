@@ -301,7 +301,7 @@ export async function listSessions(
   }
 }
 
-// ─── Bulk Update Candidate Decisions ────────────────
+// ─── Bulk Update Candidate Decisions (Silent) ────────
 
 export async function updateCandidateDecisions(
   orgId: string,
@@ -314,8 +314,39 @@ export async function updateCandidateDecisions(
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
+    const batch = adminDb.batch();
 
-    // Fetch Organization & Interview Data for personalized notifications
+    for (const sessionId of sessionIds) {
+      const sessionRef = adminDb.collection(path).doc(sessionId);
+      batch.update(sessionRef, {
+        hm_decision: decision,
+        updated_at: FieldValue.serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+    return { success: true };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Failed to update decisions";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── Notify Candidates of Their Current Decision ─────
+
+export async function notifyCandidates(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  sessionIds: string[],
+): Promise<ActionResult<{ notified: number; skipped: number }>> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+
+    const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
+
+    // Fetch contextual data once for all messages
     const orgDoc = await adminDb.doc(`organizations/${orgId}`).get();
     const intDoc = await adminDb
       .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`)
@@ -323,34 +354,39 @@ export async function updateCandidateDecisions(
     const orgName = orgDoc.data()?.name ?? "an organization";
     const intTitle = intDoc.data()?.title ?? "your interview";
 
-    // Use a batch write for atomic updates (max 500 ops per batch)
     const batch = adminDb.batch();
+    let notified = 0;
+    let skipped = 0;
 
     for (const sessionId of sessionIds) {
       const sessionRef = adminDb.collection(path).doc(sessionId);
-
-      // Update the Session document itself
-      batch.update(sessionRef, {
-        hm_decision: decision,
-        updated_at: FieldValue.serverTimestamp(),
-      });
-
-      // Skip notifications for "PENDING" since it's an internal reset state
-      if (decision === "PENDING") continue;
-
-      // Notify the User (if they have an actual account)
       const sessionDoc = await sessionRef.get();
-      if (!sessionDoc.exists) continue;
 
+      if (!sessionDoc.exists) {
+        skipped++;
+        continue;
+      }
+
+      const decision = sessionDoc.data()?.hm_decision;
       const email = sessionDoc.data()?.candidate_email;
-      if (!email) continue;
 
+      // Only notify for meaningful terminal states; skip PENDING/null
+      if (!decision || decision === "PENDING" || !email) {
+        skipped++;
+        continue;
+      }
+
+      // Look up candidate's Firebase user account by email
       const userQuery = await adminDb
         .collection("users")
         .where("email", "==", email)
         .limit(1)
         .get();
-      if (userQuery.empty) continue;
+
+      if (userQuery.empty) {
+        skipped++;
+        continue;
+      }
 
       const candidateUid = userQuery.docs[0].id;
       const notifRef = adminDb
@@ -364,7 +400,7 @@ export async function updateCandidateDecisions(
         title = "Application Update";
         message = `Thank you for completing your interview with ${orgName}. Unfortunately, the team has decided not to move forward with your application at this time.`;
       } else if (decision === "ADVANCE") {
-        title = "Interview Result: Advanced!";
+        title = "Interview Result: Advanced! 🚀";
         message = `Congratulations! Your interview for "${intTitle}" was successful, and ${orgName} has advanced your application to the next stage.`;
       } else if (decision === "OFFER") {
         title = "Job Offer Extended! 🎉";
@@ -379,14 +415,15 @@ export async function updateCandidateDecisions(
         read: false,
         created_at: FieldValue.serverTimestamp(),
       });
+
+      notified++;
     }
 
     await batch.commit();
-
-    return { success: true };
+    return { success: true, data: { notified, skipped } };
   } catch (err) {
     const msg =
-      err instanceof Error ? err.message : "Failed to update decisions";
+      err instanceof Error ? err.message : "Failed to notify candidates";
     return { success: false, error: msg };
   }
 }

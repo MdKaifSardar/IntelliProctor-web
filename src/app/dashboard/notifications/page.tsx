@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { toast } from "react-hot-toast";
 import {
   HiOutlineBell,
@@ -12,12 +12,21 @@ import {
   HiOutlineLightningBolt,
   HiOutlineCalendar,
   HiOutlineInformationCircle,
+  HiOutlineSearch,
+  HiOutlineChevronDown,
+  HiOutlineRefresh,
+  HiOutlineX,
+  HiOutlineTrash,
 } from "react-icons/hi";
 import {
   listNotifications,
+  listAllNotifications,
   markNotificationRead,
   markAllNotificationsRead,
+  deleteNotification,
+  bulkDeleteNotifications,
 } from "@/lib/actions/notification/actions";
+import NotificationsSkeleton from "@/components/ui/Skeleton/NotificationsSkeleton";
 
 interface NotificationItem {
   id: string;
@@ -29,7 +38,8 @@ interface NotificationItem {
   createdAt: string;
 }
 
-// Notification type metadata for icons and display labels
+// ─── Type Metadata ────────────────────────────────────────────────────────────
+
 const TYPE_META: Record<
   string,
   { label: string; icon: React.ElementType; color: string }
@@ -71,10 +81,8 @@ const TYPE_META: Record<
   },
 };
 
-// Fallback for unknown types
 const getTypeMeta = (type: string) => TYPE_META[type] ?? TYPE_META["SYSTEM"];
 
-// All unique types the filter dropdown can show
 const ALL_FILTER_TYPES = [
   { value: "ALL", label: "All Types" },
   { value: "INTERVIEW_INVITE", label: "Invites" },
@@ -85,105 +93,293 @@ const ALL_FILTER_TYPES = [
   { value: "SYSTEM", label: "System" },
 ];
 
-export default function NotificationsPage() {
-  // Raw, unfiltered list from the API
-  const [allNotifications, setAllNotifications] = useState<NotificationItem[]>(
-    [],
+type DateFilter = "ALL" | "TODAY" | "THIS_WEEK" | "OLDER";
+
+const DATE_FILTER_OPTIONS: { value: DateFilter; label: string }[] = [
+  { value: "ALL", label: "Any Date" },
+  { value: "TODAY", label: "Today" },
+  { value: "THIS_WEEK", label: "This Week" },
+  { value: "OLDER", label: "Older" },
+];
+
+function passesDateFilter(createdAt: string, filter: DateFilter): boolean {
+  if (filter === "ALL" || !createdAt) return true;
+  const d = new Date(createdAt);
+  const now = new Date();
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
   );
+  const startOfWeek = new Date(startOfToday);
+  startOfWeek.setDate(startOfToday.getDate() - startOfToday.getDay());
+  if (filter === "TODAY") return d >= startOfToday;
+  if (filter === "THIS_WEEK") return d >= startOfWeek;
+  if (filter === "OLDER") return d < startOfWeek;
+  return true;
+}
+
+// ─── Component ───────────────────────────────────────────────────────────────
+
+export default function NotificationsPage() {
+  // Paginated-mode state (Mode A)
+  const [paginatedItems, setPaginatedItems] = useState<NotificationItem[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const lastDocIdRef = useRef<string | null>(null);
+
+  // Filter-mode state (Mode B — full collection)
+  const [allItems, setAllItems] = useState<NotificationItem[]>([]);
+  const [isFilterLoading, setIsFilterLoading] = useState(false);
+
+  // Shared
   const [unreadCount, setUnreadCount] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-
-  // Filter state - purely client-side, zero latency
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "UNREAD">("ALL");
-  const [typeFilter, setTypeFilter] = useState("ALL");
-
-  // Tracks notifications that have been marked read in the current session.
-  // We gray them out but don't evict them from the "UNREAD" tab until user switches back.
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [locallyRead, setLocallyRead] = useState<Set<string>>(new Set());
 
-  const loadNotifications = async () => {
-    const res = await listNotifications();
-    if (res.success && res.data) {
-      setAllNotifications(res.data.items);
-      setUnreadCount(res.data.unreadCount);
-      // Flush locally-read state after a fresh server sync
-      setLocallyRead(new Set());
-    }
-    setIsLoading(false);
-  };
+  // Selection (for bulk delete)
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
+  // Filters
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "UNREAD">("ALL");
+  const [typeFilter, setTypeFilter] = useState("ALL");
+  const [dateFilter, setDateFilter] = useState<DateFilter>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  const isFiltering =
+    statusFilter !== "ALL" ||
+    typeFilter !== "ALL" ||
+    dateFilter !== "ALL" ||
+    debouncedSearch.trim() !== "";
+
+  // ─── Debounce keyword search ──────────────────────────────────────────────
   useEffect(() => {
-    loadNotifications();
+    const t = setTimeout(() => setDebouncedSearch(searchQuery), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  // ─── Remove items from both local lists (optimistic delete) ──────────────
+  const removeFromLocal = useCallback((ids: string[]) => {
+    const set = new Set(ids);
+    setPaginatedItems((prev) => prev.filter((n) => !set.has(n.id)));
+    setAllItems((prev) => prev.filter((n) => !set.has(n.id)));
+    setSelected((prev) => {
+      const next = new Set(prev);
+      ids.forEach((id) => next.delete(id));
+      return next;
+    });
   }, []);
 
-  const handleMarkRead = async (id: string) => {
-    // Optimistically gray-out without evicting from the UI
-    setLocallyRead((prev) => new Set([...prev, id]));
-    setUnreadCount((prev) => Math.max(0, prev - 1));
-    await markNotificationRead(id);
-    // Sync state from server in the background
+  // ─── Mode A: Load first page ──────────────────────────────────────────────
+  const loadFirstPage = useCallback(async () => {
+    setIsInitialLoading(true);
+    setPaginatedItems([]);
+    lastDocIdRef.current = null;
+    setLocallyRead(new Set());
+    setSelected(new Set());
+
     const res = await listNotifications();
     if (res.success && res.data) {
-      setAllNotifications(res.data.items);
+      setPaginatedItems(res.data.items);
       setUnreadCount(res.data.unreadCount);
-      setLocallyRead(new Set());
+      setHasMore(res.data.hasMore);
+      lastDocIdRef.current = res.data.lastDocId;
     }
+    setIsInitialLoading(false);
+  }, []);
+
+  // ─── Mode A: Load more pages ──────────────────────────────────────────────
+  const loadMore = async () => {
+    if (isLoadingMore || !hasMore) return;
+    setIsLoadingMore(true);
+    const res = await listNotifications(lastDocIdRef.current ?? undefined);
+    if (res.success && res.data) {
+      setPaginatedItems((prev) => [...prev, ...res.data!.items]);
+      setHasMore(res.data.hasMore);
+      lastDocIdRef.current = res.data.lastDocId;
+    }
+    setIsLoadingMore(false);
+  };
+
+  // ─── Mode B: Fetch all when filters active ────────────────────────────────
+  const prevIsFiltering = useRef(false);
+  useEffect(() => {
+    const was = prevIsFiltering.current;
+    prevIsFiltering.current = isFiltering;
+    if (isFiltering) {
+      let cancelled = false;
+      const fetch = async () => {
+        setIsFilterLoading(true);
+        const res = await listAllNotifications();
+        if (cancelled) return;
+        if (res.success && res.data) {
+          setAllItems(res.data.items);
+          setUnreadCount(res.data.unreadCount);
+        } else {
+          toast.error(res.error ?? "Failed to load notifications");
+        }
+        setIsFilterLoading(false);
+      };
+      fetch();
+      return () => {
+        cancelled = true;
+      };
+    } else if (was) {
+      loadFirstPage();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFiltering, typeFilter, dateFilter, statusFilter, debouncedSearch]);
+
+  useEffect(() => {
+    loadFirstPage();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ─── Actions ──────────────────────────────────────────────────────────────
+
+  const handleMarkRead = async (id: string) => {
+    setLocallyRead((prev) => new Set([...prev, id]));
+    setUnreadCount((prev) => Math.max(0, prev - 1));
+    const applyRead = (items: NotificationItem[]) =>
+      items.map((n) => (n.id === id ? { ...n, read: true } : n));
+    setPaginatedItems((prev) => applyRead(prev));
+    setAllItems((prev) => applyRead(prev));
+    await markNotificationRead(id);
   };
 
   const handleMarkAllRead = async () => {
     await markAllNotificationsRead();
+    setUnreadCount(0);
+    setLocallyRead(new Set());
     toast.success("All notifications marked as read");
-    loadNotifications();
+    if (isFiltering) {
+      const res = await listAllNotifications();
+      if (res.success && res.data) setAllItems(res.data.items);
+    } else {
+      loadFirstPage();
+    }
   };
 
-  // Zero-latency, pure client-side derived filtered list
+  const handleDelete = async (id: string) => {
+    // Optimistically remove immediately
+    removeFromLocal([id]);
+    const res = await deleteNotification(id);
+    if (!res.success) {
+      toast.error(res.error ?? "Failed to delete");
+      // Reload to restore the item on failure
+      isFiltering
+        ? void listAllNotifications().then(
+            (r) => r.success && r.data && setAllItems(r.data.items),
+          )
+        : loadFirstPage();
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selected.size === 0) return;
+    const ids = Array.from(selected);
+    setIsBulkDeleting(true);
+    // Optimistically remove
+    removeFromLocal(ids);
+    const res = await bulkDeleteNotifications(ids);
+    if (!res.success) {
+      toast.error(res.error ?? "Failed to delete selected notifications");
+      isFiltering
+        ? void listAllNotifications().then(
+            (r) => r.success && r.data && setAllItems(r.data.items),
+          )
+        : loadFirstPage();
+    } else {
+      toast.success(
+        `Deleted ${ids.length} notification${ids.length !== 1 ? "s" : ""}`,
+      );
+    }
+    setIsBulkDeleting(false);
+  };
+
+  const clearAllFilters = () => {
+    setStatusFilter("ALL");
+    setTypeFilter("ALL");
+    setDateFilter("ALL");
+    setSearchQuery("");
+  };
+
+  // ─── Selection helpers ────────────────────────────────────────────────────
+
+  const toggleSelect = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (
+      selected.size === visibleNotifications.length &&
+      visibleNotifications.length > 0
+    ) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(visibleNotifications.map((n) => n.id)));
+    }
+  };
+
+  // ─── Derived filtered list ────────────────────────────────────────────────
+  const sourceItems = isFiltering ? allItems : paginatedItems;
+
   const visibleNotifications = useMemo(() => {
-    let list = allNotifications;
-
-    // When in UNREAD tab, show items that are EITHER still unread in DB
-    // OR were read in this session (so they don't disappear mid-read)
-    if (statusFilter === "UNREAD") {
+    let list = sourceItems;
+    if (statusFilter === "UNREAD")
       list = list.filter((n) => !n.read || locallyRead.has(n.id));
+    if (typeFilter !== "ALL") list = list.filter((n) => n.type === typeFilter);
+    if (dateFilter !== "ALL")
+      list = list.filter((n) => passesDateFilter(n.createdAt, dateFilter));
+    if (debouncedSearch.trim()) {
+      const q = debouncedSearch.toLowerCase();
+      list = list.filter(
+        (n) =>
+          n.title.toLowerCase().includes(q) ||
+          n.message.toLowerCase().includes(q),
+      );
     }
-
-    if (typeFilter !== "ALL") {
-      list = list.filter((n) => n.type === typeFilter);
-    }
-
     return list;
-  }, [allNotifications, statusFilter, typeFilter, locallyRead]);
+  }, [
+    sourceItems,
+    statusFilter,
+    typeFilter,
+    dateFilter,
+    debouncedSearch,
+    locallyRead,
+  ]);
+
+  const allVisibleSelected =
+    visibleNotifications.length > 0 &&
+    visibleNotifications.every((n) => selected.has(n.id));
+
+  const activeFilterCount = [
+    statusFilter !== "ALL",
+    typeFilter !== "ALL",
+    dateFilter !== "ALL",
+    searchQuery.trim().length > 0,
+  ].filter(Boolean).length;
 
   const getEmptyMessage = () => {
+    if (isFilterLoading) return "";
     if (statusFilter === "UNREAD")
       return "You're all caught up! No unread notifications.";
-    if (typeFilter !== "ALL") return `No notifications of this type.`;
+    if (typeFilter !== "ALL") return "No notifications of this type.";
+    if (dateFilter !== "ALL") return "No notifications in this time range.";
+    if (debouncedSearch.trim())
+      return `No notifications matching "${debouncedSearch}".`;
     return "No notifications yet.";
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <svg
-          className="animate-spin h-6 w-6 text-[var(--color-primary)]"
-          viewBox="0 0 24 24"
-          fill="none"
-        >
-          <circle
-            className="opacity-25"
-            cx="12"
-            cy="12"
-            r="10"
-            stroke="currentColor"
-            strokeWidth="4"
-          />
-          <path
-            className="opacity-75"
-            fill="currentColor"
-            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-          />
-        </svg>
-      </div>
-    );
+  // ─── Render ───────────────────────────────────────────────────────────────
+
+  if (isInitialLoading) {
+    return <NotificationsSkeleton />;
   }
 
   return (
@@ -203,20 +399,29 @@ export default function NotificationsPage() {
             </p>
           )}
         </div>
-        {unreadCount > 0 && (
+        <div className="flex items-center gap-2">
           <button
-            onClick={handleMarkAllRead}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-[var(--color-primary)] border border-[var(--color-primary)]/20 hover:bg-[var(--color-primary)]/10 transition"
+            onClick={isFiltering ? undefined : loadFirstPage}
+            className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)] transition"
+            title="Refresh"
           >
-            <HiOutlineCheckCircle className="w-4 h-4" />
-            Mark all read
+            <HiOutlineRefresh className="w-5 h-5" />
           </button>
-        )}
+          {unreadCount > 0 && (
+            <button
+              onClick={handleMarkAllRead}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-[var(--color-primary)] border border-[var(--color-primary)]/20 hover:bg-[var(--color-primary)]/10 transition"
+            >
+              <HiOutlineCheckCircle className="w-4 h-4" />
+              Mark all read
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filter Controls */}
-      <div className="flex flex-wrap items-center gap-3 mb-5">
-        {/* All / Unread Segmented Toggle */}
+      <div className="flex flex-wrap items-center gap-3 mb-2">
+        {/* Status Toggle */}
         <div className="flex items-center bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-1 gap-1">
           {(["ALL", "UNREAD"] as const).map((s) => (
             <button
@@ -244,8 +449,8 @@ export default function NotificationsPage() {
           ))}
         </div>
 
-        {/* Type Category Dropdown */}
-        <div className="flex items-center gap-2">
+        {/* Type Filter */}
+        <div className="flex items-center gap-1">
           <HiOutlineFilter className="w-4 h-4 text-[var(--color-text-secondary)]" />
           <select
             value={typeFilter}
@@ -260,92 +465,267 @@ export default function NotificationsPage() {
           </select>
         </div>
 
-        {/* Active filter indicator count */}
-        <p className="text-sm text-[var(--color-text-secondary)] ml-auto">
-          Showing{" "}
-          <span className="font-semibold text-[var(--color-text)]">
-            {visibleNotifications.length}
-          </span>{" "}
-          notification{visibleNotifications.length !== 1 ? "s" : ""}
-        </p>
+        {/* Date Shortcuts */}
+        <div className="flex items-center gap-1">
+          <HiOutlineCalendar className="w-4 h-4 text-[var(--color-text-secondary)]" />
+          <select
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value as DateFilter)}
+            className="px-3 py-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:outline-none cursor-pointer transition"
+          >
+            {DATE_FILTER_OPTIONS.map((d) => (
+              <option key={d.value} value={d.value}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Keyword Search */}
+        <div className="relative flex-1 min-w-[160px] max-w-xs">
+          <HiOutlineSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-secondary)]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search notifications…"
+            className="w-full pl-9 pr-3 py-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:ring-2 focus:ring-[var(--color-primary)] focus:outline-none transition"
+          />
+        </div>
+
+        {/* Count + mode badge + clear */}
+        <div className="ml-auto flex items-center gap-3">
+          {isFiltering && (
+            <span className="text-xs px-2 py-1 rounded-lg bg-[var(--color-primary)]/10 text-[var(--color-primary)] font-medium">
+              {isFilterLoading ? "Loading all…" : "All loaded"}
+            </span>
+          )}
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            <span className="font-semibold text-[var(--color-text)]">
+              {visibleNotifications.length}
+            </span>{" "}
+            shown
+          </p>
+          {activeFilterCount > 0 && (
+            <button
+              onClick={clearAllFilters}
+              className="inline-flex items-center gap-1 text-xs text-[var(--color-primary)] hover:underline"
+            >
+              <HiOutlineX className="w-3 h-3" />
+              Clear ({activeFilterCount})
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Notification List */}
-      {visibleNotifications.length === 0 ? (
-        <div className="text-center py-16 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl">
-          <HiOutlineBell className="w-12 h-12 text-[var(--color-text-secondary)] mx-auto mb-3 opacity-40" />
-          <p className="text-[var(--color-text-secondary)]">
-            {getEmptyMessage()}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {visibleNotifications.map((notif) => {
-            const isLocallyRead = locallyRead.has(notif.id);
-            const isEffectivelyRead = notif.read || isLocallyRead;
-            const meta = getTypeMeta(notif.type);
-            const Icon = meta.icon;
+      <div className="mt-4">
+        {isFilterLoading && (
+          <div className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)] mb-3">
+            <svg
+              className="animate-spin w-4 h-4 text-[var(--color-primary)]"
+              viewBox="0 0 24 24"
+              fill="none"
+            >
+              <circle
+                className="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                strokeWidth="4"
+              />
+              <path
+                className="opacity-75"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+              />
+            </svg>
+            Loading all notifications for accurate filtering…
+          </div>
+        )}
 
-            return (
-              <div
-                key={notif.id}
-                className={`flex items-start gap-4 p-4 rounded-2xl border transition ${
-                  isEffectivelyRead
-                    ? "bg-[var(--color-bg-secondary)] border-[var(--color-border)] opacity-75"
-                    : "bg-[var(--color-primary)]/5 border-[var(--color-primary)]/20"
-                }`}
-              >
-                {/* Type Icon */}
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${meta.color}`}
+        {visibleNotifications.length === 0 && !isFilterLoading ? (
+          <div className="text-center py-16 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl">
+            <HiOutlineBell className="w-12 h-12 text-[var(--color-text-secondary)] mx-auto mb-3 opacity-40" />
+            <p className="text-[var(--color-text-secondary)]">
+              {getEmptyMessage()}
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Select-all row */}
+            {visibleNotifications.length > 0 && (
+              <div className="flex items-center gap-3 px-1 mb-2">
+                <input
+                  type="checkbox"
+                  id="select-all"
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAll}
+                  className="w-4 h-4 rounded accent-[var(--color-primary)] cursor-pointer"
+                />
+                <label
+                  htmlFor="select-all"
+                  className="text-xs text-[var(--color-text-secondary)] cursor-pointer select-none"
                 >
-                  <Icon className="w-4 h-4" />
-                </div>
-
-                {/* Content */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <h3
-                        className={`text-sm font-semibold truncate ${
-                          isEffectivelyRead
-                            ? "text-[var(--color-text-secondary)]"
-                            : "text-[var(--color-text)]"
-                        }`}
-                      >
-                        {notif.title}
-                      </h3>
-                      <span
-                        className={`hidden sm:inline-flex text-[10px] font-medium px-1.5 py-0.5 rounded-md shrink-0 ${meta.color}`}
-                      >
-                        {meta.label}
-                      </span>
-                    </div>
-                    {notif.createdAt && (
-                      <span className="text-xs text-[var(--color-text-secondary)] shrink-0">
-                        {new Date(notif.createdAt).toLocaleDateString()}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm text-[var(--color-text-secondary)] mt-0.5 leading-relaxed">
-                    {notif.message}
-                  </p>
-                </div>
-
-                {/* Mark read button - visible when unread (including optimistically read) */}
-                {!isEffectivelyRead ? (
-                  <button
-                    onClick={() => handleMarkRead(notif.id)}
-                    className="text-xs text-[var(--color-primary)] hover:underline shrink-0 mt-0.5"
-                  >
-                    Mark read
-                  </button>
-                ) : (
-                  <HiOutlineMailOpen className="w-4 h-4 text-[var(--color-text-secondary)]/40 shrink-0 mt-0.5" />
-                )}
+                  Select all visible
+                </label>
               </div>
-            );
-          })}
+            )}
+
+            <div className="space-y-2">
+              {visibleNotifications.map((notif) => {
+                const isLocallyRead = locallyRead.has(notif.id);
+                const isEffectivelyRead = notif.read || isLocallyRead;
+                const isSelected = selected.has(notif.id);
+                const meta = getTypeMeta(notif.type);
+                const Icon = meta.icon;
+
+                return (
+                  <div
+                    key={notif.id}
+                    className={`flex items-start gap-3 p-4 rounded-2xl border transition ${
+                      isSelected
+                        ? "border-[var(--color-primary)]/40 bg-[var(--color-primary)]/5"
+                        : isEffectivelyRead
+                          ? "bg-[var(--color-bg-secondary)] border-[var(--color-border)] opacity-75"
+                          : "bg-[var(--color-primary)]/5 border-[var(--color-primary)]/20"
+                    }`}
+                  >
+                    {/* Checkbox */}
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelect(notif.id)}
+                      className="mt-1 w-4 h-4 rounded accent-[var(--color-primary)] cursor-pointer shrink-0"
+                    />
+
+                    {/* Type Icon */}
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${meta.color}`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </div>
+
+                    {/* Content */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <h3
+                            className={`text-sm font-semibold truncate ${isEffectivelyRead ? "text-[var(--color-text-secondary)]" : "text-[var(--color-text)]"}`}
+                          >
+                            {notif.title}
+                          </h3>
+                          <span
+                            className={`hidden sm:inline-flex text-[10px] font-medium px-1.5 py-0.5 rounded-md shrink-0 ${meta.color}`}
+                          >
+                            {meta.label}
+                          </span>
+                        </div>
+                        {notif.createdAt && (
+                          <span className="text-xs text-[var(--color-text-secondary)] shrink-0">
+                            {new Date(notif.createdAt).toLocaleDateString()}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm text-[var(--color-text-secondary)] mt-0.5 leading-relaxed">
+                        {notif.message}
+                      </p>
+                    </div>
+
+                    {/* Per-item actions */}
+                    <div className="flex items-center gap-1 shrink-0 mt-0.5">
+                      {!isEffectivelyRead && (
+                        <button
+                          onClick={() => handleMarkRead(notif.id)}
+                          className="text-xs text-[var(--color-primary)] hover:underline px-1"
+                          title="Mark as read"
+                        >
+                          <HiOutlineMailOpen className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDelete(notif.id)}
+                        className="p-1 rounded-lg text-[var(--color-text-secondary)]/50 hover:text-red-400 hover:bg-red-500/10 transition"
+                        title="Delete notification"
+                      >
+                        <HiOutlineTrash className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Load More (paginated mode only) */}
+            {!isFiltering && hasMore && (
+              <div className="mt-4 flex justify-center">
+                <button
+                  onClick={loadMore}
+                  disabled={isLoadingMore}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg-secondary)] transition disabled:opacity-50"
+                >
+                  {isLoadingMore ? (
+                    <>
+                      <svg
+                        className="animate-spin w-4 h-4"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                      >
+                        <circle
+                          className="opacity-25"
+                          cx="12"
+                          cy="12"
+                          r="10"
+                          stroke="currentColor"
+                          strokeWidth="4"
+                        />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                        />
+                      </svg>
+                      Loading…
+                    </>
+                  ) : (
+                    <>
+                      <HiOutlineChevronDown className="w-4 h-4" />
+                      Load More
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* ── Sticky Bulk Action Bar ── */}
+      {selected.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] shadow-2xl rounded-2xl px-6 py-3 flex items-center gap-5 z-50 animate-in slide-in-from-bottom-5">
+          <span className="flex items-center gap-2 text-sm font-medium text-[var(--color-text)]">
+            <span className="flex items-center justify-center w-6 h-6 rounded-full bg-[var(--color-primary)] text-white text-xs font-bold">
+              {selected.size}
+            </span>
+            selected
+          </span>
+          <div className="h-5 w-px bg-[var(--color-border)]" />
+          <button
+            onClick={handleBulkDelete}
+            disabled={isBulkDeleting}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-red-400 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 transition disabled:opacity-50"
+          >
+            <HiOutlineTrash className="w-4 h-4" />
+            {isBulkDeleting ? "Deleting…" : "Delete Selected"}
+          </button>
+          <button
+            onClick={() => setSelected(new Set())}
+            className="p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] rounded-lg transition"
+            title="Clear selection"
+          >
+            <HiOutlineX className="w-5 h-5" />
+          </button>
         </div>
       )}
     </div>
