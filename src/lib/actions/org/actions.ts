@@ -62,6 +62,10 @@ interface OrgData {
   slug: string;
   created_by: string;
   memberCount: number;
+  activeJobs: number;
+  totalCandidates: number;
+  completedInterviews: number;
+  pendingReviews: number;
   currentUserRole: string;
 }
 
@@ -69,7 +73,7 @@ export async function getOrganization(
   orgId: string,
 ): Promise<ActionResult<OrgData>> {
   try {
-    const { role } = await requireRole(orgId, [
+    const { uid, role } = await requireRole(orgId, [
       "ORG_OWNER",
       "ORG_ADMIN",
       "HIRING_MANAGER",
@@ -87,6 +91,83 @@ export async function getOrganization(
       .count()
       .get();
 
+    // Query active jobs for this user
+    let jobsQuery = adminDb
+      .collection(`organizations/${orgId}/jobs`)
+      .where("status", "==", "ACTIVE");
+
+    if (role === "HIRING_MANAGER") {
+      jobsQuery = jobsQuery.where("assigned_managers", "array-contains", uid);
+    }
+
+    const jobsSnap = await jobsQuery.count().get();
+
+    // Query all allowed jobs to iterate over their sessions
+    let allJobsQuery: FirebaseFirestore.Query = adminDb.collection(
+      `organizations/${orgId}/jobs`,
+    );
+
+    if (role === "HIRING_MANAGER") {
+      allJobsQuery = allJobsQuery.where(
+        "assigned_managers",
+        "array-contains",
+        uid,
+      );
+    }
+
+    const allJobsSnap = await allJobsQuery.select().get();
+
+    let totalCandidates = 0;
+    let completedInterviews = 0;
+    let pendingReviews = 0;
+
+    await Promise.all(
+      allJobsSnap.docs.map(async (jobDoc) => {
+        // Fast fetch of interviews to get session paths
+        const jobInterviewsSnap = await adminDb
+          .collection(`organizations/${orgId}/jobs/${jobDoc.id}/interviews`)
+          .select()
+          .get();
+
+        await Promise.all(
+          jobInterviewsSnap.docs.map(async (intDoc) => {
+            const sessionsColl = adminDb.collection(
+              `organizations/${orgId}/jobs/${jobDoc.id}/interviews/${intDoc.id}/sessions`,
+            );
+
+            // Total Candidates
+            const candSnap = await sessionsColl.count().get();
+            totalCandidates += candSnap.data().count;
+
+            // Completed / Flagged Interviews
+            const compSnap = await sessionsColl
+              .where("status", "in", ["COMPLETED", "FLAGGED"])
+              .count()
+              .get();
+            completedInterviews += compSnap.data().count;
+
+            // Pending Reviews (Completed/Flagged with no hm_decision or PENDING)
+            // Note: Firestore doesn't support logically complex "OR" counts easily without multiple queries
+            // so we query the two states and sum them.
+            const pendingQuery1 = await sessionsColl
+              .where("status", "in", ["COMPLETED", "FLAGGED"])
+              .where("hm_decision", "==", "PENDING")
+              .count()
+              .get();
+
+            const pendingQuery2 = await sessionsColl
+              .where("status", "in", ["COMPLETED", "FLAGGED"])
+              .where("hm_decision", "==", null)
+              .count()
+              .get();
+
+            pendingReviews +=
+              pendingQuery1.data().count + pendingQuery2.data().count;
+          }),
+        );
+      }),
+    );
+
     return {
       success: true,
       data: {
@@ -95,11 +176,115 @@ export async function getOrganization(
         slug: data.slug,
         created_by: data.created_by,
         memberCount: membersSnap.data().count,
+        activeJobs: jobsSnap.data().count,
+        totalCandidates: totalCandidates,
+        completedInterviews: completedInterviews,
+        pendingReviews: pendingReviews,
         currentUserRole: role,
       },
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to get org";
+    return { success: false, error: message };
+  }
+}
+
+// ─── Get Action Required Sessions ───────────────────
+
+export interface ActionRequiredSession {
+  id: string;
+  interviewId: string;
+  jobId: string;
+  candidateName: string;
+  jobTitle: string;
+  interviewTitle: string;
+  riskScore: number | null;
+  completedAt: string | null;
+}
+
+export async function getActionRequiredSessions(
+  orgId: string,
+): Promise<ActionResult<ActionRequiredSession[]>> {
+  try {
+    const { uid, role } = await requireRole(orgId, [
+      "ORG_OWNER",
+      "ORG_ADMIN",
+      "HIRING_MANAGER",
+    ]);
+
+    // Query all allowed jobs to iterate over their sessions
+    let allJobsQuery: FirebaseFirestore.Query = adminDb.collection(
+      `organizations/${orgId}/jobs`,
+    );
+
+    if (role === "HIRING_MANAGER") {
+      allJobsQuery = allJobsQuery.where(
+        "assigned_managers",
+        "array-contains",
+        uid,
+      );
+    }
+
+    const allJobsSnap = await allJobsQuery.select("title").get();
+    let pendingSessions: ActionRequiredSession[] = [];
+
+    await Promise.all(
+      allJobsSnap.docs.map(async (jobDoc) => {
+        const jobTitle = jobDoc.data().title;
+        const jobInterviewsSnap = await adminDb
+          .collection(`organizations/${orgId}/jobs/${jobDoc.id}/interviews`)
+          .select("title")
+          .get();
+
+        await Promise.all(
+          jobInterviewsSnap.docs.map(async (intDoc) => {
+            const interviewTitle = intDoc.data().title;
+            const sessionsColl = adminDb.collection(
+              `organizations/${orgId}/jobs/${jobDoc.id}/interviews/${intDoc.id}/sessions`,
+            );
+
+            // Fetch COMPLETED/FLAGGED sessions
+            const sessionsSnap = await sessionsColl
+              .where("status", "in", ["COMPLETED", "FLAGGED"])
+              .get();
+
+            for (const doc of sessionsSnap.docs) {
+              const data = doc.data();
+              if (data.hm_decision === "PENDING" || !data.hm_decision) {
+                pendingSessions.push({
+                  id: doc.id,
+                  jobId: jobDoc.id,
+                  interviewId: intDoc.id,
+                  candidateName: data.candidate_name || "Unknown Candidate",
+                  jobTitle,
+                  interviewTitle,
+                  riskScore: data.risk_score ?? null,
+                  completedAt:
+                    data.completed_at?.toDate?.()?.toISOString?.() ?? null,
+                });
+              }
+            }
+          }),
+        );
+      }),
+    );
+
+    // Sort globally by completedAt desc
+    pendingSessions.sort((a, b) => {
+      if (!a.completedAt) return 1;
+      if (!b.completedAt) return -1;
+      return (
+        new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
+      );
+    });
+
+    // Return the top 10 bounded array
+    return { success: true, data: pendingSessions.slice(0, 10) };
+  } catch (err) {
+    const message =
+      err instanceof Error
+        ? err.message
+        : "Failed to fetch action required sessions";
     return { success: false, error: message };
   }
 }

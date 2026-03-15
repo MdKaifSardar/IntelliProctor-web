@@ -1,9 +1,19 @@
 import React from "react";
 import Skeleton from "./Skeleton";
 
-const TableSkeleton: React.FC = () => {
+interface TableSkeletonProps {
+  embedded?: boolean;
+}
+
+const TableSkeleton: React.FC<TableSkeletonProps> = ({ embedded = false }) => {
   return (
-    <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6">
+    <div
+      className={
+        embedded
+          ? "p-6"
+          : "bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6"
+      }
+    >
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4">
         {/* Title Shim */}
         <Skeleton width={180} height={24} />
