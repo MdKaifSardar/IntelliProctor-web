@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import {
   HiOutlineClipboardCheck,
   HiOutlineCalendar,
   HiOutlineSearch,
   HiOutlineOfficeBuilding,
   HiOutlineBriefcase,
+  HiOutlineRefresh,
+  HiOutlineExclamationCircle,
 } from "react-icons/hi";
 import { listMyInterviews } from "@/lib/actions/session/actions";
 import Skeleton from "@/components/ui/Skeleton/Skeleton";
@@ -20,6 +22,7 @@ interface MyInterview {
   orgId: string;
   orgName: string;
   status: string;
+  hmDecision: string | null;
   scheduledStart: string | null;
   scheduledEnd: string | null;
   riskScore: number | null;
@@ -30,6 +33,13 @@ const statusColors: Record<string, string> = {
   IN_PROGRESS: "bg-blue-500/10 text-blue-500 border-blue-500/20",
   SUBMITTED: "bg-green-500/10 text-green-500 border-green-500/20",
   FLAGGED: "bg-red-500/10 text-red-500 border-red-500/20",
+};
+
+const decisionColors: Record<string, string> = {
+  ADVANCE: "bg-indigo-500/10 text-indigo-500 border-indigo-500/20",
+  REJECT: "bg-red-500/10 text-red-500 border-red-500/20",
+  OFFER: "bg-green-500/10 text-green-500 border-green-500/20",
+  PENDING: "bg-gray-500/10 text-gray-500 border-gray-500/20",
 };
 
 function InterviewsSkeleton() {
@@ -65,27 +75,52 @@ function InterviewsSkeleton() {
 }
 
 export default function InterviewsPage() {
-  const [interviews, setInterviews] = useState<MyInterview[]>([]);
+  const [items, setItems] = useState<MyInterview[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const activeFetchKey = useRef<string>("");
+
+  // Debouncing search updates
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1); // Reset to page 1 on search change
+    }, 400);
+    return () => clearTimeout(handler);
+  }, [search]);
+
+  const fetchData = useCallback(async () => {
+    const fetchKey = JSON.stringify({ page, debouncedSearch, filterStatus });
+    activeFetchKey.current = fetchKey;
+
+    setIsLoading(true);
+    setFetchError(null);
+    const res = await listMyInterviews(page, 10, debouncedSearch, filterStatus);
+
+    // If a newer request has already started, ignore this response
+    if (activeFetchKey.current !== fetchKey) return;
+
+    if (res.success && res.data) {
+      setItems(res.data.items);
+      setTotalCount(res.data.totalCount);
+      setTotalPages(res.data.totalPages);
+    } else if (!res.success) {
+      setFetchError(res.error ?? "An unexpected error occurred");
+    }
+    setIsLoading(false);
+  }, [page, debouncedSearch, filterStatus]);
 
   useEffect(() => {
-    (async () => {
-      const res = await listMyInterviews();
-      if (res.success && res.data) setInterviews(res.data);
-      setIsLoading(false);
-    })();
-  }, []);
+    fetchData();
+  }, [fetchData]);
 
-  const filtered = interviews.filter((iv) => {
-    const matchSearch =
-      iv.interviewTitle.toLowerCase().includes(search.toLowerCase()) ||
-      iv.orgName.toLowerCase().includes(search.toLowerCase()) ||
-      iv.jobTitle.toLowerCase().includes(search.toLowerCase());
-    const matchStatus = filterStatus === "ALL" || iv.status === filterStatus;
-    return matchSearch && matchStatus;
-  });
+  const filtered = items; // Already filtered server-side
 
   if (isLoading) return <InterviewsSkeleton />;
 
@@ -109,7 +144,10 @@ export default function InterviewsPage() {
         </div>
         <select
           value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
+          onChange={(e) => {
+            setFilterStatus(e.target.value);
+            setPage(1);
+          }}
           className="px-4 py-2.5 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] shrink-0"
         >
           <option value="ALL">All Status</option>
@@ -120,8 +158,26 @@ export default function InterviewsPage() {
         </select>
       </div>
 
-      {/* Empty state */}
-      {filtered.length === 0 ? (
+      {fetchError ? (
+        <div className="flex flex-col items-center justify-center py-20 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl text-center px-6">
+          <HiOutlineExclamationCircle className="w-12 h-12 text-red-500 mb-4 opacity-80" />
+          <h2 className="text-xl font-semibold text-[var(--color-text)] mb-2">
+            Oops! Something went wrong
+          </h2>
+          <p className="text-[var(--color-text-secondary)] max-w-md mb-6 leading-relaxed">
+            {fetchError}
+          </p>
+          <button
+            onClick={() => fetchData()}
+            className="flex items-center gap-2 px-6 py-2.5 bg-[var(--color-primary)] text-white rounded-xl hover:bg-[var(--color-primary-hover)] transition font-medium"
+          >
+            <HiOutlineRefresh
+              className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`}
+            />
+            Try Again
+          </button>
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="text-center py-16 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl">
           <HiOutlineClipboardCheck className="w-12 h-12 text-[var(--color-text-secondary)] mx-auto mb-3 opacity-40" />
           <p className="text-[var(--color-text-secondary)]">
@@ -129,58 +185,122 @@ export default function InterviewsPage() {
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {filtered.map((iv) => (
-            <div
-              key={iv.sessionId}
-              className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 hover:border-[var(--color-primary)]/40 transition"
-            >
-              {/* Top row: title + status badge */}
-              <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
-                <h3 className="font-semibold text-[var(--color-text)] leading-snug">
-                  {iv.interviewTitle}
-                </h3>
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-xs font-medium border shrink-0 ${
-                    statusColors[iv.status] ??
-                    "bg-gray-500/10 text-gray-400 border-gray-500/20"
-                  }`}
-                >
-                  {iv.status.replace("_", " ")}
-                </span>
-              </div>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {filtered.map((iv) => (
+              <div
+                key={iv.sessionId}
+                className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 hover:border-[var(--color-primary)]/40 transition flex flex-col justify-between"
+              >
+                <div>
+                  {/* Top row: title + status badges */}
+                  <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+                    <h3 className="font-semibold text-[var(--color-text)] leading-snug text-lg">
+                      {iv.interviewTitle}
+                    </h3>
+                    <div className="flex gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider shrink-0 ${
+                          statusColors[iv.status] ??
+                          "bg-gray-500/10 text-gray-400 border-gray-500/20"
+                        }`}
+                      >
+                        {iv.status.replace("_", " ")}
+                      </span>
+                      {iv.hmDecision && (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider shrink-0 ${
+                            decisionColors[iv.hmDecision] ??
+                            "bg-gray-500/10 text-gray-400 border-gray-500/20"
+                          }`}
+                        >
+                          {iv.hmDecision}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-              {/* Org + Job breadcrumb */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-text-secondary)] mb-3">
-                <span className="flex items-center gap-1">
-                  <HiOutlineOfficeBuilding className="w-3.5 h-3.5 shrink-0" />
-                  {iv.orgName}
-                </span>
-                <span className="text-[var(--color-border)]">·</span>
-                <span className="flex items-center gap-1">
-                  <HiOutlineBriefcase className="w-3.5 h-3.5 shrink-0" />
-                  {iv.jobTitle}
-                </span>
-              </div>
-
-              {/* Schedule */}
-              {(iv.scheduledStart || iv.scheduledEnd) && (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--color-text-secondary)]">
-                  {iv.scheduledStart && (
+                  {/* Org + Job breadcrumb */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-text-secondary)] mb-4">
                     <span className="flex items-center gap-1">
-                      <HiOutlineCalendar className="w-3.5 h-3.5 shrink-0" />
-                      {new Date(iv.scheduledStart).toLocaleString()}
+                      <HiOutlineOfficeBuilding className="w-4 h-4 shrink-0 text-[var(--color-primary)]/70" />
+                      {iv.orgName}
                     </span>
-                  )}
-                  {iv.scheduledEnd && (
+                    <span className="text-[var(--color-border)]">·</span>
                     <span className="flex items-center gap-1">
-                      → {new Date(iv.scheduledEnd).toLocaleString()}
+                      <HiOutlineBriefcase className="w-4 h-4 shrink-0 text-[var(--color-primary)]/70" />
+                      {iv.jobTitle}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Bottom row: Schedule */}
+                <div className="pt-4 border-t border-[var(--color-border)] flex flex-wrap items-center justify-between gap-4">
+                  {iv.scheduledStart || iv.scheduledEnd ? (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--color-text-secondary)]">
+                      {iv.scheduledStart && (
+                        <span className="flex items-center gap-1">
+                          <HiOutlineCalendar className="w-3.5 h-3.5 shrink-0" />
+                          {new Date(iv.scheduledStart).toLocaleDateString(
+                            "en-IN",
+                          )}{" "}
+                          at{" "}
+                          {new Date(iv.scheduledStart).toLocaleTimeString(
+                            "en-IN",
+                            { hour: "2-digit", minute: "2-digit" },
+                          )}
+                        </span>
+                      )}
+                      {iv.scheduledEnd && (
+                        <span className="flex items-center gap-1">
+                          →{" "}
+                          {new Date(iv.scheduledEnd).toLocaleTimeString(
+                            "en-IN",
+                            { hour: "2-digit", minute: "2-digit" },
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-xs text-[var(--color-text-secondary)] italic">
+                      Not scheduled
                     </span>
                   )}
                 </div>
-              )}
+              </div>
+            ))}
+          </div>
+
+          {/* Pagination Controls */}
+          {totalPages > 1 && (
+            <div className="mt-8 flex items-center justify-between p-4 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl">
+              <span className="text-sm text-[var(--color-text-secondary)]">
+                Showing {Math.min((page - 1) * 10 + 1, totalCount)} to{" "}
+                {Math.min(page * 10, totalCount)} of {totalCount}
+              </span>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1 || isLoading}
+                  className="px-4 py-2 rounded-xl border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                >
+                  Previous
+                </button>
+                <div className="h-8 w-px bg-[var(--color-border)] mx-1" />
+                <span className="text-sm font-semibold text-[var(--color-primary)]">
+                  Page {page} of {totalPages}
+                </span>
+                <div className="h-8 w-px bg-[var(--color-border)] mx-1" />
+                <button
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page === totalPages || isLoading}
+                  className="px-4 py-2 rounded-xl border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                >
+                  Next
+                </button>
+              </div>
             </div>
-          ))}
+          )}
         </div>
       )}
     </div>
