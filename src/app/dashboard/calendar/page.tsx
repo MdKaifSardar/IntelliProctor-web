@@ -23,8 +23,8 @@ export default function CalendarPage() {
 
   useEffect(() => {
     (async () => {
-      const res = await listMyInterviews();
-      if (res.success && res.data) setInterviews(res.data);
+      const res = await listMyInterviews(1, 100); // Fetch more for calendar
+      if (res.success && res.data) setInterviews(res.data.items);
       setIsLoading(false);
     })();
   }, []);

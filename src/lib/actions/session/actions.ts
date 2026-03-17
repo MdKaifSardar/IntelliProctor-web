@@ -30,6 +30,10 @@ interface PaginatedInterviews {
   items: MyInterview[];
   totalCount: number;
   totalPages: number;
+  availableFilters: {
+    orgs: string[];
+    jobs: string[];
+  };
 }
 
 export async function listMyInterviews(
@@ -37,6 +41,8 @@ export async function listMyInterviews(
   limit: number = 10,
   search: string = "",
   statusFilter: string = "ALL",
+  orgFilter: string = "ALL",
+  jobFilter: string = "ALL",
 ): Promise<ActionResult<PaginatedInterviews>> {
   try {
     const user = await getCurrentUser();
@@ -60,6 +66,8 @@ export async function listMyInterviews(
     const sessionsSnap = await query.get();
 
     const allInterviews: MyInterview[] = [];
+    const discoveredOrgs = new Set<string>();
+    const discoveredJobs = new Set<string>();
 
     // Cache for parent docs to avoid redundant reads within this request
     const orgCache = new Map<string, string>();
@@ -123,12 +131,26 @@ export async function listMyInterviews(
         riskScore: sessData.risk_score ?? null,
       };
 
+      // Metadata Discovery (Collect unique values regardless of current filters)
+      discoveredOrgs.add(interview.orgName);
+      discoveredJobs.add(interview.jobTitle);
+
       // 1. Status Filter
       if (statusFilter !== "ALL" && interview.status !== statusFilter) {
         continue;
       }
 
-      // 2. Search Filter
+      // 2. Org Filter
+      if (orgFilter !== "ALL" && interview.orgName !== orgFilter) {
+        continue;
+      }
+
+      // 3. Job Filter
+      if (jobFilter !== "ALL" && interview.jobTitle !== jobFilter) {
+        continue;
+      }
+
+      // 4. Search Filter
       if (search.trim()) {
         const q = search.toLowerCase();
         const matches =
@@ -152,6 +174,10 @@ export async function listMyInterviews(
         items: paginatedItems,
         totalCount,
         totalPages,
+        availableFilters: {
+          orgs: Array.from(discoveredOrgs).sort(),
+          jobs: Array.from(discoveredJobs).sort(),
+        },
       },
     };
   } catch (err) {
