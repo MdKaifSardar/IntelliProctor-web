@@ -126,8 +126,9 @@ export async function listMyInterviews(
         orgName: orgName,
         status: sessData.status,
         hmDecision: sessData.hm_decision ?? null,
-        scheduledStart: intData.start,
-        scheduledEnd: intData.end,
+        // Prioritize session snapshot, fallback to interview-level times
+        scheduledStart: sessData.scheduled_start ?? intData.start,
+        scheduledEnd: sessData.scheduled_end ?? intData.end,
         riskScore: sessData.risk_score ?? null,
       };
 
@@ -272,8 +273,10 @@ export async function getMySession(
             intData.config?.multiple_face_detection ?? true,
           tab_switch_tolerance: intData.config?.tab_switch_tolerance ?? 3,
         },
-        scheduledStart: intData.scheduled_start ?? null,
-        scheduledEnd: intData.scheduled_end ?? null,
+        // Prioritize session snapshot, fallback to interview-level times
+        scheduledStart:
+          sessData.scheduled_start ?? intData.scheduled_start ?? null,
+        scheduledEnd: sessData.scheduled_end ?? intData.scheduled_end ?? null,
       },
     };
   } catch (err) {
