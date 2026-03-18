@@ -204,7 +204,7 @@ export default function InterviewsPage() {
         </select>
       </div>
 
-      <div className="lg:min-h-[460px]">
+      <div>
         {isLoading ? (
           <InterviewsSkeleton />
         ) : fetchError ? (

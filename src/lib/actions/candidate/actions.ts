@@ -56,6 +56,23 @@ export async function inviteCandidate(
 
     const normalizedEmail = candidateEmail.toLowerCase();
 
+    // ── Late Invite Prevention ─────────────────────────
+    const interviewData = interviewDoc.data()!;
+    const scheduledEnd = interviewData.scheduled_end
+      ? new Date(interviewData.scheduled_end)
+      : null;
+    if (
+      scheduledEnd &&
+      !isNaN(scheduledEnd.getTime()) &&
+      scheduledEnd <= new Date()
+    ) {
+      return {
+        success: false,
+        error:
+          "This interview window has already closed. Cannot send new invites.",
+      };
+    }
+
     // The uniqueness check ("already invited") has been removed to allow multiple
     // sessions (e.g. for retakes) for the same candidate email.
     // Each invite will simply generate a new Session Document with a unique Session ID
@@ -64,11 +81,20 @@ export async function inviteCandidate(
     // Generate a unique human-readable join code
     const joinCode = await generateUniqueJoinCode();
 
-    // Code expires 48h from now
-    const expiresAt = new Date();
-    expiresAt.setHours(expiresAt.getHours() + CODE_EXPIRY_HOURS);
+    // ── Snapshot Interview Window ──────────────────────
+    const scheduledStart = interviewData.scheduled_start ?? null;
+    const scheduledEndStr = interviewData.scheduled_end ?? null;
+    const timeLimitMinutes = interviewData.config?.time_limit_minutes ?? 60;
 
-    // Create session doc with join code
+    // Code expires at scheduled_end + 2h, or 48h from now if no end date
+    const expiresAt = new Date();
+    if (scheduledEnd && !isNaN(scheduledEnd.getTime())) {
+      expiresAt.setTime(scheduledEnd.getTime() + 2 * 60 * 60 * 1000);
+    } else {
+      expiresAt.setHours(expiresAt.getHours() + CODE_EXPIRY_HOURS);
+    }
+
+    // Create session doc with join code and snapshotted window
     const sessionRef = adminDb.collection(`${path}/sessions`).doc();
     await sessionRef.set({
       candidate_email: normalizedEmail,
@@ -76,6 +102,10 @@ export async function inviteCandidate(
       status: "INVITED",
       join_code: joinCode,
       code_expires_at: expiresAt,
+      // ── Snapshotted Interview Window ──────────────────
+      scheduled_start: scheduledStart,
+      scheduled_end: scheduledEndStr,
+      time_limit_minutes: timeLimitMinutes,
       risk_score: null,
       risk_events: [],
       invited_by: uid,

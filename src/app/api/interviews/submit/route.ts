@@ -68,6 +68,32 @@ export async function POST(req: Request) {
       );
     }
 
+    // 4. Hard-Stop Window Check — reject late submissions
+    const scheduledEndStr = sessionData.scheduled_end ?? null;
+    if (scheduledEndStr) {
+      const scheduledEnd = new Date(scheduledEndStr);
+      const SUBMISSION_LEEWAY_MS = 60 * 1000; // 1 minute for network latency
+      if (
+        !isNaN(scheduledEnd.getTime()) &&
+        Date.now() > scheduledEnd.getTime() + SUBMISSION_LEEWAY_MS
+      ) {
+        // Update session status to reflect the missed window
+        await sessionRef.update({
+          status: "COMPLETED",
+          completed_at: FieldValue.serverTimestamp(),
+          updated_at: FieldValue.serverTimestamp(),
+          window_expired: true,
+        });
+        return NextResponse.json(
+          {
+            error: "Interview window has closed. Submission rejected.",
+            code: "window_closed",
+          },
+          { status: 400 },
+        );
+      }
+    }
+
     // 4. Fetch Master Questions and Build Snapshot + Evaluate Score
     const questionsSnap = await adminDb
       .collection(
