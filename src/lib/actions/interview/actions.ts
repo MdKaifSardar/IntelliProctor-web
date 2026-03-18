@@ -81,6 +81,30 @@ export async function createInterview(
       .collection(`organizations/${orgId}/jobs/${jobId}/interviews`)
       .doc();
 
+    // ── Defensive Date Validation ──────────────────────
+    if (input.scheduled_start && input.scheduled_end) {
+      const start = new Date(input.scheduled_start);
+      const end = new Date(input.scheduled_end);
+      if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+        return { success: false, error: "Invalid date format for schedule" };
+      }
+      if (end <= start) {
+        return {
+          success: false,
+          error: "Scheduled end must be after scheduled start",
+        };
+      }
+    }
+    if (input.scheduled_end) {
+      const end = new Date(input.scheduled_end);
+      if (!isNaN(end.getTime()) && end <= new Date()) {
+        return {
+          success: false,
+          error: "Scheduled end must be in the future",
+        };
+      }
+    }
+
     await ref.set({
       title: input.title,
       config: {
@@ -402,6 +426,29 @@ export async function updateInterview(
 
     if (input.scheduled_end !== undefined) {
       update.scheduled_end = input.scheduled_end;
+    }
+
+    // ── Defensive Date Validation ──────────────────────
+    // Resolve final values: use new value if provided, otherwise use existing
+    const resolvedStart =
+      (update.scheduled_start as string | null) ??
+      current.scheduled_start ??
+      null;
+    const resolvedEnd =
+      (update.scheduled_end as string | null) ?? current.scheduled_end ?? null;
+
+    if (resolvedStart && resolvedEnd) {
+      const startDate = new Date(resolvedStart);
+      const endDate = new Date(resolvedEnd);
+      if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+        return { success: false, error: "Invalid date format for schedule" };
+      }
+      if (endDate <= startDate) {
+        return {
+          success: false,
+          error: "Scheduled end must be after scheduled start",
+        };
+      }
     }
 
     if (input.buffer_minutes !== undefined) {
