@@ -132,6 +132,7 @@ export default function NotificationsPage() {
   // Filter-mode state (Mode B — full collection)
   const [allItems, setAllItems] = useState<NotificationItem[]>([]);
   const [isFilterLoading, setIsFilterLoading] = useState(false);
+  const [hasFetchedAll, setHasFetchedAll] = useState(false);
 
   // Shared
   const [unreadCount, setUnreadCount] = useState(0);
@@ -209,12 +210,13 @@ export default function NotificationsPage() {
     setIsLoadingMore(false);
   };
 
-  // ─── Mode B: Fetch all when filters active ────────────────────────────────
+  // ─── Mode B: Fetch all when filters active (Cache Locked) ─────────────────
   const prevIsFiltering = useRef(false);
   useEffect(() => {
     const was = prevIsFiltering.current;
     prevIsFiltering.current = isFiltering;
-    if (isFiltering) {
+
+    if (isFiltering && !hasFetchedAll) {
       let cancelled = false;
       const fetch = async () => {
         setIsFilterLoading(true);
@@ -223,6 +225,7 @@ export default function NotificationsPage() {
         if (res.success && res.data) {
           setAllItems(res.data.items);
           setUnreadCount(res.data.unreadCount);
+          setHasFetchedAll(true);
         } else {
           toast.error(res.error ?? "Failed to load notifications");
         }
@@ -232,11 +235,11 @@ export default function NotificationsPage() {
       return () => {
         cancelled = true;
       };
-    } else if (was) {
+    } else if (!isFiltering && was) {
       loadFirstPage();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isFiltering, typeFilter, dateFilter, statusFilter, debouncedSearch]);
+  }, [isFiltering, hasFetchedAll]);
 
   useEffect(() => {
     loadFirstPage();
@@ -418,7 +421,7 @@ export default function NotificationsPage() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={isFiltering ? undefined : loadFirstPage}
+            onClick={isFiltering ? () => setHasFetchedAll(false) : loadFirstPage}
             className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)] transition"
             title="Refresh"
           >
