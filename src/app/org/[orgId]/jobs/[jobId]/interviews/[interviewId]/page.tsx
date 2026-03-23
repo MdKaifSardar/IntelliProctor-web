@@ -466,6 +466,14 @@ export default function InterviewDetailPage() {
       toast.error("Title cannot be empty");
       return;
     }
+    if (!editStart || !editEnd) {
+      toast.error("Start and end dates are required");
+      return;
+    }
+    if (new Date(editEnd) <= new Date(editStart)) {
+      toast.error("Scheduled end must be after scheduled start");
+      return;
+    }
     setSaveBusy(true);
 
     const isLocked =
@@ -474,8 +482,8 @@ export default function InterviewDetailPage() {
 
     const payload: Record<string, unknown> = {
       title: editTitle.trim(),
-      scheduled_start: editStart || null,
-      scheduled_end: editEnd || null,
+      scheduled_start: editStart,
+      scheduled_end: editEnd,
     };
 
     // Only send config if not active (backend will reject but we avoid the round-trip)

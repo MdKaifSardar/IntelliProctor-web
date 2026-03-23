@@ -246,11 +246,19 @@ export default function JobDetailPage() {
       toast.error("Title is required");
       return;
     }
+    if (!newInterviewStart || !newInterviewEnd) {
+      toast.error("Start and end dates are required");
+      return;
+    }
+    if (new Date(newInterviewEnd) <= new Date(newInterviewStart)) {
+      toast.error("Scheduled end must be after scheduled start");
+      return;
+    }
     setCreateBusy(true);
     const result = await createInterview(orgId, jobId, {
       title: newInterviewTitle.trim(),
-      scheduled_start: newInterviewStart || undefined,
-      scheduled_end: newInterviewEnd || undefined,
+      scheduled_start: newInterviewStart,
+      scheduled_end: newInterviewEnd,
       ...(showAdvanced
         ? {
             config: {
