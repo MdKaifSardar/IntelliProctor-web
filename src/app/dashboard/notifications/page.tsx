@@ -236,7 +236,9 @@ export default function NotificationsPage() {
         cancelled = true;
       };
     } else if (!isFiltering && was) {
-      loadFirstPage();
+      if (!hasFetchedAll) {
+        loadFirstPage();
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFiltering, hasFetchedAll]);
@@ -347,7 +349,7 @@ export default function NotificationsPage() {
   };
 
   // ─── Derived filtered list ────────────────────────────────────────────────
-  const sourceItems = isFiltering ? allItems : paginatedItems;
+  const sourceItems = hasFetchedAll ? allItems : paginatedItems;
 
   const visibleNotifications = useMemo(() => {
     let list = sourceItems;
@@ -680,7 +682,7 @@ export default function NotificationsPage() {
             </div>
 
             {/* Load More (paginated mode only) */}
-            {!isFiltering && hasMore && (
+            {!hasFetchedAll && hasMore && (
               <div className="mt-4 flex justify-center">
                 <button
                   onClick={loadMore}

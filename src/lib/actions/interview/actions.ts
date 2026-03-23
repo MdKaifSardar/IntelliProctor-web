@@ -44,8 +44,8 @@ interface InterviewConfig {
 interface CreateInterviewInput {
   title: string;
   config?: Partial<InterviewConfig>;
-  scheduled_start?: string;
-  scheduled_end?: string;
+  scheduled_start: string;
+  scheduled_end: string;
   buffer_minutes?: number;
 }
 
@@ -82,27 +82,27 @@ export async function createInterview(
       .doc();
 
     // ── Defensive Date Validation ──────────────────────
-    if (input.scheduled_start && input.scheduled_end) {
-      const start = new Date(input.scheduled_start);
-      const end = new Date(input.scheduled_end);
-      if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-        return { success: false, error: "Invalid date format for schedule" };
-      }
-      if (end <= start) {
-        return {
-          success: false,
-          error: "Scheduled end must be after scheduled start",
-        };
-      }
+    if (!input.scheduled_start || !input.scheduled_end) {
+      return { success: false, error: "Start and end dates are required" };
     }
-    if (input.scheduled_end) {
-      const end = new Date(input.scheduled_end);
-      if (!isNaN(end.getTime()) && end <= new Date()) {
-        return {
-          success: false,
-          error: "Scheduled end must be in the future",
-        };
-      }
+
+    const start = new Date(input.scheduled_start);
+    const end = new Date(input.scheduled_end);
+
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      return { success: false, error: "Invalid date format for schedule" };
+    }
+    if (end <= start) {
+      return {
+        success: false,
+        error: "Scheduled end must be after scheduled start",
+      };
+    }
+    if (end <= new Date()) {
+      return {
+        success: false,
+        error: "Scheduled end must be in the future",
+      };
     }
 
     await ref.set({
@@ -115,9 +115,9 @@ export async function createInterview(
           ...(input.config?.risk_weights ?? {}),
         },
       },
-      status: input.scheduled_start ? "SCHEDULED" : "DRAFT",
-      scheduled_start: input.scheduled_start ?? null,
-      scheduled_end: input.scheduled_end ?? null,
+      status: "SCHEDULED",
+      scheduled_start: input.scheduled_start,
+      scheduled_end: input.scheduled_end,
       buffer_minutes: input.buffer_minutes ?? 5,
       created_by: uid,
       created_at: FieldValue.serverTimestamp(),
@@ -421,10 +421,16 @@ export async function updateInterview(
     }
 
     if (input.scheduled_start !== undefined) {
+      if (!input.scheduled_start) {
+        return { success: false, error: "Start date cannot be empty" };
+      }
       update.scheduled_start = input.scheduled_start;
     }
 
     if (input.scheduled_end !== undefined) {
+      if (!input.scheduled_end) {
+        return { success: false, error: "End date cannot be empty" };
+      }
       update.scheduled_end = input.scheduled_end;
     }
 
@@ -437,18 +443,20 @@ export async function updateInterview(
     const resolvedEnd =
       (update.scheduled_end as string | null) ?? current.scheduled_end ?? null;
 
-    if (resolvedStart && resolvedEnd) {
-      const startDate = new Date(resolvedStart);
-      const endDate = new Date(resolvedEnd);
-      if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
-        return { success: false, error: "Invalid date format for schedule" };
-      }
-      if (endDate <= startDate) {
-        return {
-          success: false,
-          error: "Scheduled end must be after scheduled start",
-        };
-      }
+    if (!resolvedStart || !resolvedEnd) {
+      return { success: false, error: "Start and end dates are required" };
+    }
+
+    const startDate = new Date(resolvedStart);
+    const endDate = new Date(resolvedEnd);
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+      return { success: false, error: "Invalid date format for schedule" };
+    }
+    if (endDate <= startDate) {
+      return {
+        success: false,
+        error: "Scheduled end must be after scheduled start",
+      };
     }
 
     if (input.buffer_minutes !== undefined) {

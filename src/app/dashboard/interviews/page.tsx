@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import {
   HiOutlineClipboardCheck,
   HiOutlineCalendar,
@@ -71,72 +71,70 @@ function InterviewsSkeleton() {
 }
 
 export default function InterviewsPage() {
-  const [items, setItems] = useState<MyInterview[]>([]);
+  const [allItems, setAllItems] = useState<MyInterview[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
   const [filterOrg, setFilterOrg] = useState<string>("ALL");
   const [filterJob, setFilterJob] = useState<string>("ALL");
   const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
   const [availableFilters, setAvailableFilters] = useState<AvailableFilters>({
     orgs: [],
     jobs: [],
   });
-  const activeFetchKey = useRef<string>("");
+  
+  const hasFetched = useRef(false);
 
-  // Debouncing search updates
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedSearch(search);
-      setPage(1); // Reset to page 1 on search change
-    }, 400);
-    return () => clearTimeout(handler);
-  }, [search]);
-
-  const fetchData = useCallback(async () => {
-    const fetchKey = JSON.stringify({
-      page,
-      debouncedSearch,
-      filterStatus,
-      filterOrg,
-      filterJob,
-    });
-    activeFetchKey.current = fetchKey;
-
+  const fetchAllData = useCallback(async (force = false) => {
+    if (hasFetched.current && !force) return;
+    
     setIsLoading(true);
     setFetchError(null);
-    const res = await listMyInterviews(
-      page,
-      10,
-      debouncedSearch,
-      filterStatus,
-      filterOrg,
-      filterJob,
-    );
-
-    // If a newer request has already started, ignore this response
-    if (activeFetchKey.current !== fetchKey) return;
+    const res = await listMyInterviews(1, 500);
 
     if (res.success && res.data) {
-      setItems(res.data.items);
-      setTotalCount(res.data.totalCount);
-      setTotalPages(res.data.totalPages);
+      setAllItems(res.data.items);
       setAvailableFilters(res.data.availableFilters);
+      hasFetched.current = true;
     } else if (!res.success) {
       setFetchError(res.error ?? "An unexpected error occurred");
     }
     setIsLoading(false);
-  }, [page, debouncedSearch, filterStatus, filterOrg, filterJob]);
+  }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    fetchAllData();
+  }, [fetchAllData]);
 
-  const filtered = items; // Already filtered server-side
+  const { filteredAndSearched, totalCount, totalPages } = useMemo(() => {
+    let list = allItems;
+    if (filterStatus !== "ALL") list = list.filter((iv) => iv.status === filterStatus);
+    if (filterOrg !== "ALL") list = list.filter((iv) => iv.orgName === filterOrg);
+    if (filterJob !== "ALL") list = list.filter((iv) => iv.jobTitle === filterJob);
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      list = list.filter(
+        (iv) =>
+          iv.interviewTitle.toLowerCase().includes(q) ||
+          iv.orgName.toLowerCase().includes(q) ||
+          iv.jobTitle.toLowerCase().includes(q)
+      );
+    }
+    const count = list.length;
+    return {
+      filteredAndSearched: list,
+      totalCount: count,
+      totalPages: Math.max(1, Math.ceil(count / 10)),
+    };
+  }, [allItems, filterStatus, filterOrg, filterJob, search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filterStatus, filterOrg, filterJob, search]);
+
+  const safePage = Math.min(page, totalPages);
+  const filtered = filteredAndSearched.slice((safePage - 1) * 10, safePage * 10);
 
   return (
     <div>
@@ -217,7 +215,7 @@ export default function InterviewsPage() {
               {fetchError}
             </p>
             <button
-              onClick={() => fetchData()}
+              onClick={() => fetchAllData(true)}
               className="flex items-center gap-2 px-6 py-2.5 bg-[var(--color-primary)] text-white rounded-xl hover:bg-[var(--color-primary-hover)] transition font-medium"
             >
               <HiOutlineRefresh
