@@ -42,6 +42,7 @@ export interface SessionReport {
   verifiedScore: number | null;
   maxScore: number | null;
   manualScore: number | null;
+  hmDecision: string | null;
   isGraded: boolean;
   questions: AnsweredQuestion[];
   totalRiskEvents: number;
@@ -178,6 +179,7 @@ export async function getSessionReport(
         verifiedScore: sessData.verified_score ?? null,
         maxScore: sessData.max_score ?? null,
         manualScore: sessData.interview_score ?? null,
+        hmDecision: sessData.hm_decision ?? null,
         isGraded: sessData.is_graded ?? false,
         questions,
       },
