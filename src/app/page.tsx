@@ -1,6 +1,7 @@
 import Navbar from "@/components/marketing/Navbar";
 import Hero from "@/components/marketing/Hero";
-import Features from "@/components/marketing/Features";
+import Stats from "@/components/marketing/Stats";
+import BentoFeatures from "@/components/marketing/BentoFeatures";
 import HowItWorks from "@/components/marketing/HowItWorks";
 import Footer from "@/components/marketing/Footer";
 
@@ -9,7 +10,8 @@ export default function RootPage() {
     <main className="min-h-screen bg-[var(--color-bg)] selection:bg-[var(--color-primary)]/20">
       <Navbar />
       <Hero />
-      <Features />
+      <Stats />
+      <BentoFeatures />
       <HowItWorks />
       <Footer />
     </main>
