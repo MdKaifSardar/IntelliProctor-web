@@ -146,23 +146,19 @@ export async function getOrganization(
               .get();
             completedInterviews += compSnap.data().count;
 
-            // Pending Reviews (Completed/Flagged with no hm_decision or PENDING)
-            // Note: Firestore doesn't support logically complex "OR" counts easily without multiple queries
-            // so we query the two states and sum them.
-            const pendingQuery1 = await sessionsColl
+            // Pending Reviews - Fetch and count in memory to correctly capture missing/undefined fields
+            // This perfectly syncs the Stats card logic with the Action Required table logic
+            const pendingSnap = await sessionsColl
               .where("status", "in", ["COMPLETED", "FLAGGED"])
-              .where("hm_decision", "==", "PENDING")
-              .count()
+              .select("hm_decision")
               .get();
 
-            const pendingQuery2 = await sessionsColl
-              .where("status", "in", ["COMPLETED", "FLAGGED"])
-              .where("hm_decision", "==", null)
-              .count()
-              .get();
-
-            pendingReviews +=
-              pendingQuery1.data().count + pendingQuery2.data().count;
+            pendingSnap.docs.forEach((doc) => {
+              const d = doc.data();
+              if (!d.hm_decision || d.hm_decision === "PENDING") {
+                pendingReviews++;
+              }
+            });
           }),
         );
       }),

@@ -1,4 +1,12 @@
-import { HiOutlineEye, HiOutlineDesktopComputer, HiOutlineClock, HiOutlineDocumentReport } from "react-icons/hi";
+import { 
+  HiOutlineEye, 
+  HiOutlineDesktopComputer, 
+  HiOutlineClock, 
+  HiOutlineDocumentReport,
+  HiOutlineUserCircle,
+  HiOutlineVolumeUp,
+  HiOutlineExclamationCircle
+} from "react-icons/hi";
 import FadeIn from "@/components/ui/FadeIn";
 
 export default function BentoFeatures() {
@@ -35,10 +43,41 @@ export default function BentoFeatures() {
             <div className="hidden sm:flex flex-1 bg-[var(--color-bg-tertiary)] border-l border-[var(--color-border)] rounded-tr-3xl sm:rounded-tr-none md:rounded-bl-xl overflow-hidden relative">
               <div className="absolute inset-0 bg-gradient-to-b from-transparent to-[var(--color-bg-tertiary)] z-10 pointer-events-none" />
               <div className="w-full h-full flex flex-col gap-3 p-6 opacity-60 group-hover:opacity-100 transition-opacity duration-500">
-                <div className="w-full h-10 bg-indigo-500/20 rounded-lg border border-indigo-500/30" />
-                <div className="w-3/4 h-10 bg-[var(--color-border)] rounded-lg" />
-                <div className="w-5/6 h-10 bg-rose-500/20 rounded-lg border border-rose-500/30 group-hover:bg-rose-500/30 transition-colors" />
-                <div className="w-full h-10 bg-[var(--color-border)] rounded-lg" />
+                {/* Mockup Log Item 1 */}
+                <div className="w-full py-2.5 px-3 bg-[var(--color-bg)]/50 rounded-lg border border-[var(--color-border)] flex items-center gap-3 shadow-sm">
+                  <HiOutlineUserCircle className="text-emerald-500 w-5 h-5 flex-shrink-0" />
+                  <div className="flex flex-col gap-1.5 w-full">
+                    <div className="h-1.5 w-24 bg-emerald-500/40 rounded-full" />
+                    <div className="h-1.5 w-16 bg-[var(--color-border)] rounded-full" />
+                  </div>
+                </div>
+                
+                {/* Mockup Log Item 2 - Alert */}
+                <div className="w-11/12 py-2.5 px-3 bg-rose-500/10 rounded-lg border border-rose-500/20 group-hover:bg-rose-500/20 transition-colors flex items-center gap-3 shadow-[0_0_15px_rgba(244,63,94,0.1)]">
+                  <HiOutlineExclamationCircle className="text-rose-500 w-5 h-5 flex-shrink-0 animate-pulse" />
+                  <div className="flex flex-col gap-1.5 w-full">
+                    <div className="h-1.5 w-32 bg-rose-500/60 rounded-full" />
+                    <div className="h-1.5 w-20 bg-rose-500/30 rounded-full" />
+                  </div>
+                </div>
+
+                {/* Mockup Log Item 3 */}
+                <div className="w-4/5 py-2.5 px-3 bg-[var(--color-bg)]/50 rounded-lg border border-[var(--color-border)] flex items-center gap-3 shadow-sm">
+                  <HiOutlineVolumeUp className="text-blue-500 w-5 h-5 flex-shrink-0" />
+                  <div className="flex flex-col gap-1.5 w-full">
+                    <div className="h-1.5 w-20 bg-blue-500/40 rounded-full" />
+                    <div className="h-1.5 w-12 bg-[var(--color-border)] rounded-full" />
+                  </div>
+                </div>
+
+                {/* Mockup Log Item 4 */}
+                <div className="w-full py-2.5 px-3 bg-[var(--color-bg)]/50 rounded-lg border border-[var(--color-border)] flex items-center gap-3 shadow-sm">
+                  <HiOutlineEye className="text-indigo-500 w-5 h-5 flex-shrink-0" />
+                  <div className="flex flex-col gap-1.5 w-full">
+                    <div className="h-1.5 w-28 bg-indigo-500/40 rounded-full" />
+                    <div className="h-1.5 w-16 bg-[var(--color-border)] rounded-full" />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
