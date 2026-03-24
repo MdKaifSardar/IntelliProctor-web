@@ -41,6 +41,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
 import StatsSkeleton from "@/components/ui/Skeleton/StatsSkeleton";
 import TableSkeleton from "@/components/ui/Skeleton/TableSkeleton";
+import QuestionsSkeleton from "@/components/ui/Skeleton/QuestionsSkeleton";
 
 interface InterviewDetail {
   id: string;
@@ -634,12 +635,7 @@ export default function InterviewDetailPage() {
         <PageHeaderSkeleton />
         <StatsSkeleton />
         <div className="mb-8">
-          <QuestionManager
-            orgId={orgId}
-            jobId={jobId}
-            interviewId={interviewId}
-            isLocked={false}
-          />
+          <QuestionsSkeleton />
         </div>
         <TableSkeleton />
       </div>
