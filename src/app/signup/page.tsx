@@ -37,7 +37,7 @@ export default function SignupPage() {
       if (!mounted) return;
       if (res.success && res.data) {
         if (res.data.orgMemberships.length > 0) {
-          router.replace("/home");
+          router.replace("/hub");
         } else {
           router.replace("/dashboard");
         }
@@ -84,7 +84,7 @@ export default function SignupPage() {
       );
 
       toast.success("Account created!");
-      router.push("/home");
+      router.push("/hub");
     } catch (err: unknown) {
       const error = err as { code?: string };
       if (error.code === "auth/email-already-in-use") {
@@ -124,7 +124,7 @@ export default function SignupPage() {
       );
 
       toast.success("Account created!");
-      router.push("/home");
+      router.push("/hub");
     } catch (err) {
       const msg = (err as Error)?.message;
       if (msg !== "cancelled") {
@@ -149,8 +149,13 @@ export default function SignupPage() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-[var(--color-bg)] px-4">
+    <main className="min-h-screen flex flex-col items-center justify-center bg-[var(--color-bg)] px-4 py-8">
       <div className="w-full max-w-md">
+        <div className="mb-8 flex justify-center sm:justify-start">
+          <Link href="/" className="text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] transition flex items-center gap-2 text-sm font-medium">
+            &larr; Back to Home
+          </Link>
+        </div>
         {/* Logo & Title */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 mb-4">
