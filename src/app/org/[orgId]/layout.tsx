@@ -80,7 +80,7 @@ export default function OrgLayout({ children }: { children: ReactNode }) {
       if (currentOrgId !== orgId) {
         const result = await getOrganization(orgId);
         if (!result.success || !result.data) {
-          router.push("/home");
+          router.push("/hub");
           return;
         }
         dispatch(

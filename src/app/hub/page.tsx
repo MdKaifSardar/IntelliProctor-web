@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { toast } from "react-hot-toast";
 import {
   HiOutlinePlus,
@@ -11,6 +12,8 @@ import {
   HiOutlineSun,
   HiOutlineChevronRight,
   HiOutlineCalendar,
+  HiOutlineMenu,
+  HiOutlineX,
 } from "react-icons/hi";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { clearUser } from "@/store/modules/auth/slice";
@@ -28,6 +31,7 @@ export default function HomePage() {
   const memberships = useAppSelector((s) => s.organization.memberships);
   const themeMode = useAppSelector((s) => s.theme.mode);
   const [isLoading, setIsLoading] = useState(true);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Restore session on mount
   useEffect(() => {
@@ -80,24 +84,9 @@ export default function HomePage() {
     return (
       <main className="min-h-screen flex items-center justify-center bg-[var(--color-bg)]">
         <div className="flex flex-col items-center gap-3">
-          <svg
-            className="animate-spin h-8 w-8 text-[var(--color-primary)]"
-            viewBox="0 0 24 24"
-            fill="none"
-          >
-            <circle
-              className="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              strokeWidth="4"
-            />
-            <path
-              className="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-            />
+          <svg className="animate-spin h-8 w-8 text-[var(--color-primary)]" viewBox="0 0 24 24" fill="none">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
           </svg>
           <p className="text-sm text-[var(--color-text-secondary)]">Loading…</p>
         </div>
@@ -108,43 +97,68 @@ export default function HomePage() {
   return (
     <main className="min-h-screen bg-[var(--color-bg)]">
       {/* Top Bar */}
-      <header className="sticky top-0 z-10 bg-[var(--color-bg)]/80 backdrop-blur-md border-b border-[var(--color-border)]">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center">
+      <header className="sticky top-0 z-50 bg-[var(--color-bg)]/80 backdrop-blur-md border-b border-[var(--color-border)]">
+        <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-3 hover:opacity-80 transition-opacity group z-20" title="Return to Landing Page">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-md group-hover:shadow-indigo-500/50 transition-all">
               <span className="text-sm font-bold text-white">IP</span>
             </div>
-            <span className="text-lg font-semibold text-[var(--color-text)]">
+            <span className="text-lg font-bold text-[var(--color-text)] tracking-tight">
               IntelliProctor
             </span>
-          </div>
+          </Link>
 
-          <div className="flex items-center gap-3">
+          {/* Desktop Links */}
+          <div className="hidden md:flex items-center gap-3">
             <button
               onClick={() => dispatch(toggleTheme())}
-              className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] transition"
+              className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)] transition"
               title="Toggle theme"
             >
-              {themeMode === "dark" ? (
-                <HiOutlineSun className="w-5 h-5" />
-              ) : (
-                <HiOutlineMoon className="w-5 h-5" />
-              )}
+              {themeMode === "dark" ? <HiOutlineSun className="w-5 h-5" /> : <HiOutlineMoon className="w-5 h-5" />}
             </button>
             <button
               onClick={handleLogout}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] transition"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm text-[var(--color-text-secondary)] hover:bg-red-500/10 hover:text-red-500 transition"
             >
               <HiOutlineLogout className="w-4 h-4" />
               Sign out
             </button>
           </div>
+
+          {/* Mobile Hamburger toggle */}
+          <div className="flex md:hidden items-center gap-3 z-20">
+            <button
+              onClick={() => dispatch(toggleTheme())}
+              className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)] transition"
+            >
+              {themeMode === "dark" ? <HiOutlineSun className="w-5 h-5" /> : <HiOutlineMoon className="w-5 h-5" />}
+            </button>
+            <button
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)] transition"
+            >
+              {isMobileMenuOpen ? <HiOutlineX size={24} /> : <HiOutlineMenu size={24} />}
+            </button>
+          </div>
         </div>
+
+        {/* Mobile Dropdown */}
+        {isMobileMenuOpen && (
+          <div className="md:hidden absolute top-16 left-0 right-0 bg-[var(--color-bg)] border-b border-[var(--color-border)] px-6 py-6 shadow-2xl animate-slide-in flex flex-col gap-4">
+            <button
+              onClick={() => { handleLogout(); setIsMobileMenuOpen(false); }}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-red-500/20 text-red-500 hover:bg-red-500/10 transition font-semibold text-sm"
+            >
+              <HiOutlineLogout size={20} />
+              Sign Out
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Content */}
       <div className="max-w-5xl mx-auto px-6 py-10">
-        {/* Greeting */}
         <div className="mb-10">
           <h1 className="text-3xl font-bold text-[var(--color-text)]">
             Hi, {user?.displayName || user?.email?.split("@")[0] || "there"} 👋
@@ -155,7 +169,6 @@ export default function HomePage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Organizations Section */}
           <div className="space-y-4">
             <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
               Your Organizations
@@ -198,7 +211,6 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* Create Org Button */}
             <button
               onClick={() => router.push("/org/create")}
               className="w-full flex items-center gap-3 p-4 border-2 border-dashed border-[var(--color-border)] rounded-xl text-[var(--color-text-secondary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition"
@@ -208,7 +220,6 @@ export default function HomePage() {
             </button>
           </div>
 
-          {/* Candidate Section */}
           <div className="space-y-4">
             <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
               Candidate Dashboard

@@ -98,7 +98,7 @@ export default function Sidebar({
         </div>
 
         <button
-          onClick={() => handleNav("/home")}
+          onClick={() => handleNav("/hub")}
           className={`flex items-center gap-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition mb-3 ${collapsed && !isMobile ? "justify-center" : ""}`}
           title="All Organizations"
         >

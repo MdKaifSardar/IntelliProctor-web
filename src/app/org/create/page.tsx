@@ -76,7 +76,7 @@ export default function CreateOrgPage() {
 
         <p className="text-center text-sm text-[var(--color-text-secondary)] mt-6">
           <button
-            onClick={() => router.push("/home")}
+            onClick={() => router.push("/hub")}
             className="text-[var(--color-primary)] hover:underline font-medium"
           >
             ← Back to Home

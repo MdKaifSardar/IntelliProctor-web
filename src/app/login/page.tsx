@@ -34,7 +34,7 @@ export default function LoginPage() {
       if (!mounted) return;
       if (res.success && res.data) {
         if (res.data.orgMemberships.length > 0) {
-          router.replace("/home");
+          router.replace("/hub");
         } else {
           router.replace("/dashboard");
         }
@@ -88,7 +88,7 @@ export default function LoginPage() {
 
       // 4. Route based on role
       if (result.data.orgMemberships.length > 0) {
-        router.push("/home");
+        router.push("/hub");
       } else {
         router.push("/dashboard");
       }
@@ -125,8 +125,13 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-[var(--color-bg)] px-4">
+    <main className="min-h-screen flex flex-col items-center justify-center bg-[var(--color-bg)] px-4 py-8">
       <div className="w-full max-w-md">
+        <div className="mb-8 flex justify-center sm:justify-start">
+          <Link href="/" className="text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] transition flex items-center gap-2 text-sm font-medium">
+            &larr; Back to Home
+          </Link>
+        </div>
         {/* Logo & Title */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 mb-4">
@@ -277,7 +282,7 @@ export default function LoginPage() {
                 toast.success("Welcome back!");
                 router.push(
                   result.data.orgMemberships.length > 0
-                    ? "/home"
+                    ? "/hub"
                     : "/dashboard",
                 );
               } catch (err) {
