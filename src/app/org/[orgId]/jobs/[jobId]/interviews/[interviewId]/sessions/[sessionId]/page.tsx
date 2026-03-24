@@ -15,6 +15,7 @@ import {
   SessionReport,
   RiskEvent,
 } from "@/lib/actions/report/actions";
+import { updateCandidateDecisions } from "@/lib/actions/candidate/actions";
 import { scoreSession } from "@/lib/actions/report/score";
 import { RiskScoreBadge } from "@/components/RiskScoreBadge";
 import { RiskTimeline } from "@/components/RiskTimeline";
@@ -51,9 +52,25 @@ export default function SessionReportPage() {
   // Custom Scoring State
   const [scores, setScores] = useState<Record<string, number>>({});
   const [isScoring, setIsScoring] = useState(false);
+  const [decisionBusy, setDecisionBusy] = useState(false);
 
   // Used to prevent re-initializing scores on page changes
   const [scoresInitialized, setScoresInitialized] = useState(false);
+
+  const handleDecision = async (decision: "ADVANCE" | "REJECT" | "OFFER" | "PENDING") => {
+    if (!report) return;
+    setDecisionBusy(true);
+    const result = await updateCandidateDecisions(orgId, jobId, interviewId, [sessionId], decision);
+    if (result.success) {
+      toast.success(`Decision successfully updated to ${decision}`);
+      setReport(prev => prev ? { ...prev, hmDecision: decision } : null);
+      // Mark candidate list as stale to force parent cache purge upon return
+      sessionStorage.setItem("candidateListStale", "true");
+    } else {
+      toast.error(result.error ?? "Failed to update decision");
+    }
+    setDecisionBusy(false);
+  };
 
   const loadReport = async () => {
     // Only show full page spinner on initial load
@@ -189,7 +206,7 @@ export default function SessionReportPage() {
       </div>
 
       {/* Top Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-8">
         {/* Candidate Info */}
         <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
           <div className="flex items-center gap-3 mb-3">
@@ -282,6 +299,38 @@ export default function SessionReportPage() {
               Auto-Graded
             </p>
           ) : null}
+        </div>
+
+        {/* HM Decision Card */}
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 flex flex-col justify-center shadow-sm">
+          <h3 className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-2">
+            Final Decision
+          </h3>
+          {report.hmDecision && report.hmDecision !== "PENDING" ? (
+             <div className="flex items-center gap-2 mb-3">
+               <span className={`px-3 py-1 text-xs font-bold rounded-md ${
+                  report.hmDecision === 'ADVANCE' ? 'bg-green-500/10 text-green-500 border border-green-500/20' :
+                  report.hmDecision === 'REJECT' ? 'bg-red-500/10 text-red-500 border border-red-500/20' :
+                  report.hmDecision === 'OFFER' ? 'bg-purple-500/10 text-purple-500 border border-purple-500/20' :
+                  'bg-gray-500/10 text-gray-500 border border-gray-500/20'
+               }`}>{report.hmDecision}</span>
+             </div>
+          ) : (
+             <div className="flex items-center gap-2 mb-3">
+               <span className="px-3 py-1 text-[10px] font-bold rounded-md bg-orange-500/10 text-orange-500 border border-orange-500/20 animate-pulse uppercase tracking-wider">ACTION REQUIRED</span>
+             </div>
+          )}
+          <select 
+            disabled={decisionBusy}
+            value={report.hmDecision ?? "PENDING"} 
+            onChange={(e) => handleDecision(e.target.value as any)}
+            className="w-full bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] disabled:opacity-50 cursor-pointer"
+          >
+            <option value="PENDING">Pending (Reset)</option>
+            <option value="ADVANCE">Advance Phase</option>
+            <option value="REJECT">Reject Candidate</option>
+            <option value="OFFER">Make Offer</option>
+          </select>
         </div>
       </div>
 

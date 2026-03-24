@@ -273,12 +273,21 @@ export default function InterviewDetailPage() {
     const timer = setTimeout(() => {
       // Don't fetch candidates until the interview static data finishes its first load
       if (!isInitialLoad) {
+        let forceRefresh = false;
+        if (typeof window !== "undefined" && sessionStorage.getItem("candidateListStale") === "true") {
+          sessionStorage.removeItem("candidateListStale");
+          queryCache.current = {};
+          forceRefresh = true;
+        }
+
         fetchCandidates(
           currentPage,
           searchQuery,
           statusFilter,
           sortField,
           sortDirection,
+          forceRefresh,
+          limit
         );
       }
     }, 300);
