@@ -73,6 +73,15 @@ export async function listJobs(
 
     let query = adminDb
       .collection(`organizations/${orgId}/jobs`)
+      .select(
+        "title",
+        "department",
+        "location",
+        "remote",
+        "status",
+        "assigned_managers",
+        "created_at"
+      )
       .orderBy("created_at", "desc");
 
     const jobsSnap = await query.get();

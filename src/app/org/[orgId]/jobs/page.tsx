@@ -10,6 +10,8 @@ import {
 } from "react-icons/hi";
 import { useAppSelector } from "@/store/hooks";
 import { listJobs, createJob } from "@/lib/actions/job/actions";
+import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
+import TableSkeleton from "@/components/ui/Skeleton/TableSkeleton";
 
 interface Job {
   id: string;
@@ -86,26 +88,9 @@ export default function JobsListPage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <svg
-          className="animate-spin h-6 w-6 text-[var(--color-primary)]"
-          viewBox="0 0 24 24"
-          fill="none"
-        >
-          <circle
-            className="opacity-25"
-            cx="12"
-            cy="12"
-            r="10"
-            stroke="currentColor"
-            strokeWidth="4"
-          />
-          <path
-            className="opacity-75"
-            fill="currentColor"
-            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-          />
-        </svg>
+      <div className="pb-8">
+        <PageHeaderSkeleton />
+        <TableSkeleton />
       </div>
     );
   }

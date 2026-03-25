@@ -399,11 +399,11 @@ export default function SessionReportPage() {
                 <button
                   onClick={() => setEventPage((p) => Math.max(1, p - 1))}
                   disabled={validPage <= 1}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition shrink-0"
                 >
                   Previous
                 </button>
-                <p className="text-sm text-[var(--color-text)] font-medium px-2">
+                <p className="text-sm text-[var(--color-text)] font-medium px-2 whitespace-nowrap">
                   {validPage} / {totalFilteredPages}
                 </p>
                 <button
@@ -411,7 +411,7 @@ export default function SessionReportPage() {
                     setEventPage((p) => Math.min(totalFilteredPages, p + 1))
                   }
                   disabled={validPage >= totalFilteredPages}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition"
+                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition shrink-0"
                 >
                   Next
                 </button>

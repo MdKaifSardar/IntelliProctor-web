@@ -272,25 +272,22 @@ export default function InterviewDetailPage() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      // Don't fetch candidates until the interview static data finishes its first load
-      if (!isInitialLoad) {
-        let forceRefresh = false;
-        if (typeof window !== "undefined" && sessionStorage.getItem("candidateListStale") === "true") {
-          sessionStorage.removeItem("candidateListStale");
-          queryCache.current = {};
-          forceRefresh = true;
-        }
-
-        fetchCandidates(
-          currentPage,
-          searchQuery,
-          statusFilter,
-          sortField,
-          sortDirection,
-          forceRefresh,
-          limit
-        );
+      let forceRefresh = false;
+      if (typeof window !== "undefined" && sessionStorage.getItem("candidateListStale") === "true") {
+        sessionStorage.removeItem("candidateListStale");
+        queryCache.current = {};
+        forceRefresh = true;
       }
+
+      fetchCandidates(
+        currentPage,
+        searchQuery,
+        statusFilter,
+        sortField,
+        sortDirection,
+        forceRefresh,
+        limit
+      );
     }, 300);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -620,29 +617,8 @@ export default function InterviewDetailPage() {
     return "text-green-500";
   };
 
-  if (!interview) {
-    return (
-      <div className="pb-8">
-        {/* Back */}
-        <button
-          onClick={() => router.push(`/org/${orgId}/jobs/${jobId}`)}
-          className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition mb-6"
-        >
-          <HiOutlineArrowLeft className="w-4 h-4" />
-          Back to Job
-        </button>
-
-        <PageHeaderSkeleton />
-        <StatsSkeleton />
-        <div className="mb-8">
-          <QuestionsSkeleton />
-        </div>
-        <TableSkeleton />
-      </div>
-    );
-  }
-
-  const configItems = [
+  // Deferred config mapping to prevent crashing while interview is actively downloading
+  const configItems = interview ? [
     {
       icon: HiOutlineCog,
       label: "Active Modules",
@@ -694,7 +670,7 @@ export default function InterviewDetailPage() {
             .join(", ")
         : "Default",
     },
-  ];
+  ] : [];
 
   return (
     <div className="pb-8">
@@ -707,6 +683,14 @@ export default function InterviewDetailPage() {
         Back to Job
       </button>
 
+      {/* Conditionally render header and config blocks vs skeletons */}
+      {!interview ? (
+        <>
+          <PageHeaderSkeleton />
+          <StatsSkeleton />
+        </>
+      ) : (
+        <>
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-8">
         <div className="flex-1 min-w-0">
@@ -1207,15 +1191,16 @@ export default function InterviewDetailPage() {
           </div>
         )}
       </div>
+      </>)}
 
-      {/* Questions Manager */}
-      <div className="mb-8">
+      {/* Parallel Components (Questions Manager & Candidates Table) */}
+      <div className={`mb-8 ${!interview ? 'opacity-50 pointer-events-none' : 'transition-opacity duration-500'}`}>
         <QuestionManager
           orgId={orgId}
           jobId={jobId}
           interviewId={interviewId}
           isLocked={
-            interview.status === "COMPLETED" || interview.status === "ARCHIVED"
+            !interview ? true : (interview.status === "COMPLETED" || interview.status === "ARCHIVED")
           }
         />
       </div>
@@ -1754,17 +1739,17 @@ export default function InterviewDetailPage() {
 
       {/* Sticky Bulk Action Bar */}
       {selectedSessions.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] shadow-2xl rounded-2xl px-6 py-4 flex items-center gap-6 z-50 animate-in slide-in-from-bottom-5">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-fit bg-[var(--color-bg-secondary)] border border-[var(--color-border)] shadow-2xl rounded-2xl px-4 sm:px-6 py-4 flex flex-wrap items-center justify-center gap-4 sm:gap-6 z-50 animate-in slide-in-from-bottom-5">
           <div className="flex items-center gap-2">
-            <span className="flex items-center justify-center w-6 h-6 rounded-full bg-[var(--color-primary)] text-white text-xs font-bold">
+            <span className="flex items-center justify-center w-6 h-6 rounded-full bg-[var(--color-primary)] text-white text-xs font-bold shrink-0">
               {selectedSessions.size}
             </span>
             <span className="text-sm font-medium text-[var(--color-text)]">
               Candidates Selected
             </span>
           </div>
-          <div className="h-6 w-px bg-[var(--color-border)]" />
-          <div className="flex items-center gap-3">
+          <div className="hidden sm:block h-6 w-px bg-[var(--color-border)]" />
+          <div className="flex flex-wrap justify-center items-center gap-2 sm:gap-3">
             <button
               onClick={() => handleBulkDecision("REJECT")}
               disabled={decisionBusy || notifyBusy}
@@ -1794,7 +1779,7 @@ export default function InterviewDetailPage() {
               Offer
             </button>
           </div>
-          <div className="h-6 w-px bg-[var(--color-border)]" />
+          <div className="hidden sm:block h-6 w-px bg-[var(--color-border)]" />
           {/* Deferred Notify — fires the message ONLY after HM is satisfied with decisions */}
           <button
             onClick={handleNotifyCandidates}

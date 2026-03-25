@@ -238,6 +238,20 @@ export async function listSessions(
     const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
     const snap = await adminDb
       .collection(path)
+      .select(
+        "candidate_email",
+        "candidate_name",
+        "status",
+        "risk_score",
+        "started_at",
+        "completed_at",
+        "duration",
+        "verified_score",
+        "max_score",
+        "manual_score",
+        "hm_decision",
+        "created_at"
+      )
       .orderBy("created_at", "desc")
       .get();
 
