@@ -1410,22 +1410,8 @@ export default function InterviewDetailPage() {
                         )}
                       </div>
                     </th>
-                    <th
-                      className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
-                      onClick={() => handleSort("hmDecision")}
-                    >
-                      <div className="flex items-center gap-1">
-                        Decision{" "}
-                        {sortField === "hmDecision" ? (
-                          sortDirection === "asc" ? (
-                            <HiSortAscending className="w-4 h-4 ml-1" />
-                          ) : (
-                            <HiSortDescending className="w-4 h-4 ml-1" />
-                          )
-                        ) : (
-                          <HiSelector className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition" />
-                        )}
-                      </div>
+                    <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                      Decision
                     </th>
                     <th className="text-right px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
                       Actions
@@ -1739,59 +1725,87 @@ export default function InterviewDetailPage() {
 
       {/* Sticky Bulk Action Bar */}
       {selectedSessions.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-fit bg-[var(--color-bg-secondary)] border border-[var(--color-border)] shadow-2xl rounded-2xl px-4 sm:px-6 py-4 flex flex-wrap items-center justify-center gap-4 sm:gap-6 z-50 animate-in slide-in-from-bottom-5">
-          <div className="flex items-center gap-2">
-            <span className="flex items-center justify-center w-6 h-6 rounded-full bg-[var(--color-primary)] text-white text-xs font-bold shrink-0">
-              {selectedSessions.size}
-            </span>
-            <span className="text-sm font-medium text-[var(--color-text)]">
-              Candidates Selected
-            </span>
+        <div className="fixed bottom-0 md:bottom-6 left-0 md:left-1/2 md:-translate-x-1/2 w-full md:w-[calc(100%-2rem)] md:max-w-fit bg-[var(--color-bg-secondary)] border-t md:border border-[var(--color-border)] shadow-2xl rounded-t-3xl md:rounded-2xl px-4 md:px-6 py-4 md:py-4 flex flex-col md:flex-row items-center justify-center gap-4 md:gap-6 z-50 animate-in slide-in-from-bottom-5">
+          <div className="flex items-center justify-between w-full md:w-auto gap-4">
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="flex items-center justify-center w-6 h-6 rounded-full bg-[var(--color-primary)] text-white text-xs font-bold shrink-0">
+                {selectedSessions.size}
+              </span>
+              <span className="text-sm font-medium text-[var(--color-text)] whitespace-nowrap">
+                {selectedSessions.size === 1 ? "Candidate" : "Candidates"} Selected
+              </span>
+            </div>
+
+            {/* Mobile Actions (Notify + X) */}
+            <div className="flex md:hidden items-center gap-2">
+              <button
+                onClick={handleNotifyCandidates}
+                disabled={notifyBusy || decisionBusy}
+                className="p-2 rounded-xl text-blue-400 bg-blue-500/10 border border-blue-500/20 disabled:opacity-50 transition"
+                title="Notify"
+              >
+                <HiOutlineUpload className="w-5 h-5 rotate-180" />
+              </button>
+              <button
+                onClick={() => setSelectedSessions(new Set())}
+                className="p-2 text-[var(--color-text-secondary)] bg-[var(--color-bg-tertiary)] rounded-xl transition"
+                title="Clear"
+              >
+                <HiOutlineX className="w-5 h-5" />
+              </button>
+            </div>
           </div>
-          <div className="hidden sm:block h-6 w-px bg-[var(--color-border)]" />
-          <div className="flex flex-wrap justify-center items-center gap-2 sm:gap-3">
+
+          <div className="hidden md:block h-6 w-px bg-[var(--color-border)] shrink-0" />
+
+          {/* Decision Buttons - Grid on mobile, horizontal on desktop */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:flex items-center gap-2 sm:gap-3 w-full md:w-auto">
             <button
               onClick={() => handleBulkDecision("REJECT")}
               disabled={decisionBusy || notifyBusy}
-              className="px-4 py-2 rounded-xl text-sm font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/20 transition disabled:opacity-50"
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/20 transition disabled:opacity-50 w-full md:w-auto"
             >
               Reject
             </button>
             <button
               onClick={() => handleBulkDecision("PENDING")}
               disabled={decisionBusy || notifyBusy}
-              className="px-4 py-2 rounded-xl text-sm font-semibold text-gray-500 bg-gray-500/10 hover:bg-gray-500/20 transition disabled:opacity-50"
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-gray-500 bg-gray-500/10 hover:bg-gray-500/20 transition disabled:opacity-50 w-full md:w-auto"
             >
               Pending
             </button>
             <button
               onClick={() => handleBulkDecision("ADVANCE")}
               disabled={decisionBusy || notifyBusy}
-              className="px-4 py-2 rounded-xl text-sm font-semibold text-green-500 bg-green-500/10 hover:bg-green-500/20 transition disabled:opacity-50"
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-green-500 bg-green-500/10 hover:bg-green-500/20 transition disabled:opacity-50 w-full md:w-auto"
             >
               Advance
             </button>
             <button
               onClick={() => handleBulkDecision("OFFER")}
               disabled={decisionBusy || notifyBusy}
-              className="px-4 py-2 rounded-xl text-sm font-semibold text-purple-500 bg-purple-500/10 hover:bg-purple-500/20 transition disabled:opacity-50"
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-purple-500 bg-purple-500/10 hover:bg-purple-500/20 transition disabled:opacity-50 w-full md:w-auto"
             >
               Offer
             </button>
           </div>
-          <div className="hidden sm:block h-6 w-px bg-[var(--color-border)]" />
-          {/* Deferred Notify — fires the message ONLY after HM is satisfied with decisions */}
+
+          <div className="hidden md:block h-6 w-px bg-[var(--color-border)] shrink-0" />
+
+          {/* Desktop-only Notify Candidates */}
           <button
             onClick={handleNotifyCandidates}
             disabled={notifyBusy || decisionBusy}
-            className="px-4 py-2 rounded-xl text-sm font-semibold text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 transition disabled:opacity-50"
+            className="hidden md:flex px-4 py-2 rounded-xl text-sm font-semibold text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 transition disabled:opacity-50 whitespace-nowrap shrink-0"
             title="Send a notification to selected candidates based on their current decision status"
           >
             {notifyBusy ? "Notifying…" : "📩 Notify Candidates"}
           </button>
+
+          {/* Desktop-only Clear Selection */}
           <button
             onClick={() => setSelectedSessions(new Set())}
-            className="ml-2 p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] rounded-lg transition"
+            className="hidden md:flex p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] rounded-lg transition shrink-0"
             title="Clear selection"
           >
             <HiOutlineX className="w-5 h-5" />
