@@ -287,24 +287,39 @@ export default function InterviewsPage() {
                       <div className="flex flex-col md:items-end gap-1 text-xs text-[var(--color-text-secondary)]">
                         {iv.scheduledStart && (
                           <span className="flex items-center gap-1">
-                            <HiOutlineCalendar className="w-3.5 h-3.5 shrink-0" />
-                            {new Date(iv.scheduledStart).toLocaleDateString(
-                              "en-IN",
-                            )}{" "}
-                            at{" "}
-                            {new Date(iv.scheduledStart).toLocaleTimeString(
-                              "en-IN",
-                              { hour: "2-digit", minute: "2-digit" },
-                            )}
+                            <HiOutlineCalendar className="w-3.5 h-3.5 shrink-0 text-[var(--color-primary)]" />
+                            <span className="font-medium text-[var(--color-text)]">
+                              {new Date(iv.scheduledStart).toLocaleDateString("en-IN", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              })}
+                            </span>
+                            <span className="text-[var(--color-text-secondary)]">at</span>
+                            <span className="font-medium text-[var(--color-text)]">
+                              {new Date(iv.scheduledStart).toLocaleTimeString("en-IN", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
                           </span>
                         )}
                         {iv.scheduledEnd && (
-                          <span className="flex items-center gap-1 opacity-70">
-                            Ends at{" "}
-                            {new Date(iv.scheduledEnd).toLocaleTimeString(
-                              "en-IN",
-                              { hour: "2-digit", minute: "2-digit" },
-                            )}
+                          <span className="flex items-center gap-1 mt-0.5">
+                            <span className="text-[var(--color-text-secondary)]">Ends:</span>
+                            <span className="font-medium text-[var(--color-text)]">
+                              {new Date(iv.scheduledEnd).toLocaleDateString("en-IN", {
+                                day: "2-digit",
+                                month: "short",
+                              })}
+                            </span>
+                            <span className="text-[var(--color-text-secondary)]">at</span>
+                            <span className="font-medium text-[var(--color-text)]">
+                              {new Date(iv.scheduledEnd).toLocaleTimeString("en-IN", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
                           </span>
                         )}
                       </div>
