@@ -13,6 +13,9 @@ import {
   HiOutlineUserAdd,
   HiOutlineX,
   HiOutlineChevronDown,
+  HiOutlineChevronUp,
+  HiOutlineLink,
+  HiOutlineSwitchVertical,
 } from "react-icons/hi";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useAppSelector } from "@/store/hooks";
@@ -21,6 +24,8 @@ import {
   updateJobStatus,
   assignManager,
   unassignManager,
+  updateJobPipeline,
+  removeInterviewFromPipeline,
 } from "@/lib/actions/job/actions";
 import {
   listInterviews,
@@ -40,6 +45,7 @@ interface JobDetail {
   status: string;
   assignedManagers: string[];
   interviewCount: number;
+  stageIds: string[];
 }
 
 interface Interview {
@@ -80,13 +86,16 @@ export default function JobDetailPage() {
   const currentRole = useAppSelector((s) => s.organization.currentRole);
 
   const [job, setJob] = useState<JobDetail | null>(null);
-  const [interviews, setInterviews] = useState<Interview[]>([]);
+  const [pipelineInterviews, setPipelineInterviews] = useState<Interview[]>([]);
+  const [standaloneInterviews, setStandaloneInterviews] = useState<Interview[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showCreateInterview, setShowCreateInterview] = useState(false);
   const [newInterviewTitle, setNewInterviewTitle] = useState("");
   const [newInterviewStart, setNewInterviewStart] = useState("");
   const [newInterviewEnd, setNewInterviewEnd] = useState("");
+  const [addToStage, setAddToStage] = useState(true);
   const [createBusy, setCreateBusy] = useState(false);
+  const [pipelineBusy, setPipelineBusy] = useState(false);
   const [orgMembers, setOrgMembers] = useState<OrgMember[]>([]);
   const [showAssignDropdown, setShowAssignDropdown] = useState(false);
   const [assignBusy, setAssignBusy] = useState(false);
@@ -158,7 +167,10 @@ export default function JobDetailPage() {
       router.push(`/org/${orgId}/jobs`);
       return;
     }
-    if (intRes.success && intRes.data) setInterviews(intRes.data);
+    if (intRes.success && intRes.data) {
+      setPipelineInterviews(intRes.data.pipeline);
+      setStandaloneInterviews(intRes.data.standalone);
+    }
     if (membersRes.success && membersRes.data) setOrgMembers(membersRes.data);
     setIsLoading(false);
   };
@@ -261,6 +273,7 @@ export default function JobDetailPage() {
       title: newInterviewTitle.trim(),
       scheduled_start: newInterviewStart,
       scheduled_end: newInterviewEnd,
+      addToStage,
       ...(showAdvanced
         ? {
             config: {
@@ -289,6 +302,53 @@ export default function JobDetailPage() {
       toast.error(result.error ?? "Failed");
     }
     setCreateBusy(false);
+  };
+
+  const handleMoveStage = async (interviewId: string, direction: "up" | "down") => {
+    const currentIds = pipelineInterviews.map((iv) => iv.id);
+    const idx = currentIds.indexOf(interviewId);
+    if (idx === -1) return;
+    const newIds = [...currentIds];
+    const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= newIds.length) return;
+    [newIds[idx], newIds[swapIdx]] = [newIds[swapIdx], newIds[idx]];
+
+    // Optimistic update
+    const reordered = newIds.map((id) => pipelineInterviews.find((iv) => iv.id === id)!);
+    setPipelineInterviews(reordered);
+
+    setPipelineBusy(true);
+    const res = await updateJobPipeline(orgId, jobId, newIds);
+    if (!res.success) {
+      toast.error(res.error ?? "Failed to reorder pipeline");
+      loadData(); // restore from server on failure
+    }
+    setPipelineBusy(false);
+  };
+
+  const handleRemoveFromPipeline = async (interviewId: string) => {
+    setPipelineBusy(true);
+    const res = await removeInterviewFromPipeline(orgId, jobId, interviewId);
+    if (res.success) {
+      toast.success("Removed from pipeline");
+      loadData();
+    } else {
+      toast.error(res.error ?? "Failed to remove");
+    }
+    setPipelineBusy(false);
+  };
+
+  const handleAddToPipeline = async (interviewId: string) => {
+    const currentIds = pipelineInterviews.map((iv) => iv.id);
+    setPipelineBusy(true);
+    const res = await updateJobPipeline(orgId, jobId, [...currentIds, interviewId]);
+    if (res.success) {
+      toast.success("Added to pipeline");
+      loadData();
+    } else {
+      toast.error(res.error ?? "Failed to add to pipeline");
+    }
+    setPipelineBusy(false);
   };
 
   if (isLoading || !job) {
@@ -436,12 +496,23 @@ export default function JobDetailPage() {
 
       {/* Interviews Section */}
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-[var(--color-text)]">
-          Interviews ({interviews.length})
-        </h2>
+        <div className="flex items-center gap-3">
+          <h2 className="text-lg font-semibold text-[var(--color-text)]">
+            Interviews ({pipelineInterviews.length + standaloneInterviews.length})
+          </h2>
+          {pipelineInterviews.length > 0 && (
+            <span className="flex items-center gap-1 text-xs text-[var(--color-primary)] bg-[var(--color-primary)]/10 px-2 py-0.5 rounded-full border border-[var(--color-primary)]/20 font-medium">
+              <HiOutlineSwitchVertical className="w-3 h-3" />
+              {pipelineInterviews.length}-stage pipeline
+            </span>
+          )}
+        </div>
         {isAdmin && (
           <button
-            onClick={() => setShowCreateInterview(true)}
+            onClick={() => {
+              setAddToStage(pipelineInterviews.length > 0);
+              setShowCreateInterview(true);
+            }}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-medium text-sm hover:from-indigo-600 hover:to-violet-700 transition"
           >
             <HiOutlinePlus className="w-4 h-4" />
@@ -450,50 +521,154 @@ export default function JobDetailPage() {
         )}
       </div>
 
-      {interviews.length === 0 ? (
+      {pipelineInterviews.length === 0 && standaloneInterviews.length === 0 ? (
         <div className="text-center py-12 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl">
           <HiOutlineClipboardCheck className="w-10 h-10 text-[var(--color-text-secondary)] mx-auto mb-3 opacity-50" />
-          <p className="text-[var(--color-text-secondary)]">
-            No interviews yet
-          </p>
+          <p className="text-[var(--color-text-secondary)]">No interviews yet</p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {interviews.map((iv) => (
-            <button
-              key={iv.id}
-              onClick={() =>
-                router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
-              }
-              className="w-full text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 hover:border-[var(--color-primary)]/40 transition group"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition">
-                  {iv.title}
-                </h3>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                    statusColors[iv.status] ?? statusColors.DRAFT
-                  }`}
-                >
-                  {iv.status}
-                </span>
+        <div className="space-y-6">
+          {/* ── Pipeline Section ── */}
+          {pipelineInterviews.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3 flex items-center gap-2">
+                <HiOutlineSwitchVertical className="w-3.5 h-3.5" />
+                Interview Pipeline
+              </p>
+              <div className="space-y-2">
+                {pipelineInterviews.map((iv, idx) => (
+                  <div key={iv.id} className="flex items-stretch gap-2">
+                    {/* Stage index badge */}
+                    <div className="flex flex-col items-center gap-0.5 shrink-0">
+                      <span className="flex items-center justify-center w-7 h-7 rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)] text-xs font-bold border border-[var(--color-primary)]/20">
+                        {idx + 1}
+                      </span>
+                      {idx < pipelineInterviews.length - 1 && (
+                        <span className="w-px flex-1 bg-[var(--color-primary)]/20 my-0.5" />
+                      )}
+                    </div>
+                    {/* Card */}
+                    <button
+                      onClick={() =>
+                        router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
+                      }
+                      className="flex-1 text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 hover:border-[var(--color-primary)]/40 transition group"
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
+                          {iv.title}
+                        </h3>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                            statusColors[iv.status] ?? statusColors.DRAFT
+                          }`}
+                        >
+                          {iv.status}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
+                        {iv.scheduledStart && (
+                          <span className="flex items-center gap-1">
+                            <HiOutlineCalendar className="w-3 h-3" />
+                            {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
+                          </span>
+                        )}
+                        <span className="flex items-center gap-1">
+                          <HiOutlineUsers className="w-3 h-3" />
+                          {iv.candidateCount} candidate{iv.candidateCount !== 1 ? "s" : ""}
+                        </span>
+                      </div>
+                    </button>
+                    {/* Reorder + remove controls */}
+                    {isAdmin && (
+                      <div className="flex flex-col gap-1 shrink-0">
+                        <button
+                          onClick={() => handleMoveStage(iv.id, "up")}
+                          disabled={idx === 0 || pipelineBusy}
+                          className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-20 transition"
+                          title="Move up"
+                        >
+                          <HiOutlineChevronUp className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleMoveStage(iv.id, "down")}
+                          disabled={idx === pipelineInterviews.length - 1 || pipelineBusy}
+                          className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-20 transition"
+                          title="Move down"
+                        >
+                          <HiOutlineChevronDown className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleRemoveFromPipeline(iv.id)}
+                          disabled={pipelineBusy}
+                          className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 disabled:opacity-20 transition"
+                          title="Remove from pipeline"
+                        >
+                          <HiOutlineX className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
-              <div className="flex items-center gap-4 text-sm text-[var(--color-text-secondary)]">
-                {iv.scheduledStart && (
-                  <span className="flex items-center gap-1">
-                    <HiOutlineCalendar className="w-3.5 h-3.5" />
-                    {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
-                  </span>
-                )}
-                <span className="flex items-center gap-1">
-                  <HiOutlineUsers className="w-3.5 h-3.5" />
-                  {iv.candidateCount} candidate
-                  {iv.candidateCount !== 1 ? "s" : ""}
-                </span>
+            </div>
+          )}
+
+          {/* ── Standalone Section ── */}
+          {standaloneInterviews.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3">
+                Standalone Interviews
+              </p>
+              <div className="space-y-3">
+                {standaloneInterviews.map((iv) => (
+                  <div key={iv.id} className="flex items-center gap-2">
+                    <button
+                      onClick={() =>
+                        router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
+                      }
+                      className="flex-1 text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 hover:border-[var(--color-primary)]/40 transition group"
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
+                          {iv.title}
+                        </h3>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                            statusColors[iv.status] ?? statusColors.DRAFT
+                          }`}
+                        >
+                          {iv.status}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
+                        {iv.scheduledStart && (
+                          <span className="flex items-center gap-1">
+                            <HiOutlineCalendar className="w-3 h-3" />
+                            {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
+                          </span>
+                        )}
+                        <span className="flex items-center gap-1">
+                          <HiOutlineUsers className="w-3 h-3" />
+                          {iv.candidateCount} candidate{iv.candidateCount !== 1 ? "s" : ""}
+                        </span>
+                      </div>
+                    </button>
+                    {isAdmin && (
+                      <button
+                        onClick={() => handleAddToPipeline(iv.id)}
+                        disabled={pipelineBusy}
+                        className="p-2 rounded-xl text-[var(--color-primary)] bg-[var(--color-primary)]/10 hover:bg-[var(--color-primary)]/20 border border-[var(--color-primary)]/20 disabled:opacity-40 transition shrink-0"
+                        title="Add to pipeline"
+                      >
+                        <HiOutlineLink className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
-            </button>
-          ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -822,23 +997,52 @@ export default function JobDetailPage() {
 
           {/* ── Sticky Footer ── */}
           <div className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-6 py-4">
-            <div className="max-w-5xl mx-auto flex gap-3 justify-end">
-              <button
-                onClick={() => {
-                  setShowCreateInterview(false);
-                  setShowAdvanced(false);
-                }}
-                className="px-6 py-2.5 rounded-xl border border-[var(--color-border)] text-[var(--color-text)] font-medium hover:bg-[var(--color-bg-tertiary)] transition"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleCreateInterview}
-                disabled={createBusy}
-                className="px-8 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-semibold hover:from-indigo-600 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
-              >
-                {createBusy ? "Creating…" : "Create Interview"}
-              </button>
+            <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
+              {/* Pipeline toggle */}
+              <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={addToStage}
+                  onClick={() => setAddToStage((v) => !v)}
+                  className={`w-10 h-6 rounded-full transition relative shrink-0 ${
+                    addToStage ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                      addToStage ? "left-[18px]" : "left-0.5"
+                    }`}
+                  />
+                </button>
+                <span className="text-sm text-[var(--color-text)]">
+                  Add to pipeline
+                  {!addToStage && (
+                    <span className="ml-1 text-xs text-[var(--color-text-secondary)]">
+                      (standalone)
+                    </span>
+                  )}
+                </span>
+              </label>
+
+              <div className="flex gap-3">
+                <button
+                  onClick={() => {
+                    setShowCreateInterview(false);
+                    setShowAdvanced(false);
+                  }}
+                  className="px-6 py-2.5 rounded-xl border border-[var(--color-border)] text-[var(--color-text)] font-medium hover:bg-[var(--color-bg-tertiary)] transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleCreateInterview}
+                  disabled={createBusy}
+                  className="px-8 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-semibold hover:from-indigo-600 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                >
+                  {createBusy ? "Creating…" : "Create Interview"}
+                </button>
+              </div>
             </div>
           </div>
         </div>

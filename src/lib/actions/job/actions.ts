@@ -36,6 +36,7 @@ export async function createJob(
       remote: input.remote ?? false,
       status: "DRAFT",
       assigned_managers: [],
+      stage_ids: [],
       created_by: uid,
       created_at: FieldValue.serverTimestamp(),
       updated_at: FieldValue.serverTimestamp(),
@@ -50,6 +51,8 @@ export async function createJob(
 
 // ─── List Jobs ──────────────────────────────────────
 
+const MAX_PIPELINE_STAGES = 20;
+
 interface JobListItem {
   id: string;
   title: string;
@@ -59,6 +62,7 @@ interface JobListItem {
   status: string;
   assignedManagers: string[];
   interviewCount: number;
+  stageIds: string[];
 }
 
 export async function listJobs(
@@ -80,6 +84,7 @@ export async function listJobs(
         "remote",
         "status",
         "assigned_managers",
+        "stage_ids",
         "created_at"
       )
       .orderBy("created_at", "desc");
@@ -110,6 +115,7 @@ export async function listJobs(
         status: data.status,
         assignedManagers: data.assigned_managers ?? [],
         interviewCount: interviewsSnap.data().count,
+        stageIds: data.stage_ids ?? [],
       });
     }
 
@@ -154,6 +160,8 @@ export async function getJob(
       .count()
       .get();
 
+    const stageIds: string[] = data.stage_ids ?? [];
+
     return {
       success: true,
       data: {
@@ -166,6 +174,7 @@ export async function getJob(
         status: data.status,
         assignedManagers: data.assigned_managers ?? [],
         interviewCount: interviewsSnap.data().count,
+        stageIds,
         createdBy: data.created_by,
       },
     };
@@ -235,6 +244,79 @@ export async function unassignManager(
     return { success: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to unassign";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── Update Job Pipeline (reorder/add/remove) ───────
+
+export async function updateJobPipeline(
+  orgId: string,
+  jobId: string,
+  stageIds: string[],
+): Promise<ActionResult> {
+  try {
+    await requireAdmin(orgId);
+
+    // Guard: cap pipeline length
+    if (stageIds.length > MAX_PIPELINE_STAGES) {
+      return {
+        success: false,
+        error: `Pipeline cannot exceed ${MAX_PIPELINE_STAGES} stages`,
+      };
+    }
+
+    // Deduplicate to prevent injected duplicates
+    const deduped = [...new Set(stageIds)];
+
+    // Validate: every ID must actually belong to this job's interviews
+    if (deduped.length > 0) {
+      const interviewsSnap = await adminDb
+        .collection(`organizations/${orgId}/jobs/${jobId}/interviews`)
+        .select() // fetch only doc IDs, no fields
+        .get();
+      const validIds = new Set(interviewsSnap.docs.map((d) => d.id));
+      const foreign = deduped.filter((id) => !validIds.has(id));
+      if (foreign.length > 0) {
+        return {
+          success: false,
+          error: `Invalid stage IDs: ${foreign.join(", ")}`,
+        };
+      }
+    }
+
+    await adminDb.doc(`organizations/${orgId}/jobs/${jobId}`).update({
+      stage_ids: deduped,
+      updated_at: FieldValue.serverTimestamp(),
+    });
+
+    return { success: true };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Failed to update pipeline";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── Remove Interview from Pipeline ─────────────────
+
+export async function removeInterviewFromPipeline(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+): Promise<ActionResult> {
+  try {
+    await requireAdmin(orgId);
+
+    await adminDb.doc(`organizations/${orgId}/jobs/${jobId}`).update({
+      stage_ids: FieldValue.arrayRemove(interviewId),
+      updated_at: FieldValue.serverTimestamp(),
+    });
+
+    return { success: true };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Failed to remove from pipeline";
     return { success: false, error: msg };
   }
 }
