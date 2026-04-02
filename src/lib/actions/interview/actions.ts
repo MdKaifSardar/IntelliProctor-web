@@ -569,3 +569,89 @@ export async function deleteInterview(
     return { success: false, error: msg };
   }
 }
+
+// ─── Delete Session ───────────────────────────────
+
+export async function deleteSession(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  sessionId: string,
+): Promise<ActionResult> {
+  try {
+    await requireAdmin(orgId);
+
+    // 1. Cleanup reverse lookup code for this specific session
+    const codesSnap = await adminDb
+      .collection("interview_codes")
+      .where("session_id", "==", sessionId)
+      .get();
+
+    if (!codesSnap.empty) {
+      const batch = adminDb.batch();
+      codesSnap.docs.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+    }
+
+    // 2. Delete the session document
+    const sessionRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sessionId}`,
+    );
+    await sessionRef.delete();
+
+    return { success: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to delete session";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── Bulk Delete Sessions ─────────────────────────
+
+export async function bulkDeleteSessions(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  sessionIds: string[],
+): Promise<ActionResult> {
+  try {
+    await requireAdmin(orgId);
+
+    // Chunk size to stay within 500-op Firestore limit (batch can handle 500)
+    // Each session deletion involves: 1 session doc + potential join code doc
+    // So 200 is a safe chunk size.
+    const CHUNK_SIZE = 200;
+    const chunks: string[][] = [];
+    for (let i = 0; i < sessionIds.length; i += CHUNK_SIZE) {
+      chunks.push(sessionIds.slice(i, i + CHUNK_SIZE));
+    }
+
+    for (const chunk of chunks) {
+      const batch = adminDb.batch();
+
+      // 1. Get all codes for this chunk of sessions
+      const codesSnap = await adminDb
+        .collection("interview_codes")
+        .where("session_id", "in", chunk)
+        .get();
+
+      codesSnap.docs.forEach((doc) => batch.delete(doc.ref));
+
+      // 2. Delete the session documents
+      chunk.forEach((sid) => {
+        const sessionRef = adminDb.doc(
+          `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sid}`,
+        );
+        batch.delete(sessionRef);
+      });
+
+      await batch.commit();
+    }
+
+    return { success: true };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Failed to bulk delete sessions";
+    return { success: false, error: msg };
+  }
+}
