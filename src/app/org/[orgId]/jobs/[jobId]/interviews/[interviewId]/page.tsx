@@ -1889,13 +1889,6 @@ export default function InterviewDetailPage() {
               >
                 <HiOutlineUpload className="w-5 h-5 rotate-180" />
               </button>
-              <button
-                onClick={() => setSelectedSessions(new Set())}
-                className="p-2 text-[var(--color-text-secondary)] bg-[var(--color-bg-tertiary)] rounded-xl transition"
-                title="Clear"
-              >
-                <HiOutlineX className="w-5 h-5" />
-              </button>
               {isAdmin && (
                 <button
                   onClick={() => setShowBulkDeleteConfirm(true)}
@@ -1905,6 +1898,13 @@ export default function InterviewDetailPage() {
                   <HiOutlineTrash className="w-5 h-5" />
                 </button>
               )}
+              <button
+                onClick={() => setSelectedSessions(new Set())}
+                className="p-2 text-[var(--color-text-secondary)] bg-[var(--color-bg-tertiary)] rounded-xl transition"
+                title="Clear"
+              >
+                <HiOutlineX className="w-5 h-5" />
+              </button>
             </div>
           </div>
 
@@ -1954,15 +1954,6 @@ export default function InterviewDetailPage() {
             {notifyBusy ? "Notifying…" : "📩 Notify Candidates"}
           </button>
 
-          {/* Desktop-only Clear Selection */}
-          <button
-            onClick={() => setSelectedSessions(new Set())}
-            className="hidden md:flex p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] rounded-lg transition shrink-0"
-            title="Clear selection"
-          >
-            <HiOutlineX className="w-5 h-5" />
-          </button>
-
           {isAdmin && (
             <button
               onClick={() => setShowBulkDeleteConfirm(true)}
@@ -1973,6 +1964,15 @@ export default function InterviewDetailPage() {
               Bulk Delete
             </button>
           )}
+
+          {/* Desktop-only Clear Selection */}
+          <button
+            onClick={() => setSelectedSessions(new Set())}
+            className="hidden md:flex p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] rounded-lg transition shrink-0"
+            title="Clear selection"
+          >
+            <HiOutlineX className="w-5 h-5" />
+          </button>
         </div>
       )}
     </div>
