@@ -534,14 +534,14 @@ export default function JobDetailPage() {
         </div>
       )}
 
-      {/* Interviews Section */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
+      {/* Interviews Section Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div className="flex items-center gap-2 flex-wrap">
           <h2 className="text-lg font-semibold text-[var(--color-text)]">
             Interviews ({pipelineInterviews.length + standaloneInterviews.length})
           </h2>
           {pipelineInterviews.length > 0 && (
-            <span className="flex items-center gap-1 text-xs text-[var(--color-primary)] bg-[var(--color-primary)]/10 px-2 py-0.5 rounded-full border border-[var(--color-primary)]/20 font-medium">
+            <span className="flex items-center gap-1.5 text-xs text-[var(--color-primary)] bg-[var(--color-primary)]/10 px-2.5 py-1 rounded-full border border-[var(--color-primary)]/20 font-medium">
               <HiOutlineSwitchVertical className="w-3 h-3" />
               {pipelineInterviews.length}-stage pipeline
             </span>
@@ -553,7 +553,7 @@ export default function JobDetailPage() {
               setAddToStage(pipelineInterviews.length > 0);
               setShowCreateInterview(true);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-medium text-sm hover:from-indigo-600 hover:to-violet-700 transition"
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-semibold text-sm hover:from-indigo-600 hover:to-violet-700 transition w-full sm:w-auto shadow-md"
           >
             <HiOutlinePlus className="w-4 h-4" />
             New Interview
@@ -577,7 +577,7 @@ export default function JobDetailPage() {
               </p>
               <div className="space-y-2">
                 {pipelineInterviews.map((iv, idx) => (
-                  <div key={iv.id} className="flex items-stretch gap-2">
+                  <div key={iv.id} className="relative flex items-stretch gap-2">
                     {/* Stage index badge */}
                     <div className="flex flex-col items-center gap-0.5 shrink-0">
                       <span className="flex items-center justify-center w-7 h-7 rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)] text-xs font-bold border border-[var(--color-primary)]/20">
@@ -592,7 +592,7 @@ export default function JobDetailPage() {
                       onClick={() =>
                         router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
                       }
-                      className="flex-1 text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 hover:border-[var(--color-primary)]/40 transition group"
+                      className="flex-1 text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 pr-24 sm:pr-4 hover:border-[var(--color-primary)]/40 transition group"
                     >
                       <div className="flex items-center justify-between mb-1">
                         <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
@@ -619,34 +619,38 @@ export default function JobDetailPage() {
                         </span>
                       </div>
                     </button>
-                    {/* Reorder + remove controls */}
+                    {/* Action Panels */}
                     {isAdmin && (
-                      <div className="flex flex-col gap-1 shrink-0">
-                        <button
-                          onClick={() => handleMoveStage(iv.id, "up")}
-                          disabled={idx === 0 || pipelineBusy}
-                          className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-20 transition"
-                          title="Move up"
-                        >
-                          <HiOutlineChevronUp className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleMoveStage(iv.id, "down")}
-                          disabled={idx === pipelineInterviews.length - 1 || pipelineBusy}
-                          className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-20 transition"
-                          title="Move down"
-                        >
-                          <HiOutlineChevronDown className="w-4 h-4" />
-                        </button>
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => handleRemoveFromPipeline(iv.id)}
-                            className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 transition"
-                            title="Remove from Pipeline"
-                          >
-                            <HiOutlineX className="w-5 h-5" />
-                          </button>
-                          {isAdmin && (
+                      <>
+                        {/* Desktop Side Panel */}
+                        <div className="hidden sm:flex flex-col border-l border-[var(--color-border)] ml-1 pl-1 gap-1 shrink-0">
+                          <div className="flex flex-col gap-1">
+                            <button
+                              onClick={() => handleMoveStage(iv.id, "up")}
+                              disabled={idx === 0 || pipelineBusy}
+                              className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-20 transition"
+                              title="Move stage up"
+                            >
+                              <HiOutlineChevronUp className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handleMoveStage(iv.id, "down")}
+                              disabled={idx === pipelineInterviews.length - 1 || pipelineBusy}
+                              className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-20 transition"
+                              title="Move stage down"
+                            >
+                              <HiOutlineChevronDown className="w-4 h-4" />
+                            </button>
+                          </div>
+                          
+                          <div className="border-t border-[var(--color-border)] pt-1 mt-1 flex flex-col gap-1">
+                            <button
+                              onClick={() => handleRemoveFromPipeline(iv.id)}
+                              className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 transition"
+                              title="Remove from Pipeline"
+                            >
+                              <HiOutlineX className="w-4 h-4" />
+                            </button>
                             <button
                               onClick={() =>
                                 setConfirmTarget({
@@ -655,14 +659,57 @@ export default function JobDetailPage() {
                                   title: iv.title,
                                 })
                               }
-                              className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 transition"
+                              className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition"
                               title="Delete Interview"
                             >
-                              <HiOutlineTrash className="w-5 h-5" />
+                              <HiOutlineTrash className="w-4 h-4" />
                             </button>
-                          )}
+                          </div>
                         </div>
-                      </div>
+
+                        {/* Mobile Overlay Actions */}
+                        <div className="sm:hidden absolute right-2 top-2 flex items-center gap-1.5 z-10">
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleRemoveFromPipeline(iv.id); }}
+                            className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-red-400 shadow-sm"
+                            title="Remove from Pipeline"
+                          >
+                            <HiOutlineX className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmTarget({
+                                type: "deleteInterview",
+                                id: iv.id,
+                                title: iv.title,
+                              });
+                            }}
+                            className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-red-500 shadow-sm"
+                            title="Delete Interview"
+                          >
+                            <HiOutlineTrash className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="sm:hidden absolute right-2 bottom-2 flex items-center gap-1.5 z-10">
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleMoveStage(iv.id, "up"); }}
+                            disabled={idx === 0 || pipelineBusy}
+                            className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)] disabled:opacity-20 shadow-sm"
+                            title="Move up"
+                          >
+                            <HiOutlineChevronUp className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleMoveStage(iv.id, "down"); }}
+                            disabled={idx === pipelineInterviews.length - 1 || pipelineBusy}
+                            className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)] disabled:opacity-20 shadow-sm"
+                            title="Move down"
+                          >
+                            <HiOutlineChevronDown className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </>
                     )}
                   </div>
                 ))}
@@ -678,12 +725,12 @@ export default function JobDetailPage() {
               </p>
               <div className="space-y-3">
                 {standaloneInterviews.map((iv) => (
-                  <div key={iv.id} className="flex items-center gap-2 group">
+                  <div key={iv.id} className="relative group">
                     <button
                       onClick={() =>
                         router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
                       }
-                      className="flex-1 text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 hover:border-[var(--color-primary)]/40 transition group"
+                      className="w-full text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 pr-24 hover:border-[var(--color-primary)]/40 transition"
                     >
                       <div className="flex items-center justify-between mb-1">
                         <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
@@ -711,28 +758,31 @@ export default function JobDetailPage() {
                       </div>
                     </button>
                     {isAdmin && (
-                      <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="absolute right-4 top-4 flex items-center gap-1.5">
                         <button
-                          onClick={() => handleAddToPipeline(iv.id)}
-                          className="px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--color-primary)] bg-[var(--color-primary)]/10 hover:bg-[var(--color-primary)]/20 transition"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleAddToPipeline(iv.id);
+                          }}
+                          className="p-2 rounded-xl text-[var(--color-primary)] bg-[var(--color-bg)] border border-[var(--color-border)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition shadow-sm"
+                          title="Add to recruitment pipeline"
                         >
-                          Add to Pipeline
+                          <HiOutlineLink className="w-4 h-4" />
                         </button>
-                        {isAdmin && (
-                          <button
-                            onClick={() =>
-                              setConfirmTarget({
-                                type: "deleteInterview",
-                                id: iv.id,
-                                title: iv.title,
-                              })
-                            }
-                            className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 transition"
-                            title="Delete Interview"
-                          >
-                            <HiOutlineTrash className="w-4 h-4" />
-                          </button>
-                        )}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmTarget({
+                              type: "deleteInterview",
+                              id: iv.id,
+                              title: iv.title,
+                            });
+                          }}
+                          className="p-2 rounded-xl text-red-500 bg-[var(--color-bg)] border border-[var(--color-border)] hover:border-red-500 hover:bg-red-500/10 transition shadow-sm"
+                          title="Delete Interview"
+                        >
+                          <HiOutlineTrash className="w-4 h-4" />
+                        </button>
                       </div>
                     )}
                   </div>
