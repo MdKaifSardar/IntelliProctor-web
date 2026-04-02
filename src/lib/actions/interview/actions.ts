@@ -526,3 +526,46 @@ export async function updateInterview(
     return { success: false, error: msg };
   }
 }
+
+// ─── Delete Interview ───────────────────────────────
+
+export async function deleteInterview(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+): Promise<ActionResult> {
+  try {
+    await requireAdmin(orgId);
+
+    // 1. Final cleanup of root-level reverse lookup codes
+    const codesSnap = await adminDb
+      .collection("interview_codes")
+      .where("interview_id", "==", interviewId)
+      .get();
+
+    if (!codesSnap.empty) {
+      const batch = adminDb.batch();
+      codesSnap.docs.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+    }
+
+    // 2. Recursive delete (Interview + Sessions)
+    const interviewRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`,
+    );
+    await adminDb.recursiveDelete(interviewRef);
+
+    // 3. Remove from job pipeline (if exists)
+    const jobRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}`);
+    await jobRef.update({
+      stage_ids: FieldValue.arrayRemove(interviewId),
+      updated_at: FieldValue.serverTimestamp(),
+    });
+
+    return { success: true };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Failed to delete interview";
+    return { success: false, error: msg };
+  }
+}

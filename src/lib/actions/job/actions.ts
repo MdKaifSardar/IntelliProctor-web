@@ -320,3 +320,35 @@ export async function removeInterviewFromPipeline(
     return { success: false, error: msg };
   }
 }
+
+// ─── Delete Job ─────────────────────────────────────
+
+export async function deleteJob(
+  orgId: string,
+  jobId: string,
+): Promise<ActionResult> {
+  try {
+    await requireAdmin(orgId);
+
+    // 1. Cleanup all reverse lookup codes for all interviews in this job
+    const codesSnap = await adminDb
+      .collection("interview_codes")
+      .where("job_id", "==", jobId)
+      .get();
+
+    if (!codesSnap.empty) {
+      const batch = adminDb.batch();
+      codesSnap.docs.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+    }
+
+    // 2. Recursive delete (Job + Interviews + Sessions)
+    const jobRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}`);
+    await adminDb.recursiveDelete(jobRef);
+
+    return { success: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to delete job";
+    return { success: false, error: msg };
+  }
+}

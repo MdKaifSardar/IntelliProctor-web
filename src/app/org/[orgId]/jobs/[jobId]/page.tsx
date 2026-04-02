@@ -16,6 +16,7 @@ import {
   HiOutlineChevronUp,
   HiOutlineLink,
   HiOutlineSwitchVertical,
+  HiOutlineTrash,
 } from "react-icons/hi";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useAppSelector } from "@/store/hooks";
@@ -26,14 +27,15 @@ import {
   unassignManager,
   updateJobPipeline,
   removeInterviewFromPipeline,
+  deleteJob,
 } from "@/lib/actions/job/actions";
 import {
   listInterviews,
   createInterview,
+  deleteInterview,
 } from "@/lib/actions/interview/actions";
 import { listOrgMembers } from "@/lib/actions/org/actions";
-import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
-import StatsSkeleton from "@/components/ui/Skeleton/StatsSkeleton";
+import JobDetailSkeleton from "@/components/ui/Skeleton/JobDetailSkeleton";
 
 interface JobDetail {
   id: string;
@@ -76,7 +78,9 @@ const statusColors: Record<string, string> = {
 
 type ConfirmTarget =
   | { type: "unassign"; uid: string; name: string }
-  | { type: "closeJob" };
+  | { type: "closeJob" }
+  | { type: "deleteJob" }
+  | { type: "deleteInterview"; id: string; title: string };
 
 export default function JobDetailPage() {
   const params = useParams();
@@ -228,32 +232,48 @@ export default function JobDetailPage() {
   };
 
   // The ONLY place destructive server actions are called
-  const executeConfirmedAction = useCallback(async () => {
+  const executeConfirmedAction = async () => {
     if (!confirmTarget) return;
     setConfirmBusy(true);
-    try {
-      if (confirmTarget.type === "unassign") {
-        const res = await unassignManager(orgId, jobId, confirmTarget.uid);
-        if (res.success) {
-          toast.success("Manager removed");
-          loadData();
-        } else {
-          toast.error(res.error ?? "Failed to remove manager");
-        }
-      } else if (confirmTarget.type === "closeJob") {
-        const result = await updateJobStatus(orgId, jobId, "CLOSED");
-        if (result.success) {
-          toast.success("Job closed");
-          loadData();
-        } else {
-          toast.error(result.error ?? "Failed to close job");
-        }
+
+    if (confirmTarget.type === "unassign") {
+      const res = await unassignManager(orgId, jobId, confirmTarget.uid);
+      if (res.success) {
+        toast.success("Manager unassigned");
+        loadData();
+      } else {
+        toast.error(res.error ?? "Failed to unassign");
       }
-    } finally {
-      setConfirmBusy(false);
-      setConfirmTarget(null);
+    } else if (confirmTarget.type === "closeJob") {
+      const res = await updateJobStatus(orgId, jobId, "CLOSED");
+      if (res.success) {
+        toast.success("Job closed");
+        loadData();
+      } else {
+        toast.error(res.error ?? "Failed to close job");
+      }
+    } else if (confirmTarget.type === "deleteJob") {
+      const res = await deleteJob(orgId, jobId);
+      if (res.success) {
+        toast.success("Job deleted");
+        router.push(`/org/${orgId}/jobs`);
+        return; // Navigation handled
+      } else {
+        toast.error(res.error ?? "Failed to delete job");
+      }
+    } else if (confirmTarget.type === "deleteInterview") {
+      const res = await deleteInterview(orgId, jobId, confirmTarget.id);
+      if (res.success) {
+        toast.success("Interview deleted");
+        loadData();
+      } else {
+        toast.error(res.error ?? "Failed to delete interview");
+      }
     }
-  }, [confirmTarget, orgId, jobId]);
+
+    setConfirmBusy(false);
+    setConfirmTarget(null);
+  };
 
   const handleCreateInterview = async () => {
     if (!newInterviewTitle.trim()) {
@@ -327,37 +347,48 @@ export default function JobDetailPage() {
   };
 
   const handleRemoveFromPipeline = async (interviewId: string) => {
+    // Optimistic: immediately move the interview to standalone
+    const removed = pipelineInterviews.find((iv) => iv.id === interviewId);
+    if (!removed) return;
+    setPipelineInterviews((prev) => prev.filter((iv) => iv.id !== interviewId));
+    setStandaloneInterviews((prev) =>
+      [...prev, removed].sort((a, b) =>
+        (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? ""),
+      ),
+    );
+
     setPipelineBusy(true);
     const res = await removeInterviewFromPipeline(orgId, jobId, interviewId);
     if (res.success) {
       toast.success("Removed from pipeline");
-      loadData();
     } else {
       toast.error(res.error ?? "Failed to remove");
+      loadData(); // restore truth from server
     }
     setPipelineBusy(false);
   };
 
   const handleAddToPipeline = async (interviewId: string) => {
-    const currentIds = pipelineInterviews.map((iv) => iv.id);
+    // Optimistic: immediately move the interview to pipeline
+    const added = standaloneInterviews.find((iv) => iv.id === interviewId);
+    if (!added) return;
+    setStandaloneInterviews((prev) => prev.filter((iv) => iv.id !== interviewId));
+    setPipelineInterviews((prev) => [...prev, added]);
+
+    const newIds = [...pipelineInterviews.map((iv) => iv.id), interviewId];
     setPipelineBusy(true);
-    const res = await updateJobPipeline(orgId, jobId, [...currentIds, interviewId]);
+    const res = await updateJobPipeline(orgId, jobId, newIds);
     if (res.success) {
       toast.success("Added to pipeline");
-      loadData();
     } else {
       toast.error(res.error ?? "Failed to add to pipeline");
+      loadData(); // restore truth from server
     }
     setPipelineBusy(false);
   };
 
   if (isLoading || !job) {
-    return (
-      <div className="pb-8 mt-12">
-        <PageHeaderSkeleton />
-        <StatsSkeleton />
-      </div>
-    );
+    return <JobDetailSkeleton />;
   }
 
   return (
@@ -401,6 +432,15 @@ export default function JobDetailPage() {
               <option value="PAUSED">Paused</option>
               <option value="CLOSED">Closed</option>
             </select>
+          )}
+          {isAdmin && (
+            <button
+              onClick={() => setConfirmTarget({ type: "deleteJob" })}
+              className="p-2 rounded-lg text-red-500 hover:bg-red-500/10 transition"
+              title="Delete Job"
+            >
+              <HiOutlineTrash className="w-5 h-5" />
+            </button>
           )}
         </div>
       </div>
@@ -598,14 +638,30 @@ export default function JobDetailPage() {
                         >
                           <HiOutlineChevronDown className="w-4 h-4" />
                         </button>
-                        <button
-                          onClick={() => handleRemoveFromPipeline(iv.id)}
-                          disabled={pipelineBusy}
-                          className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 disabled:opacity-20 transition"
-                          title="Remove from pipeline"
-                        >
-                          <HiOutlineX className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleRemoveFromPipeline(iv.id)}
+                            className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 transition"
+                            title="Remove from Pipeline"
+                          >
+                            <HiOutlineX className="w-5 h-5" />
+                          </button>
+                          {isAdmin && (
+                            <button
+                              onClick={() =>
+                                setConfirmTarget({
+                                  type: "deleteInterview",
+                                  id: iv.id,
+                                  title: iv.title,
+                                })
+                              }
+                              className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 transition"
+                              title="Delete Interview"
+                            >
+                              <HiOutlineTrash className="w-5 h-5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -622,7 +678,7 @@ export default function JobDetailPage() {
               </p>
               <div className="space-y-3">
                 {standaloneInterviews.map((iv) => (
-                  <div key={iv.id} className="flex items-center gap-2">
+                  <div key={iv.id} className="flex items-center gap-2 group">
                     <button
                       onClick={() =>
                         router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
@@ -655,14 +711,29 @@ export default function JobDetailPage() {
                       </div>
                     </button>
                     {isAdmin && (
-                      <button
-                        onClick={() => handleAddToPipeline(iv.id)}
-                        disabled={pipelineBusy}
-                        className="p-2 rounded-xl text-[var(--color-primary)] bg-[var(--color-primary)]/10 hover:bg-[var(--color-primary)]/20 border border-[var(--color-primary)]/20 disabled:opacity-40 transition shrink-0"
-                        title="Add to pipeline"
-                      >
-                        <HiOutlineLink className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button
+                          onClick={() => handleAddToPipeline(iv.id)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--color-primary)] bg-[var(--color-primary)]/10 hover:bg-[var(--color-primary)]/20 transition"
+                        >
+                          Add to Pipeline
+                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() =>
+                              setConfirmTarget({
+                                type: "deleteInterview",
+                                id: iv.id,
+                                title: iv.title,
+                              })
+                            }
+                            className="p-2 rounded-lg text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 transition"
+                            title="Delete Interview"
+                          >
+                            <HiOutlineTrash className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 ))}
@@ -1054,15 +1125,28 @@ export default function JobDetailPage() {
         title={
           confirmTarget?.type === "unassign"
             ? `Remove ${confirmTarget.name}?`
+            : confirmTarget?.type === "deleteJob"
+            ? "Delete entire job?"
+            : confirmTarget?.type === "deleteInterview"
+            ? `Delete ${confirmTarget.title}?`
             : "Close this job?"
         }
         message={
           confirmTarget?.type === "unassign"
             ? `This manager will no longer have access to this job and its interviews.`
+            : confirmTarget?.type === "deleteJob"
+            ? "This will permanently delete the job, all its interviews, and all candidate sessions. This action cannot be undone."
+            : confirmTarget?.type === "deleteInterview"
+            ? "This will permanently delete the interview and all candidate sessions associated with it. This action cannot be undone."
             : "Closing a job is a significant action. No new interviews can be created for a closed job."
         }
         confirmLabel={
-          confirmTarget?.type === "unassign" ? "Remove" : "Close Job"
+          confirmTarget?.type === "unassign"
+            ? "Remove"
+            : confirmTarget?.type === "deleteJob" ||
+              confirmTarget?.type === "deleteInterview"
+            ? "Delete"
+            : "Close Job"
         }
         variant={confirmTarget?.type === "unassign" ? "warning" : "danger"}
         isLoading={confirmBusy}
