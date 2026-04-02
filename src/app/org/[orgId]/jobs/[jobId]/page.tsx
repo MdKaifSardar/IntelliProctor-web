@@ -32,8 +32,7 @@ import {
   createInterview,
 } from "@/lib/actions/interview/actions";
 import { listOrgMembers } from "@/lib/actions/org/actions";
-import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
-import StatsSkeleton from "@/components/ui/Skeleton/StatsSkeleton";
+import JobDetailSkeleton from "@/components/ui/Skeleton/JobDetailSkeleton";
 
 interface JobDetail {
   id: string;
@@ -327,37 +326,48 @@ export default function JobDetailPage() {
   };
 
   const handleRemoveFromPipeline = async (interviewId: string) => {
+    // Optimistic: immediately move the interview to standalone
+    const removed = pipelineInterviews.find((iv) => iv.id === interviewId);
+    if (!removed) return;
+    setPipelineInterviews((prev) => prev.filter((iv) => iv.id !== interviewId));
+    setStandaloneInterviews((prev) =>
+      [...prev, removed].sort((a, b) =>
+        (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? ""),
+      ),
+    );
+
     setPipelineBusy(true);
     const res = await removeInterviewFromPipeline(orgId, jobId, interviewId);
     if (res.success) {
       toast.success("Removed from pipeline");
-      loadData();
     } else {
       toast.error(res.error ?? "Failed to remove");
+      loadData(); // restore truth from server
     }
     setPipelineBusy(false);
   };
 
   const handleAddToPipeline = async (interviewId: string) => {
-    const currentIds = pipelineInterviews.map((iv) => iv.id);
+    // Optimistic: immediately move the interview to pipeline
+    const added = standaloneInterviews.find((iv) => iv.id === interviewId);
+    if (!added) return;
+    setStandaloneInterviews((prev) => prev.filter((iv) => iv.id !== interviewId));
+    setPipelineInterviews((prev) => [...prev, added]);
+
+    const newIds = [...pipelineInterviews.map((iv) => iv.id), interviewId];
     setPipelineBusy(true);
-    const res = await updateJobPipeline(orgId, jobId, [...currentIds, interviewId]);
+    const res = await updateJobPipeline(orgId, jobId, newIds);
     if (res.success) {
       toast.success("Added to pipeline");
-      loadData();
     } else {
       toast.error(res.error ?? "Failed to add to pipeline");
+      loadData(); // restore truth from server
     }
     setPipelineBusy(false);
   };
 
   if (isLoading || !job) {
-    return (
-      <div className="pb-8 mt-12">
-        <PageHeaderSkeleton />
-        <StatsSkeleton />
-      </div>
-    );
+    return <JobDetailSkeleton />;
   }
 
   return (
