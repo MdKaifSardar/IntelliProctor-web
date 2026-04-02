@@ -29,6 +29,8 @@ import {
   updateInterviewStatus,
   updateInterview,
   deleteInterview,
+  deleteSession,
+  bulkDeleteSessions,
 } from "@/lib/actions/interview/actions";
 import {
   inviteCandidate,
@@ -177,6 +179,10 @@ export default function InterviewDetailPage() {
   );
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [sessionToDelete, setSessionToDelete] = useState<SessionItem | null>(
+    null,
+  );
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
 
   // Bulk Actions State
   const [selectedSessions, setSelectedSessions] = useState<Set<string>>(
@@ -222,8 +228,76 @@ export default function InterviewDetailPage() {
     } else {
       toast.error(res.error ?? "Failed to delete interview");
       setConfirmBusy(false);
-      setShowDeleteConfirm(false);
     }
+  };
+
+  const handleDeleteSession = async () => {
+    if (!sessionToDelete) return;
+    setConfirmBusy(true);
+    const res = await deleteSession(
+      orgId,
+      jobId,
+      interviewId,
+      sessionToDelete.id,
+    );
+    if (res.success) {
+      toast.success("Session deleted");
+      setSessionToDelete(null);
+      // Refresh list
+      queryCache.current = {};
+      fetchCandidates(
+        currentPage,
+        searchQuery,
+        statusFilter,
+        sortField,
+        sortDirection,
+        true,
+        limit,
+      );
+      // Also refresh interview detail to update count
+      const intRes = await getInterview(orgId, jobId, interviewId);
+      if (intRes.success && intRes.data) {
+        setInterview(intRes.data);
+      }
+    } else {
+      toast.error(res.error ?? "Failed to delete session");
+    }
+    setConfirmBusy(false);
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedSessions.size === 0) return;
+    setConfirmBusy(true);
+    const res = await bulkDeleteSessions(
+      orgId,
+      jobId,
+      interviewId,
+      Array.from(selectedSessions),
+    );
+    if (res.success) {
+      toast.success(`Deleted ${selectedSessions.size} sessions`);
+      setSelectedSessions(new Set());
+      setShowBulkDeleteConfirm(false);
+      // Refresh list
+      queryCache.current = {};
+      fetchCandidates(
+        currentPage,
+        searchQuery,
+        statusFilter,
+        sortField,
+        sortDirection,
+        true,
+        limit,
+      );
+      // Refresh interview detail
+      const intRes = await getInterview(orgId, jobId, interviewId);
+      if (intRes.success && intRes.data) {
+        setInterview(intRes.data);
+      }
+    } else {
+      toast.error(res.error ?? "Failed to bulk delete");
+    }
+    setConfirmBusy(false);
   };
 
   // Runs on pagination/filter changes
@@ -1520,19 +1594,30 @@ export default function InterviewDetailPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {(s.status === "COMPLETED" ||
-                          s.status === "FLAGGED") && (
-                          <button
-                            onClick={() =>
-                              router.push(
-                                `/org/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${s.id}`,
-                              )
-                            }
-                            className="text-sm text-[var(--color-primary)] hover:underline font-medium whitespace-nowrap"
-                          >
-                            View Report
-                          </button>
-                        )}
+                        <div className="flex items-center justify-end gap-2">
+                          {(s.status === "COMPLETED" ||
+                            s.status === "FLAGGED") && (
+                            <button
+                              onClick={() =>
+                                router.push(
+                                  `/org/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${s.id}`,
+                                )
+                              }
+                              className="text-sm text-[var(--color-primary)] hover:underline font-medium whitespace-nowrap"
+                            >
+                              View Report
+                            </button>
+                          )}
+                          {isAdmin && (
+                            <button
+                              onClick={() => setSessionToDelete(s)}
+                              className="p-1 text-red-500 hover:bg-red-500/10 rounded-lg transition"
+                              title="Delete Session"
+                            >
+                              <HiOutlineTrash className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1758,6 +1843,28 @@ export default function InterviewDetailPage() {
         onConfirm={handleDeleteInterview}
         onCancel={() => !confirmBusy && setShowDeleteConfirm(false)}
       />
+ 
+      <ConfirmModal
+        isOpen={sessionToDelete !== null}
+        title="Delete Candidate session?"
+        message={`This will permanently delete the session for ${sessionToDelete?.candidateName} (${sessionToDelete?.candidateEmail}). Their interview code will be deactivated, and all telemetry will be lost. This action cannot be undone.`}
+        confirmLabel="Delete Session"
+        variant="danger"
+        isLoading={confirmBusy}
+        onConfirm={handleDeleteSession}
+        onCancel={() => !confirmBusy && setSessionToDelete(null)}
+      />
+
+      <ConfirmModal
+        isOpen={showBulkDeleteConfirm}
+        title={`Bulk Delete ${selectedSessions.size} Sessions?`}
+        message={`Are you absolutely sure you want to permanently delete ${selectedSessions.size} selected session(s)? This will deactivate their interview codes and erase all data. This action is extremely destructive and cannot be undone.`}
+        confirmLabel="Yes, Delete All Selected"
+        variant="danger"
+        isLoading={confirmBusy}
+        onConfirm={handleBulkDelete}
+        onCancel={() => !confirmBusy && setShowBulkDeleteConfirm(false)}
+      />
 
       {/* Sticky Bulk Action Bar */}
       {selectedSessions.size > 0 && (
@@ -1789,6 +1896,15 @@ export default function InterviewDetailPage() {
               >
                 <HiOutlineX className="w-5 h-5" />
               </button>
+              {isAdmin && (
+                <button
+                  onClick={() => setShowBulkDeleteConfirm(true)}
+                  className="p-2 text-red-500 bg-red-500/10 border border-red-500/20 rounded-xl transition hover:bg-red-500/20"
+                  title="Bulk Delete"
+                >
+                  <HiOutlineTrash className="w-5 h-5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -1846,6 +1962,17 @@ export default function InterviewDetailPage() {
           >
             <HiOutlineX className="w-5 h-5" />
           </button>
+
+          {isAdmin && (
+            <button
+              onClick={() => setShowBulkDeleteConfirm(true)}
+              className="hidden md:flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 transition shrink-0"
+              title="Delete all selected sessions"
+            >
+              <HiOutlineTrash className="w-5 h-5" />
+              Bulk Delete
+            </button>
+          )}
         </div>
       )}
     </div>
