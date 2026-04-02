@@ -18,6 +18,7 @@ import {
   HiOutlineX,
   HiOutlineExclamationCircle,
   HiOutlineRefresh,
+  HiOutlineTrash,
   HiSelector,
   HiSortAscending,
   HiSortDescending,
@@ -27,6 +28,7 @@ import {
   getInterview,
   updateInterviewStatus,
   updateInterview,
+  deleteInterview,
 } from "@/lib/actions/interview/actions";
 import {
   inviteCandidate,
@@ -174,6 +176,7 @@ export default function InterviewDetailPage() {
     null,
   );
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   // Bulk Actions State
   const [selectedSessions, setSelectedSessions] = useState<Set<string>>(
@@ -209,6 +212,19 @@ export default function InterviewDetailPage() {
     };
     fetchInterview();
   }, [orgId, jobId, interviewId, router]);
+
+  const handleDeleteInterview = async () => {
+    setConfirmBusy(true);
+    const res = await deleteInterview(orgId, jobId, interviewId);
+    if (res.success) {
+      toast.success("Interview deleted");
+      router.push(`/org/${orgId}/jobs/${jobId}`);
+    } else {
+      toast.error(res.error ?? "Failed to delete interview");
+      setConfirmBusy(false);
+      setShowDeleteConfirm(false);
+    }
+  };
 
   // Runs on pagination/filter changes
   const fetchCandidates = async (
@@ -825,6 +841,15 @@ export default function InterviewDetailPage() {
                 </button>
               )}
             </>
+          )}
+          {isAdmin && !isEditing && (
+            <button
+              onClick={() => setShowDeleteConfirm(true)}
+              className="p-2 rounded-lg text-red-500 hover:bg-red-500/10 transition"
+              title="Delete Interview"
+            >
+              <HiOutlineTrash className="w-5 h-5" />
+            </button>
           )}
         </div>
       </div>
@@ -1721,6 +1746,17 @@ export default function InterviewDetailPage() {
         isLoading={confirmBusy}
         onConfirm={executeStatusChange}
         onCancel={() => !confirmBusy && setConfirmTargetStatus(null)}
+      />
+
+      <ConfirmModal
+        isOpen={showDeleteConfirm}
+        title={`Delete ${interview?.title}?`}
+        message="This will permanently delete the interview and all candidate sessions associated with it. This action cannot be undone."
+        confirmLabel="Delete"
+        variant="danger"
+        isLoading={confirmBusy}
+        onConfirm={handleDeleteInterview}
+        onCancel={() => !confirmBusy && setShowDeleteConfirm(false)}
       />
 
       {/* Sticky Bulk Action Bar */}
