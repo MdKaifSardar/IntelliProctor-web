@@ -1861,6 +1861,7 @@ export default function InterviewDetailPage() {
         message={`Are you absolutely sure you want to permanently delete ${selectedSessions.size} selected session(s)? This will deactivate their interview codes and erase all data. This action is extremely destructive and cannot be undone.`}
         confirmLabel="Yes, Delete All Selected"
         variant="danger"
+        maxWidth="md"
         isLoading={confirmBusy}
         onConfirm={handleBulkDelete}
         onCancel={() => !confirmBusy && setShowBulkDeleteConfirm(false)}

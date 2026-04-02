@@ -10,6 +10,7 @@ interface ConfirmModalProps {
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: "danger" | "warning";
+  maxWidth?: "sm" | "md" | "lg" | "xl" | "2xl";
   isLoading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -22,6 +23,7 @@ export default function ConfirmModal({
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   variant = "danger",
+  maxWidth = "sm",
   isLoading = false,
   onConfirm,
   onCancel,
@@ -120,7 +122,7 @@ export default function ConfirmModal({
     >
       <div
         ref={modalRef}
-        className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 w-full max-w-sm shadow-2xl mx-4 animate-in"
+        className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 w-full max-w-${maxWidth} shadow-2xl mx-4 animate-in`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close button */}
