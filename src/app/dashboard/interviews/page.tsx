@@ -9,6 +9,7 @@ import {
   HiOutlineBriefcase,
   HiOutlineRefresh,
   HiOutlineExclamationCircle,
+  HiOutlineClipboardCopy,
 } from "react-icons/hi";
 import { listMyInterviews } from "@/lib/actions/session/actions";
 import Skeleton from "@/components/ui/Skeleton/Skeleton";
@@ -26,6 +27,7 @@ interface MyInterview {
   scheduledStart: string | null;
   scheduledEnd: string | null;
   riskScore: number | null;
+  interviewCode: string;
 }
 
 const statusColors: Record<string, string> = {
@@ -236,53 +238,92 @@ export default function InterviewsPage() {
             {filtered.map((iv) => (
               <div
                 key={iv.sessionId}
-                className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 hover:border-[var(--color-primary)]/40 transition flex flex-col justify-between"
+                className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 hover:border-[var(--color-primary)]/40 transition"
               >
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex-1 min-w-0">
-                    {/* Title + status badges */}
-                    <div className="flex flex-wrap items-center gap-2 mb-2">
-                      <h3 className="font-semibold text-[var(--color-text)] leading-snug text-lg">
-                        {iv.interviewTitle}
-                      </h3>
-                      <div className="flex gap-2">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider shrink-0 ${
-                            statusColors[iv.status] ??
-                            "bg-gray-500/10 text-gray-400 border-gray-500/20"
-                          }`}
-                        >
-                          {iv.status.replace("_", " ")}
-                        </span>
-                        {iv.hmDecision && (
+                    {/* Header: Title + Status + Actionable Code */}
+                    <div className="flex flex-col gap-4">
+                      <div className="flex flex-col gap-1">
+                        <h3 className="font-semibold text-[var(--color-text)] leading-snug text-lg">
+                          {iv.interviewTitle}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-2">
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider shrink-0 ${
-                              decisionColors[iv.hmDecision] ??
+                              statusColors[iv.status] ??
                               "bg-gray-500/10 text-gray-400 border-gray-500/20"
                             }`}
                           >
-                            {iv.hmDecision}
+                            {iv.status.replace("_", " ")}
                           </span>
-                        )}
+                          {iv.hmDecision && (
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider shrink-0 ${
+                                decisionColors[iv.hmDecision] ??
+                                "bg-gray-500/10 text-gray-400 border-gray-500/20"
+                              }`}
+                            >
+                              {iv.hmDecision}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    {/* Org + Job breadcrumb */}
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-text-secondary)]">
-                      <span className="flex items-center gap-1">
-                        <HiOutlineOfficeBuilding className="w-4 h-4 shrink-0 text-[var(--color-primary)]/70" />
-                        {iv.orgName}
-                      </span>
-                      <span className="text-[var(--color-border)]">·</span>
-                      <span className="flex items-center gap-1">
-                        <HiOutlineBriefcase className="w-4 h-4 shrink-0 text-[var(--color-primary)]/70" />
-                        {iv.jobTitle}
-                      </span>
+                      {/* Info breadcrumb */}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--color-text-secondary)]">
+                        <span className="flex items-center gap-1.5">
+                          <HiOutlineOfficeBuilding className="w-4 h-4 shrink-0 text-[var(--color-primary)]/60" />
+                          <span className="font-medium text-[var(--color-text)]">
+                            {iv.orgName}
+                          </span>
+                        </span>
+                        <span className="text-[var(--color-border)]">·</span>
+                        <span className="flex items-center gap-1.5">
+                          <HiOutlineBriefcase className="w-4 h-4 shrink-0 text-[var(--color-primary)]/60" />
+                          <span className="font-medium text-[var(--color-text)]">
+                            {iv.jobTitle}
+                          </span>
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Schedule - Moved to the right on MD+ */}
-                  <div className="flex flex-col md:items-end gap-1">
+                  {/* Copyable Interview Code - High prominence for INVITED */}
+                  {iv.interviewCode && (
+                    <div className="w-fit flex items-center gap-2 px-3 py-2 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all hover:border-[var(--color-primary)]/30">
+                      <div className="absolute inset-0 bg-[var(--color-primary)] opacity-0 group-active/code:opacity-10 transition-opacity" />
+                      <div className="flex flex-col">
+                        <span className="text-[9px] uppercase tracking-widest font-black text-[var(--color-text-secondary)] opacity-60 leading-none mb-1">
+                          Interview Code
+                        </span>
+                        <code className="text-sm font-mono font-bold text-[var(--color-text)] tracking-wider">
+                          {iv.interviewCode}
+                        </code>
+                      </div>
+                      <div className="h-8 w-px bg-[var(--color-border)] mx-1" />
+                      <button
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          navigator.clipboard.writeText(iv.interviewCode);
+                          const target = e.currentTarget;
+                          const originalInner = target.innerHTML;
+                          target.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-green-500"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+                          setTimeout(() => {
+                            target.innerHTML = originalInner;
+                          }, 2000);
+                        }}
+                        className="p-2 hover:bg-[var(--color-primary)]/10 rounded-lg transition-colors text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                        title="Copy Code"
+                      >
+                        <HiOutlineClipboardCopy className="w-5 h-5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Schedule Section */}
+                  <div className="flex flex-col md:items-end gap-1.5 shrink-0">
                     {iv.scheduledStart || iv.scheduledEnd ? (
                       <div className="flex flex-col md:items-end gap-1 text-xs text-[var(--color-text-secondary)]">
                         {iv.scheduledStart && (

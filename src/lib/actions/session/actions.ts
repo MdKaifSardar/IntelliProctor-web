@@ -24,6 +24,7 @@ interface MyInterview {
   scheduledStart: string | null;
   scheduledEnd: string | null;
   riskScore: number | null;
+  interviewCode: string;
 }
 
 interface PaginatedInterviews {
@@ -130,6 +131,7 @@ export async function listMyInterviews(
         scheduledStart: sessData.scheduled_start ?? intData.start,
         scheduledEnd: sessData.scheduled_end ?? intData.end,
         riskScore: sessData.risk_score ?? null,
+        interviewCode: sessData.join_code ?? sessData.joinCode ?? sessData.code ?? "",
       };
 
       // Metadata Discovery (Collect unique values regardless of current filters)
