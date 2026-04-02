@@ -47,6 +47,7 @@ interface CreateInterviewInput {
   scheduled_start: string;
   scheduled_end: string;
   buffer_minutes?: number;
+  addToStage?: boolean; // if true, appends interviewId to job.stage_ids
 }
 
 export async function createInterview(
@@ -124,6 +125,14 @@ export async function createInterview(
       updated_at: FieldValue.serverTimestamp(),
     });
 
+    // Optionally append to pipeline — second write; if it fails the interview
+    // remains standalone (no data loss, HM can add manually)
+    if (input.addToStage) {
+      await adminDb
+        .doc(`organizations/${orgId}/jobs/${jobId}`)
+        .update({ stage_ids: FieldValue.arrayUnion(ref.id) });
+    }
+
     return { success: true, data: { interviewId: ref.id } };
   } catch (err) {
     const msg =
@@ -146,44 +155,62 @@ interface InterviewListItem {
 export async function listInterviews(
   orgId: string,
   jobId: string,
-): Promise<ActionResult<InterviewListItem[]>> {
+): Promise<ActionResult<{ pipeline: InterviewListItem[]; standalone: InterviewListItem[] }>> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
-    const snap = await adminDb
-      .collection(`organizations/${orgId}/jobs/${jobId}/interviews`)
-      .select(
-        "title",
-        "status",
-        "scheduled_start",
-        "scheduled_end",
-        "created_at",
-      )
-      .orderBy("created_at", "desc")
-      .get();
+    // Fetch the job's pipeline order and all its interviews in parallel
+    const [jobSnap, interviewsSnap] = await Promise.all([
+      adminDb.doc(`organizations/${orgId}/jobs/${jobId}`).get(),
+      adminDb
+        .collection(`organizations/${orgId}/jobs/${jobId}/interviews`)
+        .select("title", "status", "scheduled_start", "scheduled_end", "created_at")
+        .get(),
+    ]);
 
-    const interviews: InterviewListItem[] = [];
-    for (const doc of snap.docs) {
-      const data = doc.data();
+    const stageIds: string[] = jobSnap.exists
+      ? (jobSnap.data()?.stage_ids ?? [])
+      : [];
 
-      const sessionsSnap = await adminDb
-        .collection(
-          `organizations/${orgId}/jobs/${jobId}/interviews/${doc.id}/sessions`,
-        )
-        .count()
-        .get();
+    // Build a map for O(1) lookup
+    const interviewMap = new Map<string, InterviewListItem>();
 
-      interviews.push({
-        id: doc.id,
-        title: data.title,
-        status: data.status,
-        scheduledStart: data.scheduled_start ?? null,
-        scheduledEnd: data.scheduled_end ?? null,
-        candidateCount: sessionsSnap.data().count,
-      });
-    }
+    // Count sessions for each interview in parallel
+    await Promise.all(
+      interviewsSnap.docs.map(async (doc) => {
+        const data = doc.data();
+        const sessionsSnap = await adminDb
+          .collection(
+            `organizations/${orgId}/jobs/${jobId}/interviews/${doc.id}/sessions`,
+          )
+          .count()
+          .get();
 
-    return { success: true, data: interviews };
+        interviewMap.set(doc.id, {
+          id: doc.id,
+          title: data.title,
+          status: data.status,
+          scheduledStart: data.scheduled_start ?? null,
+          scheduledEnd: data.scheduled_end ?? null,
+          candidateCount: sessionsSnap.data().count,
+        });
+      }),
+    );
+
+    // Resolve pipeline — filter out ghost IDs (deleted interviews)
+    const pipeline: InterviewListItem[] = stageIds
+      .filter((id) => interviewMap.has(id))
+      .map((id) => interviewMap.get(id)!);
+
+    // Standalone = interviews not in stage_ids
+    const stageIdSet = new Set(stageIds);
+    const standalone: InterviewListItem[] = [...interviewMap.values()]
+      .filter((item) => !stageIdSet.has(item.id))
+      .sort((a, b) =>
+        (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? ""),
+      );
+
+    return { success: true, data: { pipeline, standalone } };
   } catch (err) {
     const msg =
       err instanceof Error ? err.message : "Failed to list interviews";
