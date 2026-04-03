@@ -412,14 +412,15 @@ export async function bulkAdvanceCandidates(
         .get();
       
       if (!nextIntDoc.exists) {
-        return { success: false, error: "The next interview stage in the pipeline was not found or has been deleted." };
+        return { success: false, error: "The next interview stage was not found." };
       }
 
       const nextIntData = nextIntDoc.data()!;
+      const stageName = nextIntData.title.toUpperCase();
       if (nextIntData.status === "ARCHIVED" || nextIntData.status === "COMPLETED") {
         return { 
           success: false, 
-          error: `The next stage ("${nextIntData.title}") is already ${nextIntData.status.toLowerCase()}. Please update it before advancing candidates.` 
+          error: `The next stage "${stageName}" is already ${nextIntData.status.toLowerCase()}. Please update it before advancing candidates.` 
         };
       }
 
@@ -427,7 +428,7 @@ export async function bulkAdvanceCandidates(
       if (scheduledEnd && !isNaN(scheduledEnd.getTime()) && scheduledEnd <= new Date()) {
         return {
           success: false,
-          error: `The next stage ("${nextIntData.title}") has already closed (ended at ${scheduledEnd.toLocaleString()}). Please extend the interview window before advancing candidates.`
+          error: `The next stage "${stageName}" has already closed. Please extend the interview window before advancing candidates.`
         };
       }
     }

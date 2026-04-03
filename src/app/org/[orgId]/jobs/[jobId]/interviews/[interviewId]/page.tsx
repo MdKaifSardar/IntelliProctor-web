@@ -194,6 +194,10 @@ export default function InterviewDetailPage() {
   );
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [notifyBusy, setNotifyBusy] = useState(false);
+  const [showBulkDecisionConfirm, setShowBulkDecisionConfirm] = useState(false);
+  const [pendingBulkDecision, setPendingBulkDecision] = useState<
+    "ADVANCE" | "REJECT" | "OFFER" | "PENDING" | null
+  >(null);
 
   const AVAILABLE_FORBIDDEN_OBJECTS = [
     "cell phone",
@@ -475,10 +479,17 @@ export default function InterviewDetailPage() {
     }
   };
 
-  const handleBulkDecision = async (
+  const handleBulkDecision = (
     decision: "ADVANCE" | "REJECT" | "OFFER" | "PENDING",
   ) => {
     if (selectedSessions.size === 0) return;
+    setPendingBulkDecision(decision);
+    setShowBulkDecisionConfirm(true);
+  };
+
+  const executeBulkDecision = async () => {
+    if (!pendingBulkDecision || selectedSessions.size === 0) return;
+    const decision = pendingBulkDecision;
     setDecisionBusy(true);
 
     let result;
@@ -528,6 +539,8 @@ export default function InterviewDetailPage() {
       toast.error(result.error ?? "Failed to update decisions");
     }
     setDecisionBusy(false);
+    setShowBulkDecisionConfirm(false);
+    setPendingBulkDecision(null);
   };
 
   const handleNotifyCandidates = async () => {
@@ -1898,6 +1911,26 @@ export default function InterviewDetailPage() {
         isLoading={confirmBusy}
         onConfirm={handleBulkDelete}
         onCancel={() => !confirmBusy && setShowBulkDeleteConfirm(false)}
+      />
+
+      <ConfirmModal
+        isOpen={showBulkDecisionConfirm}
+        title={`Bulk Action: ${pendingBulkDecision}?`}
+        message={`You are about to change the status of ${
+          selectedSessions.size
+        } selected candidate(s) to "${pendingBulkDecision}". ${
+          pendingBulkDecision === "ADVANCE"
+            ? "This will automatically invite them to the next interview stage in the pipeline."
+            : ""
+        } Are you sure you want to proceed?`}
+        confirmLabel={`Yes, ${pendingBulkDecision || "Confirm"}`}
+        variant={pendingBulkDecision === "REJECT" ? "danger" : "warning"}
+        maxWidth="md"
+        isLoading={decisionBusy}
+        onConfirm={executeBulkDecision}
+        onCancel={() =>
+          !decisionBusy && setShowBulkDecisionConfirm(false)
+        }
       />
 
       {/* Sticky Bulk Action Bar */}
