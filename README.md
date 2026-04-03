@@ -1,36 +1,99 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🌐 IntelliProctor Web Console
 
-## Getting Started
+### The Central Management Hub for Large-Scale AI-Powered Recruitment
 
-First, run the development server:
+The **IntelliProctor Web Console** is a high-performance recruiter-first platform built on **Next.js 14**. It enables organizations to manage thousands of candidates, configure complex multi-stage interview pipelines, and review detailed behavior analytics synced from the secure proctoring sandbox.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+---
+
+## 🚀 Core Features
+
+### 1. Job & Pipeline Management
+*   **Multi-Stage Workflows**: Create job openings with custom interview stages (e.g., Screening, Technical 1, Final).
+*   **AI Profiles**: Configure specific detection modules (Gaze, Object, Audio) and sensitivity thresholds for *each* stage independently.
+*   **Time Control**: Set precise time limits and interview windows (Scheduled Start/End).
+
+### 2. Candidate Command Center
+*   **Real-time Tracking**: Monitor candidate progress from `INVITED` to `COMPLETED` with live status updates.
+*   **Risk Scoring**: Instant visibility into AI-calibrated risk levels for every session.
+*   **Detailed Timelines**: Drill down into specific behavioral anomalies with timestamped evidence.
+
+### 3. Efficiency at Scale (Bulk Actions)
+*   **Bulk Intelligence**: Perform actions on hundreds of candidates at once (Invite, Advance, Reject, Notify).
+*   **Safe Advancement**: Strict validation ensures candidates are only moved to **ACTIVE** stages that are ready for assessment.
+*   **Responsive Confirmations**: Mandatory double-confirmation modals for all critical bulk operations to prevent misclicks.
+
+---
+
+## 🛠️ Tech Stack
+
+*   **Framework**: [Next.js 14](https://nextjs.org) (App Router, Server Actions)
+*   **Styling**: [Tailwind CSS 4](https://tailwindcss.com) (Modern, utility-first CSS)
+*   **State Management**: [Redux Toolkit](https://redux-toolkit.js.org)
+*   **Database**: [Firebase Firestore](https://firebase.google.com/docs/firestore) (Admin SDK for secure server-side ops)
+*   **Authentication**: [Firebase Auth](https://firebase.google.com/docs/auth)
+*   **Icons**: [React Icons](https://react-icons.github.io/react-icons/) (HiOutline set)
+
+---
+
+## 📂 Architecture Overview
+
+```text
+src/
+├── app/                  # Next.js App Router (Pages & Layouts)
+├── components/           # UI Components (Modals, Skeletons, Navbar)
+├── lib/
+│   ├── actions/          # Server Actions (Candidate, Job, Interview)
+│   ├── activity/         # Auth & Role-based utility functions
+│   ├── db/               # Firebase Admin SDK initialization
+│   └── models/           # Zod schemas & TypeScript interfaces
+└── store/                # Redux store & organization-wide slices
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## ⚙️ Environment Configuration
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+To run the web console locally, create a `.env.local` file with the following keys:
 
-## Learn More
+### 🔑 Server-Side (Admin)
+`FIREBASE_SERVICE_ACCOUNT_KEY`: Your Firebase Service Account JSON (formatted as a single-line string).
 
-To learn more about Next.js, take a look at the following resources:
+### 🌐 Client-Side (Public)
+`NEXT_PUBLIC_FIREBASE_API_KEY`: Found in Firebase Project Settings.
+`NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`: `your-project.firebaseapp.com`
+`NEXT_PUBLIC_FIREBASE_PROJECT_ID`: `your-project-id`
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 🏃 Getting Started
 
-## Deploy on Vercel
+1.  **Install dependencies**:
+    ```bash
+    npm install
+    ```
+2.  **Run development server**:
+    ```bash
+    npm run dev
+    ```
+3.  **Build for production**:
+    ```bash
+    npm run build
+    npm run start
+    ```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 🔒 Security Best Practices
+
+*   **Zero Client-Side DB Writes**: All Firestore mutations are handled via **Next.js Server Actions** using the Admin SDK, ensuring client browsers never have direct write access.
+*   **RBAC Enforcement**: The `requireRole` middleware prevents unauthorized access to organizational data based on user roles (`ORG_OWNER`, `ORG_ADMIN`, `HIRING_MANAGER`).
+*   **Optimistic UI**: High-frequency actions (like pipeline updates) use optimistic rendering for a snappy feel while syncing with the backend.
+
+---
+
+<div align="center">
+
+**[Main Project README](../README.md)** • **[Security Specs](SPEC.txt)**
+
+</div>
