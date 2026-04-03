@@ -32,11 +32,13 @@ import {
   deleteSession,
   bulkDeleteSessions,
 } from "@/lib/actions/interview/actions";
+import { getJob } from "@/lib/actions/job/actions";
 import {
   inviteCandidate,
   bulkInviteCandidates,
   listSessions,
   updateCandidateDecisions,
+  bulkAdvanceCandidates,
   notifyCandidates,
 } from "@/lib/actions/candidate/actions";
 import { parseCandidateCSV } from "@/lib/utils/csv";
@@ -140,6 +142,8 @@ export default function InterviewDetailPage() {
   const [isRevalidating, setIsRevalidating] = useState(false);
   const queryCache = useRef<Record<string, any>>({});
   const activeFetchKey = useRef<string>("");
+  const [job, setJob] = useState<any>(null);
+  const [isTerminalStage, setIsTerminalStage] = useState(false);
 
   // Invite states
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -207,12 +211,25 @@ export default function InterviewDetailPage() {
   // Runs exactly once on mount to get static interview details
   useEffect(() => {
     const fetchInterview = async () => {
-      const intRes = await getInterview(orgId, jobId, interviewId);
+      const [intRes, jobRes] = await Promise.all([
+        getInterview(orgId, jobId, interviewId),
+        getJob(orgId, jobId),
+      ]);
+
       if (intRes.success && intRes.data) {
         setInterview(intRes.data);
       } else {
         toast.error(intRes.error ?? "Interview not found");
         router.push(`/org/${orgId}/jobs/${jobId}`);
+        return;
+      }
+
+      if (jobRes.success && jobRes.data) {
+        setJob(jobRes.data);
+        const stages = jobRes.data.stageIds || [];
+        if (stages.length > 0 && stages[stages.length - 1] === interviewId) {
+          setIsTerminalStage(true);
+        }
       }
       setIsInitialLoad(false);
     };
@@ -464,18 +481,37 @@ export default function InterviewDetailPage() {
     if (selectedSessions.size === 0) return;
     setDecisionBusy(true);
 
-    const result = await updateCandidateDecisions(
-      orgId,
-      jobId,
-      interviewId,
-      Array.from(selectedSessions),
-      decision,
-    );
+    let result;
+    if (decision === "ADVANCE") {
+      result = await bulkAdvanceCandidates(
+        orgId,
+        jobId,
+        interviewId,
+        Array.from(selectedSessions),
+      );
+    } else {
+      result = await updateCandidateDecisions(
+        orgId,
+        jobId,
+        interviewId,
+        Array.from(selectedSessions),
+        decision,
+      );
+    }
 
     if (result.success) {
-      toast.success(
-        `Updated ${selectedSessions.size} candidates to ${decision}`,
-      );
+      if (decision === "ADVANCE" && result.data) {
+        const { advanced, skipped } = result.data;
+        toast.success(
+          `Advanced ${advanced} candidate${advanced !== 1 ? "s" : ""}. ${
+            skipped > 0 ? `(${skipped} skipped — must be COMPLETED and not already advanced)` : ""
+          }`,
+        );
+      } else {
+        toast.success(
+          `Updated ${selectedSessions.size} candidates to ${decision}`,
+        );
+      }
       setSelectedSessions(new Set());
       // Refresh without resetting page
       queryCache.current = {};
@@ -1371,11 +1407,8 @@ export default function InterviewDetailPage() {
             >
               <option value="ALL">All Statuses</option>
               <option value="INVITED">Invited</option>
-              <option value="JOINED">Joined</option>
               <option value="IN_PROGRESS">In Progress</option>
-              <option value="SUBMITTED">Submitted</option>
               <option value="COMPLETED">Completed</option>
-              <option value="FLAGGED">Flagged</option>
             </select>
             {canInvite && (
               <button
@@ -1927,13 +1960,15 @@ export default function InterviewDetailPage() {
             >
               Pending
             </button>
-            <button
-              onClick={() => handleBulkDecision("ADVANCE")}
-              disabled={decisionBusy || notifyBusy}
-              className="px-4 py-2 rounded-xl text-sm font-semibold text-green-500 bg-green-500/10 hover:bg-green-500/20 transition disabled:opacity-50 w-full md:w-auto"
-            >
-              Advance
-            </button>
+            {!isTerminalStage && (
+              <button
+                onClick={() => handleBulkDecision("ADVANCE")}
+                disabled={decisionBusy || notifyBusy}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-green-500 bg-green-500/10 hover:bg-green-500/20 transition disabled:opacity-50 w-full md:w-auto"
+              >
+                Advance
+              </button>
+            )}
             <button
               onClick={() => handleBulkDecision("OFFER")}
               disabled={decisionBusy || notifyBusy}
