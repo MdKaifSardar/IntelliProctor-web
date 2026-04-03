@@ -12,11 +12,11 @@ export const InterviewStatusSchema = z.enum([
 export type InterviewStatus = z.infer<typeof InterviewStatusSchema>;
 
 export const DetectionConfigSchema = z.object({
+  active_modules: z.array(z.string()).default(["face", "object", "audio"]),
   forbidden_objects: z.array(z.string()).default(["cell phone", "book"]),
   confidence_threshold: z.number().min(0).max(1).default(0.6),
-  multiple_face_detection: z.boolean().default(true),
-  tab_switch_tolerance: z.number().int().min(0).default(3),
-  noise_threshold: z.number().min(0).max(1).default(0.7),
+  noise_sensitivity: z.number().min(0).max(1).default(0.7),
+  gaze_sensitivity: z.number().min(0).max(1).default(0.5),
   face_absence_timeout: z.number().int().min(1).default(10), // seconds
 });
 
