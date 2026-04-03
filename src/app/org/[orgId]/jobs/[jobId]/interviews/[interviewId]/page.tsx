@@ -501,11 +501,11 @@ export default function InterviewDetailPage() {
 
     if (result.success) {
       if (decision === "ADVANCE" && result.data) {
-        const { advanced, skipped } = result.data;
+        const { advanced, skipped, failed } = result.data as any;
         toast.success(
-          `Advanced ${advanced} candidate${advanced !== 1 ? "s" : ""}. ${
-            skipped > 0 ? `(${skipped} skipped — must be COMPLETED and not already advanced)` : ""
-          }`,
+          `Advanced ${advanced} candidate${advanced !== 1 ? "s" : ""}.${
+            skipped > 0 ? ` (${skipped} skipped)` : ""
+          }${failed > 0 ? ` (${failed} failed — next stage closed)` : ""}`,
         );
       } else {
         toast.success(

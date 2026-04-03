@@ -384,7 +384,7 @@ export async function bulkAdvanceCandidates(
   jobId: string,
   interviewId: string,
   sessionIds: string[],
-): Promise<ActionResult<{ advanced: number; skipped: number }>> {
+): Promise<ActionResult<{ advanced: number; skipped: number; failed: number }>> {
   try {
     const { uid } = await requireRole(orgId, [
       "ORG_OWNER",
@@ -405,8 +405,36 @@ export async function bulkAdvanceCandidates(
         ? stageIds[currentIndex + 1]
         : null;
 
+    // ── Next Stage Validation ──────────────────────────
+    if (nextInterviewId) {
+      const nextIntDoc = await adminDb
+        .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${nextInterviewId}`)
+        .get();
+      
+      if (!nextIntDoc.exists) {
+        return { success: false, error: "The next interview stage in the pipeline was not found or has been deleted." };
+      }
+
+      const nextIntData = nextIntDoc.data()!;
+      if (nextIntData.status === "ARCHIVED" || nextIntData.status === "COMPLETED") {
+        return { 
+          success: false, 
+          error: `The next stage ("${nextIntData.title}") is already ${nextIntData.status.toLowerCase()}. Please update it before advancing candidates.` 
+        };
+      }
+
+      const scheduledEnd = nextIntData.scheduled_end ? new Date(nextIntData.scheduled_end) : null;
+      if (scheduledEnd && !isNaN(scheduledEnd.getTime()) && scheduledEnd <= new Date()) {
+        return {
+          success: false,
+          error: `The next stage ("${nextIntData.title}") has already closed (ended at ${scheduledEnd.toLocaleString()}). Please extend the interview window before advancing candidates.`
+        };
+      }
+    }
+
     let advanced = 0;
     let skipped = 0;
+    let failed = 0;
 
     const currentSessionsPath = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
     const nextSessionsPath = nextInterviewId 
@@ -457,14 +485,18 @@ export async function bulkAdvanceCandidates(
 
         if (nextQuery.empty) {
           // No existing session in next stage, send invite
-          await inviteCandidate(orgId, jobId, nextInterviewId, email, name);
+          const inviteRes = await inviteCandidate(orgId, jobId, nextInterviewId, email, name);
+          if (!inviteRes.success) {
+            failed++;
+            continue;
+          }
         }
       }
 
       advanced++;
     }
 
-    return { success: true, data: { advanced, skipped } };
+    return { success: true, data: { advanced, skipped, failed } };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Bulk advance failed";
     return { success: false, error: msg };
