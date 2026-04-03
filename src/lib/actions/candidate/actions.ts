@@ -417,10 +417,10 @@ export async function bulkAdvanceCandidates(
 
       const nextIntData = nextIntDoc.data()!;
       const stageName = nextIntData.title.toUpperCase();
-      if (nextIntData.status === "ARCHIVED" || nextIntData.status === "COMPLETED") {
+      if (nextIntData.status !== "ACTIVE") {
         return { 
           success: false, 
-          error: `The next stage "${stageName}" is already ${nextIntData.status.toLowerCase()}. Please update it before advancing candidates.` 
+          error: `The next stage "${stageName}" is currently ${nextIntData.status.toLowerCase()}. Please activate it before advancing candidates.` 
         };
       }
 
