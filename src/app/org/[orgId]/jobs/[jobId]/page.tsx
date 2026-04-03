@@ -336,6 +336,7 @@ export default function JobDetailPage() {
     // Optimistic update
     const reordered = newIds.map((id) => pipelineInterviews.find((iv) => iv.id === id)!);
     setPipelineInterviews(reordered);
+    setJob((prev) => prev ? { ...prev, stageIds: newIds } : null);
 
     setPipelineBusy(true);
     const res = await updateJobPipeline(orgId, jobId, newIds);
@@ -356,6 +357,7 @@ export default function JobDetailPage() {
         (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? ""),
       ),
     );
+    setJob((prev) => prev ? { ...prev, stageIds: (prev.stageIds ?? []).filter(id => id !== interviewId) } : null);
 
     setPipelineBusy(true);
     const res = await removeInterviewFromPipeline(orgId, jobId, interviewId);
@@ -376,6 +378,8 @@ export default function JobDetailPage() {
     setPipelineInterviews((prev) => [...prev, added]);
 
     const newIds = [...pipelineInterviews.map((iv) => iv.id), interviewId];
+    setJob((prev) => prev ? { ...prev, stageIds: newIds } : null);
+
     setPipelineBusy(true);
     const res = await updateJobPipeline(orgId, jobId, newIds);
     if (res.success) {
