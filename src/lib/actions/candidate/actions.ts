@@ -377,6 +377,100 @@ export async function updateCandidateDecisions(
   }
 }
 
+// ─── Bulk Advance Candidates to Next Stage ──────────
+
+export async function bulkAdvanceCandidates(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  sessionIds: string[],
+): Promise<ActionResult<{ advanced: number; skipped: number }>> {
+  try {
+    const { uid } = await requireRole(orgId, [
+      "ORG_OWNER",
+      "ORG_ADMIN",
+      "HIRING_MANAGER",
+    ]);
+
+    // 1. Fetch Job to get pipeline (stage_ids)
+    const jobDoc = await adminDb.doc(`organizations/${orgId}/jobs/${jobId}`).get();
+    if (!jobDoc.exists) return { success: false, error: "Job not found" };
+    const jobData = jobDoc.data()!;
+    const stageIds: string[] = jobData.stage_ids ?? [];
+
+    // 2. Find next stage
+    const currentIndex = stageIds.indexOf(interviewId);
+    const nextInterviewId =
+      currentIndex !== -1 && currentIndex < stageIds.length - 1
+        ? stageIds[currentIndex + 1]
+        : null;
+
+    let advanced = 0;
+    let skipped = 0;
+
+    const currentSessionsPath = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
+    const nextSessionsPath = nextInterviewId 
+      ? `organizations/${orgId}/jobs/${jobId}/interviews/${nextInterviewId}/sessions`
+      : null;
+
+    for (const sessionId of sessionIds) {
+      const sessRef = adminDb.collection(currentSessionsPath).doc(sessionId);
+      const sessSnap = await sessRef.get();
+
+      if (!sessSnap.exists) {
+        skipped++;
+        continue;
+      }
+
+      const data = sessSnap.data()!;
+      const email = data.candidate_email;
+      const name = data.candidate_name;
+      const status = data.status;
+      const decision = data.hm_decision;
+
+      // Rule: Only COMPLETED sessions can be advanced
+      if (status !== "COMPLETED") {
+        skipped++;
+        continue;
+      }
+
+      // Rule: Prevent double advancement
+      if (decision === "ADVANCE") {
+        skipped++;
+        continue;
+      }
+
+      // Update current session decision
+      await sessRef.update({
+        hm_decision: "ADVANCE",
+        updated_at: FieldValue.serverTimestamp(),
+      });
+
+      // If there's a next stage, invite them
+      if (nextInterviewId && email) {
+        // Check for pre-existing session in next stage to avoid duplicates
+        const nextQuery = await adminDb
+          .collection(nextSessionsPath!)
+          .where("candidate_email", "==", email)
+          .limit(1)
+          .get();
+
+        if (nextQuery.empty) {
+          // No existing session in next stage, send invite
+          await inviteCandidate(orgId, jobId, nextInterviewId, email, name);
+        }
+      }
+
+      advanced++;
+    }
+
+    return { success: true, data: { advanced, skipped } };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Bulk advance failed";
+    return { success: false, error: msg };
+  }
+}
+
 // ─── Notify Candidates of Their Current Decision ─────
 
 export async function notifyCandidates(
