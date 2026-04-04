@@ -774,45 +774,56 @@ export default function InterviewDetailPage() {
   };
 
   // Deferred config mapping to prevent crashing while interview is actively downloading
+  const am = interview?.config?.active_modules || [];
   const configItems = interview ? [
     {
       icon: HiOutlineCog,
       label: "Active Modules",
-      value: interview.config.active_modules?.join(", ") || "None",
+      value: am.length > 0 ? am.join(", ").toUpperCase() : "None",
     },
-    {
-      icon: HiOutlineDeviceMobile,
-      label: "Forbidden Objects",
-      value: interview.config.forbidden_objects?.join(", ") || "None",
-    },
-    {
-      icon: HiOutlineShieldCheck,
-      label: "Confidence Threshold",
-      value: `${(interview.config.confidence_threshold * 100).toFixed(0)}%`,
-    },
-    {
-      icon: HiOutlineVolumeUp,
-      label: "Audio Monitoring",
-      value: interview.config.active_modules?.includes("audio") 
-        ? (interview.config.audio_enabled
-            ? `On (sensitivity: ${interview.config.noise_sensitivity})`
-            : "Off")
-        : "Disabled (Module Off)",
-    },
-    {
-      icon: HiOutlineEye,
-      label: "Gaze Sensitivity",
-      value: interview.config.gaze_sensitivity?.toFixed(2) ?? "0.20",
-    },
+    // Only show if Object Detection is On
+    ...(am.includes("object") ? [
+      {
+        icon: HiOutlineDeviceMobile,
+        label: "Forbidden Objects",
+        value: interview.config.forbidden_objects?.length > 0
+          ? interview.config.forbidden_objects.join(", ")
+          : "None",
+      },
+      {
+        icon: HiOutlineShieldCheck,
+        label: "Confidence Threshold",
+        value: `${((interview.config.confidence_threshold || 0.5) * 100).toFixed(0)}%`,
+      },
+    ] : []),
+    // Only show if Face Detection is On
+    ...(am.includes("face") ? [
+      {
+        icon: HiOutlineEye,
+        label: "Gaze Sensitivity",
+        value: (interview.config.gaze_sensitivity ?? 0.20).toFixed(2),
+      },
+      {
+        icon: HiOutlineClock,
+        label: "Face Absence Timeout",
+        value: `${interview.config.face_absence_timeout ?? 5}s`,
+      },
+    ] : []),
+    // Audio
+    ...(am.includes("audio") ? [
+      {
+        icon: HiOutlineVolumeUp,
+        label: "Audio Monitoring",
+        value: interview.config.audio_enabled
+            ? `On (sensitivity: ${(interview.config.noise_sensitivity ?? 0.01).toFixed(3)})`
+            : "Off",
+      },
+    ] : []),
+    // Universal settings
     {
       icon: HiOutlineClock,
       label: "Time Limit",
       value: `${interview.config.time_limit_minutes ?? 60} mins`,
-    },
-    {
-      icon: HiOutlineClock,
-      label: "Face Absence Timeout",
-      value: `${interview.config.face_absence_timeout}s`,
     },
     {
       icon: HiOutlineExclamationCircle,
@@ -824,9 +835,21 @@ export default function InterviewDetailPage() {
       label: "Risk Weights",
       value: interview.config.risk_weights
         ? Object.entries(interview.config.risk_weights)
+            .filter(([k]) => {
+              if (k.includes("face") || k === "gaze" || k === "multiple_faces" || k === "no_face") {
+                return am.includes("face");
+              }
+              if (k === "audio") {
+                return am.includes("audio");
+              }
+              if (k === "phone" || k === "headphone") {
+                return am.includes("object");
+              }
+              return true;
+            })
             .map(([k, v]) => `${k.replace("_", " ")}: ${v}`)
             .join(", ")
-        : "Default",
+        : "Standard",
     },
   ] : [];
 
