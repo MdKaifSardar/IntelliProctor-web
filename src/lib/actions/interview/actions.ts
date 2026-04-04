@@ -31,12 +31,10 @@ interface InterviewConfig {
   // Risk scoring
   alert_cooldown: number; // seconds, 1–10
   risk_weights: {
-    phone: number;
     multiple_faces: number;
     no_face: number;
     gaze: number;
     audio: number;
-    headphone: number;
   };
   time_limit_minutes: number; // 5 - 180
 }
@@ -68,12 +66,10 @@ export async function createInterview(
       face_absence_timeout: 1,
       alert_cooldown: 2,
       risk_weights: {
-        phone: 1.0,
         multiple_faces: 0.8,
         no_face: 0.6,
         gaze: 0.5,
         audio: 0.7,
-        headphone: 0.9,
       },
       time_limit_minutes: 60,
     };
@@ -375,12 +371,10 @@ function validateConfig(
       throw new Error("risk_weights must be an object");
     }
     const allowedKeys = [
-      "phone",
       "multiple_faces",
       "no_face",
       "gaze",
       "audio",
-      "headphone",
     ] as const;
     const weights: Record<string, number> = {};
     for (const key of allowedKeys) {
@@ -431,10 +425,6 @@ function pruneConfig(config: InterviewConfig): InterviewConfig {
   if (!active.includes("object")) {
     delete (pruned as any).forbidden_objects;
     delete (pruned as any).confidence_threshold;
-    if (pruned.risk_weights) {
-      delete (pruned.risk_weights as any).phone;
-      delete (pruned.risk_weights as any).headphone;
-    }
   }
 
   return pruned;

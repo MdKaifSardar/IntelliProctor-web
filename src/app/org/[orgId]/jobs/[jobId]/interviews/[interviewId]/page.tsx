@@ -68,12 +68,10 @@ interface InterviewDetail {
     face_absence_timeout: number;
     alert_cooldown: number;
     risk_weights: {
-      phone: number;
       multiple_faces: number;
       no_face: number;
       gaze: number;
       audio: number;
-      headphone: number;
     };
     time_limit_minutes: number;
   };
@@ -180,12 +178,10 @@ export default function InterviewDetailPage() {
   const [editAlertCooldown, setEditAlertCooldown] = useState(2);
   const [editTimeLimit, setEditTimeLimit] = useState(60);
   const [editWeights, setEditWeights] = useState({
-    phone: 1.0,
     multiple_faces: 0.8,
     no_face: 0.6,
     gaze: 0.5,
     audio: 0.7,
-    headphone: 0.9,
   });
   const [saveBusy, setSaveBusy] = useState(false);
 
@@ -603,12 +599,10 @@ export default function InterviewDetailPage() {
       alert_cooldown: 2,
       time_limit_minutes: 60,
       risk_weights: {
-        phone: 1.0,
         multiple_faces: 0.8,
         no_face: 0.6,
         gaze: 0.5,
         audio: 0.7,
-        headphone: 0.9,
       },
     };
 
@@ -1306,12 +1300,10 @@ export default function InterviewDetailPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {(
                   [
-                    ["phone", "Phone", "object"],
                     ["multiple_faces", "Multiple Faces", "face"],
                     ["no_face", "No Face", "face"],
                     ["gaze", "Gaze Violation", "face"],
                     ["audio", "Audio Noise", "audio"],
-                    ["headphone", "Headphone", "object"],
                   ] as const
                 ).map(([key, label, module]) => (
                   <div 
@@ -1323,7 +1315,7 @@ export default function InterviewDetailPage() {
                         {label}
                       </span>
                       <span className="text-xs font-mono text-[var(--color-text)]">
-                        {(editWeights[key] ?? 0).toFixed(1)}
+                        {(editWeights[key as keyof typeof editWeights] ?? 0).toFixed(1)}
                       </span>
                     </div>
                     <input
@@ -1331,7 +1323,7 @@ export default function InterviewDetailPage() {
                       min="0"
                       max="1"
                       step="0.1"
-                      value={editWeights[key]}
+                      value={editWeights[key as keyof typeof editWeights]}
                       onChange={(e) =>
                         setEditWeights((prev) => ({
                           ...prev,

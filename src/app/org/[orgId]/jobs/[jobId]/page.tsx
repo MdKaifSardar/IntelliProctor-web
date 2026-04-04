@@ -33,6 +33,7 @@ import {
   listInterviews,
   createInterview,
   deleteInterview,
+  updateInterview,
   updateInterviewStatus,
 } from "@/lib/actions/interview/actions";
 import { listOrgMembers } from "@/lib/actions/org/actions";
@@ -127,12 +128,10 @@ export default function JobDetailPage() {
   const [cfgFaceTimeout, setCfgFaceTimeout] = useState(1);
   const [cfgAlertCooldown, setCfgAlertCooldown] = useState(2);
   const [cfgWeights, setCfgWeights] = useState({
-    phone: 1.0,
     multiple_faces: 0.8,
     no_face: 0.6,
     gaze: 0.5,
     audio: 0.7,
-    headphone: 0.9,
   });
 
   const AVAILABLE_FORBIDDEN_OBJECTS = [
@@ -1150,12 +1149,10 @@ export default function JobDetailPage() {
                     <div className="space-y-3">
                         {(
                           [
-                            ["phone", "Phone", "object"],
                             ["multiple_faces", "Multiple Faces", "face"],
                             ["no_face", "No Face", "face"],
                             ["gaze", "Gaze Violation", "face"],
                             ["audio", "Audio Noise", "audio"],
-                            ["headphone", "Headphone", "object"],
                           ] as const
                         ).map(([key, label, module]) => {
                           const isModuleActive = cfgActiveModules.includes(module);
@@ -1166,7 +1163,7 @@ export default function JobDetailPage() {
                                   {label}
                                 </span>
                                 <span className="text-xs font-mono text-[var(--color-text)]">
-                                  {cfgWeights[key].toFixed(1)}
+                                  {(cfgWeights[key as keyof typeof cfgWeights] ?? 0).toFixed(1)}
                                 </span>
                               </div>
                               <input
@@ -1174,14 +1171,15 @@ export default function JobDetailPage() {
                                 min="0"
                                 max="1"
                                 step="0.1"
-                                value={cfgWeights[key]}
+                                value={cfgWeights[key as keyof typeof cfgWeights]}
                                 disabled={!isModuleActive}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value);
                                   setCfgWeights((prev) => ({
                                     ...prev,
-                                    [key]: parseFloat(e.target.value),
-                                  }))
-                                }
+                                    [key]: val,
+                                  }));
+                                }}
                                 className="w-full accent-[var(--color-primary)]"
                               />
                             </div>
