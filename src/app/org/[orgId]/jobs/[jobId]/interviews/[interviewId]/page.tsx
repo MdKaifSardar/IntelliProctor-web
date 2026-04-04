@@ -19,6 +19,8 @@ import {
   HiOutlineExclamationCircle,
   HiOutlineRefresh,
   HiOutlineTrash,
+  HiOutlineClipboardCopy,
+  HiOutlineCheck,
   HiSelector,
   HiSortAscending,
   HiSortDescending,
@@ -92,6 +94,7 @@ interface SessionItem {
   manualScore: number | null;
   hmDecision: string | null;
   createdAt: string | null;
+  joinCode?: string;
 }
 
 const hmDecisionColors: Record<string, string> = {
@@ -153,6 +156,14 @@ export default function InterviewDetailPage() {
   const [bulkCSV, setBulkCSV] = useState("");
   const [inviteBusy, setInviteBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopyCode = (id: string, code: string) => {
+    navigator.clipboard.writeText(code);
+    setCopiedId(id);
+    toast.success("Code copied", { id: "copy-code" });
+    setTimeout(() => setCopiedId(null), 2000);
+  };
 
   // Edit mode states
   const [isEditing, setIsEditing] = useState(false);
@@ -581,21 +592,17 @@ export default function InterviewDetailPage() {
     setEditTitle(interview.title);
     setEditStart(interview.scheduledStart ?? "");
     setEditEnd(interview.scheduledEnd ?? "");
-    setEditModules(
-      interview.config.active_modules ?? ["face", "object", "audio"],
-    );
-    setEditForbidden(
-      interview.config.forbidden_objects ?? ["cell phone", "book"],
-    );
-    setEditConfidence(interview.config.confidence_threshold ?? 0.5);
-    setEditAudioEnabled(interview.config.audio_enabled ?? true);
-    setEditNoiseSens(interview.config.noise_sensitivity ?? 0.01);
-    setEditGazeSens(interview.config.gaze_sensitivity ?? 0.2);
-    setEditFaceTimeout(interview.config.face_absence_timeout ?? 1);
-    setEditAlertCooldown(interview.config.alert_cooldown ?? 2);
-    setEditTimeLimit(interview.config.time_limit_minutes ?? 60);
-    setEditWeights(
-      interview.config.risk_weights ?? {
+    const defaults = {
+      active_modules: ["face", "object", "audio"],
+      forbidden_objects: ["cell phone", "book"],
+      confidence_threshold: 0.5,
+      audio_enabled: true,
+      noise_sensitivity: 0.01,
+      gaze_sensitivity: 0.2,
+      face_absence_timeout: 1,
+      alert_cooldown: 2,
+      time_limit_minutes: 60,
+      risk_weights: {
         phone: 1.0,
         multiple_faces: 0.8,
         no_face: 0.6,
@@ -603,7 +610,22 @@ export default function InterviewDetailPage() {
         audio: 0.7,
         headphone: 0.9,
       },
-    );
+    };
+
+    const config = interview.config || {};
+    setEditModules(config.active_modules ?? defaults.active_modules);
+    setEditForbidden(config.forbidden_objects ?? defaults.forbidden_objects);
+    setEditConfidence(config.confidence_threshold ?? defaults.confidence_threshold);
+    setEditAudioEnabled(config.audio_enabled ?? defaults.audio_enabled);
+    setEditNoiseSens(config.noise_sensitivity ?? defaults.noise_sensitivity);
+    setEditGazeSens(config.gaze_sensitivity ?? defaults.gaze_sensitivity);
+    setEditFaceTimeout(config.face_absence_timeout ?? defaults.face_absence_timeout);
+    setEditAlertCooldown(config.alert_cooldown ?? defaults.alert_cooldown);
+    setEditTimeLimit(config.time_limit_minutes ?? defaults.time_limit_minutes);
+    setEditWeights({
+      ...defaults.risk_weights,
+      ...(config.risk_weights || {}),
+    });
     setIsEditing(true);
   };
 
@@ -777,9 +799,11 @@ export default function InterviewDetailPage() {
     {
       icon: HiOutlineVolumeUp,
       label: "Audio Monitoring",
-      value: interview.config.audio_enabled
-        ? `On (sensitivity: ${interview.config.noise_sensitivity})`
-        : "Off",
+      value: interview.config.active_modules?.includes("audio") 
+        ? (interview.config.audio_enabled
+            ? `On (sensitivity: ${interview.config.noise_sensitivity})`
+            : "Off")
+        : "Disabled (Module Off)",
     },
     {
       icon: HiOutlineEye,
@@ -1088,7 +1112,7 @@ export default function InterviewDetailPage() {
             </div>
 
             {/* Forbidden Objects */}
-            <div>
+            <div className={`transition-all ${!editModules.includes("object") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
               <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-2">
                 Forbidden Objects
               </p>
@@ -1119,13 +1143,13 @@ export default function InterviewDetailPage() {
             {/* Sliders Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               {/* Confidence */}
-              <div>
+              <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("object") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
                 <div className="flex justify-between mb-1">
                   <span className="text-sm text-[var(--color-text)]">
                     Confidence Threshold
                   </span>
                   <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                    {(editConfidence * 100).toFixed(0)}%
+                    {((editConfidence || 0) * 100).toFixed(0)}%
                   </span>
                 </div>
                 <input
@@ -1137,18 +1161,19 @@ export default function InterviewDetailPage() {
                   onChange={(e) =>
                     setEditConfidence(parseFloat(e.target.value))
                   }
+                  disabled={!editModules.includes("object")}
                   className="w-full accent-[var(--color-primary)]"
                 />
               </div>
 
               {/* Gaze */}
-              <div>
+              <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("face") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
                 <div className="flex justify-between mb-1">
                   <span className="text-sm text-[var(--color-text)]">
                     Gaze Sensitivity
                   </span>
                   <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                    {editGazeSens.toFixed(2)}
+                    {(editGazeSens || 0).toFixed(2)}
                   </span>
                 </div>
                 <input
@@ -1158,12 +1183,13 @@ export default function InterviewDetailPage() {
                   step="0.05"
                   value={editGazeSens}
                   onChange={(e) => setEditGazeSens(parseFloat(e.target.value))}
+                  disabled={!editModules.includes("face")}
                   className="w-full accent-[var(--color-primary)]"
                 />
               </div>
 
               {/* Time Limit */}
-              <div>
+              <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4">
                 <div className="flex justify-between mb-1">
                   <span className="text-sm text-[var(--color-text)]">
                     Time Limit (Minutes)
@@ -1184,7 +1210,7 @@ export default function InterviewDetailPage() {
               </div>
 
               {/* Face Timeout */}
-              <div>
+              <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("face") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
                 <div className="flex justify-between mb-1">
                   <span className="text-sm text-[var(--color-text)]">
                     Face Absence Timeout
@@ -1202,12 +1228,13 @@ export default function InterviewDetailPage() {
                   onChange={(e) =>
                     setEditFaceTimeout(parseFloat(e.target.value))
                   }
+                  disabled={!editModules.includes("face")}
                   className="w-full accent-[var(--color-primary)]"
                 />
               </div>
 
               {/* Alert Cooldown */}
-              <div>
+              <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4">
                 <div className="flex justify-between mb-1">
                   <span className="text-sm text-[var(--color-text)]">
                     Alert Cooldown
@@ -1231,41 +1258,45 @@ export default function InterviewDetailPage() {
             </div>
 
             {/* Audio Toggle */}
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-[var(--color-text)]">
-                Audio Monitoring
-              </span>
-              <button
-                type="button"
-                onClick={() => setEditAudioEnabled(!editAudioEnabled)}
-                className={`w-10 h-6 rounded-full transition relative ${editAudioEnabled ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`}
-              >
-                <span
-                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${editAudioEnabled ? "left-[18px]" : "left-0.5"}`}
-                />
-              </button>
-            </div>
-            {editAudioEnabled && (
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-sm text-[var(--color-text)]">
-                    Noise Sensitivity
-                  </span>
-                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                    {editNoiseSens.toFixed(3)}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0.005"
-                  max="0.05"
-                  step="0.005"
-                  value={editNoiseSens}
-                  onChange={(e) => setEditNoiseSens(parseFloat(e.target.value))}
-                  className="w-full accent-[var(--color-primary)]"
-                />
+            <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-5 transition-all ${!editModules.includes("audio") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
+              <div className="flex items-center justify-between mb-4">
+                <span className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
+                  Audio Monitoring
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditAudioEnabled(!editAudioEnabled)}
+                  disabled={!editModules.includes("audio")}
+                  className={`w-10 h-6 rounded-full transition relative ${editAudioEnabled ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`}
+                >
+                  <span
+                    className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${editAudioEnabled ? "left-[18px]" : "left-0.5"}`}
+                  />
+                </button>
               </div>
-            )}
+              {editAudioEnabled && (
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-sm text-[var(--color-text)]">
+                      Noise Sensitivity
+                    </span>
+                    <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                      {(editNoiseSens || 0).toFixed(3)}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.005"
+                    max="0.05"
+                    step="0.005"
+                    value={editNoiseSens}
+                    onChange={(e) => setEditNoiseSens(parseFloat(e.target.value))}
+                    disabled={!editModules.includes("audio")}
+                    className="w-full accent-[var(--color-primary)]"
+                  />
+                </div>
+              )}
+            </div>
 
             {/* Event Weights */}
             <div>
@@ -1275,21 +1306,24 @@ export default function InterviewDetailPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {(
                   [
-                    ["phone", "Phone"],
-                    ["multiple_faces", "Multiple Faces"],
-                    ["no_face", "No Face"],
-                    ["gaze", "Gaze Violation"],
-                    ["audio", "Audio Noise"],
-                    ["headphone", "Headphone"],
+                    ["phone", "Phone", "object"],
+                    ["multiple_faces", "Multiple Faces", "face"],
+                    ["no_face", "No Face", "face"],
+                    ["gaze", "Gaze Violation", "face"],
+                    ["audio", "Audio Noise", "audio"],
+                    ["headphone", "Headphone", "object"],
                   ] as const
-                ).map(([key, label]) => (
-                  <div key={key}>
+                ).map(([key, label, module]) => (
+                  <div 
+                    key={key} 
+                    className={!editModules.includes(module) ? "opacity-40 pointer-events-none grayscale transition-opacity" : "transition-opacity"}
+                  >
                     <div className="flex justify-between mb-1">
                       <span className="text-xs text-[var(--color-text-secondary)]">
                         {label}
                       </span>
                       <span className="text-xs font-mono text-[var(--color-text)]">
-                        {editWeights[key].toFixed(1)}
+                        {(editWeights[key] ?? 0).toFixed(1)}
                       </span>
                     </div>
                     <input
@@ -1304,6 +1338,7 @@ export default function InterviewDetailPage() {
                           [key]: parseFloat(e.target.value),
                         }))
                       }
+                      disabled={!editModules.includes(module)}
                       className="w-full accent-[var(--color-primary)]"
                     />
                   </div>
@@ -1505,6 +1540,9 @@ export default function InterviewDetailPage() {
                     <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
                       Status
                     </th>
+                    <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                      Join Code
+                    </th>
                     <th
                       className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
                       onClick={() => handleSort("createdAt")}
@@ -1595,6 +1633,28 @@ export default function InterviewDetailPage() {
                         >
                           {s.status}
                         </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        {s.joinCode ? (
+                          <div
+                            onClick={() => handleCopyCode(s.id, s.joinCode!)}
+                            className="flex items-center gap-2 px-2 py-1.5 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)] hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5 transition cursor-pointer group/code w-fit min-w-[124px] justify-center relative"
+                            title="Click to copy join code"
+                          >
+                            <code className="text-sm font-mono font-bold text-[var(--color-text)] tracking-wider">
+                              {s.joinCode}
+                            </code>
+                            <div className="shrink-0">
+                              {copiedId === s.id ? (
+                                <HiOutlineCheck className="w-4 h-4 text-green-500" />
+                              ) : (
+                                <HiOutlineClipboardCopy className="w-4 h-4 text-[var(--color-text-secondary)] opacity-0 group-hover/code:opacity-100 transition" />
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-sm text-[var(--color-text-secondary)]">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-sm text-[var(--color-text-secondary)] whitespace-nowrap">
                         {s.createdAt

@@ -50,8 +50,50 @@ export async function POST(req: Request) {
     }
 
     const sessionData = sessionDoc.data()!;
+    const interviewRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`,
+    );
+    const interviewDoc = await interviewRef.get();
 
-    // 4. Verify Session Ownership — candidate email must match token
+    if (!interviewDoc.exists) {
+      return NextResponse.json(
+        { error: "Parent interview not found" },
+        { status: 404 },
+      );
+    }
+
+    const interviewData = interviewDoc.data()!;
+    const interviewStatus = interviewData.status;
+
+    // 4b. Verify Interview Status — block joins for inactive interviews
+    if (interviewStatus === "DRAFT") {
+      return NextResponse.json(
+        {
+          error: "This interview is still in draft and not yet live.",
+          code: "interview_draft",
+        },
+        { status: 400 },
+      );
+    }
+
+    if (interviewStatus === "COMPLETED" || interviewStatus === "ARCHIVED") {
+      return NextResponse.json(
+        {
+          error: `This interview has been ${interviewStatus.toLowerCase()} and is no longer joinable.`,
+          code: "interview_closed",
+        },
+        { status: 400 },
+      );
+    }
+
+    if (interviewStatus !== "ACTIVE" && interviewStatus !== "SCHEDULED") {
+      return NextResponse.json(
+        { error: "Interview is not currently in a joinable state." },
+        { status: 400 },
+      );
+    }
+
+    // 4c. Verify Session Ownership — candidate email must match token
     if (sessionData.candidate_email !== decodedToken.email) {
       return NextResponse.json(
         { error: "Forbidden: Session owner mismatch" },
