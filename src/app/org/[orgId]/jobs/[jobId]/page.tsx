@@ -374,6 +374,12 @@ export default function JobDetailPage() {
     // Optimistic: immediately move the interview to pipeline
     const added = standaloneInterviews.find((iv) => iv.id === interviewId);
     if (!added) return;
+
+    if (added.status !== "ACTIVE" && added.status !== "SCHEDULED") {
+      toast.error(`Cannot add "${added.title}" to the pipeline. Set it to Active or Scheduled first.`);
+      return;
+    }
+
     setStandaloneInterviews((prev) => prev.filter((iv) => iv.id !== interviewId));
     setPipelineInterviews((prev) => [...prev, added]);
 

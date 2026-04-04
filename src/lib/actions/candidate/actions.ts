@@ -406,6 +406,13 @@ export async function bulkAdvanceCandidates(
         : null;
 
     // ── Next Stage Validation ──────────────────────────
+    if (!nextInterviewId) {
+      return {
+        success: false,
+        error: "This interview stage has no subsequent stage in the recruitment pipeline. Candidates cannot be advanced further.",
+      };
+    }
+
     if (nextInterviewId) {
       const nextIntDoc = await adminDb
         .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${nextInterviewId}`)
