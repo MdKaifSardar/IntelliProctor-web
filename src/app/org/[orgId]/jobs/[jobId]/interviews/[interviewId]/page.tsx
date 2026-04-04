@@ -143,7 +143,7 @@ export default function InterviewDetailPage() {
   const queryCache = useRef<Record<string, any>>({});
   const activeFetchKey = useRef<string>("");
   const [job, setJob] = useState<any>(null);
-  const [isTerminalStage, setIsTerminalStage] = useState(false);
+  const [canAdvance, setCanAdvance] = useState(false);
 
   // Invite states
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -231,9 +231,10 @@ export default function InterviewDetailPage() {
       if (jobRes.success && jobRes.data) {
         setJob(jobRes.data);
         const stages = jobRes.data.stageIds || [];
-        if (stages.length > 0 && stages[stages.length - 1] === interviewId) {
-          setIsTerminalStage(true);
-        }
+        const idx = stages.indexOf(interviewId);
+        // Can only advance if the interview is IN the pipeline and is NOT the last stage
+        const canAdv = idx !== -1 && idx < stages.length - 1;
+        setCanAdvance(canAdv);
       }
       setIsInitialLoad(false);
     };
@@ -1993,7 +1994,7 @@ export default function InterviewDetailPage() {
             >
               Pending
             </button>
-            {!isTerminalStage && (
+            {canAdvance && (
               <button
                 onClick={() => handleBulkDecision("ADVANCE")}
                 disabled={decisionBusy || notifyBusy}

@@ -271,12 +271,41 @@ export async function updateJobPipeline(
 
     // Validate: every ID must actually belong to this job's interviews
     if (deduped.length > 0) {
-      const interviewsSnap = await adminDb
-        .collection(`organizations/${orgId}/jobs/${jobId}/interviews`)
-        .select() // fetch only doc IDs, no fields
-        .get();
-      const validIds = new Set(interviewsSnap.docs.map((d) => d.id));
-      const foreign = deduped.filter((id) => !validIds.has(id));
+      // 1. Fetch Job and all Interviews for this job to check membership and status
+      const [jobSnap, interviewsSnap] = await Promise.all([
+        adminDb.doc(`organizations/${orgId}/jobs/${jobId}`).get(),
+        adminDb
+          .collection(`organizations/${orgId}/jobs/${jobId}/interviews`)
+          .select("status", "title")
+          .get()
+      ]);
+
+      if (!jobSnap.exists) return { success: false, error: "Job not found" };
+      const currentStageIds = new Set<string>(jobSnap.data()?.stage_ids ?? []);
+      const validInterviewMap = new Map<string, { status: string; title: string }>();
+      interviewsSnap.docs.forEach(d => {
+        const data = d.data();
+        validInterviewMap.set(d.id, { status: data.status, title: data.title });
+      });
+
+      // 2. Identify newly added stages and validate status
+      const newlyAdded = deduped.filter(id => !currentStageIds.has(id));
+      for (const id of newlyAdded) {
+        const interview = validInterviewMap.get(id);
+        if (!interview) {
+          return { success: false, error: `Interview ${id} does not belong to this job.` };
+        }
+        
+        if (interview.status !== "ACTIVE" && interview.status !== "SCHEDULED") {
+          return { 
+            success: false, 
+            error: `Cannot add "${interview.title}" to the pipeline. Only Active or Scheduled interviews can be linked. Current status: ${interview.status.toLowerCase()}.` 
+          };
+        }
+      }
+
+      // 3. Ensure all deduped IDs are actually valid (even if not newly added)
+      const foreign = deduped.filter((id) => !validInterviewMap.has(id));
       if (foreign.length > 0) {
         return {
           success: false,
