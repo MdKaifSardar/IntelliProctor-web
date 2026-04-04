@@ -33,6 +33,7 @@ import {
   listInterviews,
   createInterview,
   deleteInterview,
+  updateInterviewStatus,
 } from "@/lib/actions/interview/actions";
 import { listOrgMembers } from "@/lib/actions/org/actions";
 import JobDetailSkeleton from "@/components/ui/Skeleton/JobDetailSkeleton";
@@ -231,6 +232,16 @@ export default function JobDetailPage() {
     }
   };
 
+  const handleInterviewStatusToggle = async (interviewId: string, newStatus: string) => {
+    const res = await updateInterviewStatus(orgId, jobId, interviewId, newStatus as any);
+    if (res.success) {
+      toast.success("Interview status updated");
+      loadData();
+    } else {
+      toast.error(res.error ?? "Failed to update interview status");
+    }
+  };
+
   // The ONLY place destructive server actions are called
   const executeConfirmedAction = async () => {
     if (!confirmTarget) return;
@@ -294,21 +305,17 @@ export default function JobDetailPage() {
       scheduled_start: newInterviewStart,
       scheduled_end: newInterviewEnd,
       addToStage,
-      ...(showAdvanced
-        ? {
-            config: {
-              active_modules: cfgActiveModules,
-              forbidden_objects: cfgForbiddenObjects,
-              confidence_threshold: cfgConfidence,
-              audio_enabled: cfgAudioEnabled,
-              noise_sensitivity: cfgNoiseSensitivity,
-              gaze_sensitivity: cfgGazeSensitivity,
-              face_absence_timeout: cfgFaceTimeout,
-              alert_cooldown: cfgAlertCooldown,
-              risk_weights: cfgWeights,
-            },
-          }
-        : {}),
+      config: {
+        active_modules: cfgActiveModules,
+        forbidden_objects: cfgForbiddenObjects,
+        confidence_threshold: cfgConfidence,
+        audio_enabled: cfgActiveModules.includes("audio") ? cfgAudioEnabled : false,
+        noise_sensitivity: cfgNoiseSensitivity,
+        gaze_sensitivity: cfgGazeSensitivity,
+        face_absence_timeout: cfgFaceTimeout,
+        alert_cooldown: cfgAlertCooldown,
+        risk_weights: cfgWeights,
+      },
     });
     if (result.success) {
       toast.success("Interview created");
@@ -598,37 +605,60 @@ export default function JobDetailPage() {
                       )}
                     </div>
                     {/* Card */}
-                    <button
+                    <div
+                      className="flex-1 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 flex items-center justify-between hover:border-[var(--color-primary)]/40 transition group cursor-pointer"
                       onClick={() =>
                         router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
                       }
-                      className="flex-1 text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 pr-24 sm:pr-4 hover:border-[var(--color-primary)]/40 transition group"
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
-                          {iv.title}
-                        </h3>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                            statusColors[iv.status] ?? statusColors.DRAFT
-                          }`}
-                        >
-                          {iv.status}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
-                        {iv.scheduledStart && (
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
+                            {iv.title}
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
+                          {iv.scheduledStart && (
+                            <span className="flex items-center gap-1">
+                              <HiOutlineCalendar className="w-3 h-3" />
+                              {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
+                            </span>
+                          )}
                           <span className="flex items-center gap-1">
-                            <HiOutlineCalendar className="w-3 h-3" />
-                            {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
+                            <HiOutlineUsers className="w-3 h-3" />
+                            {iv.candidateCount} candidate{iv.candidateCount !== 1 ? "s" : ""}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        {isAdmin ? (
+                          <select
+                            value={iv.status}
+                            onChange={(e) => handleInterviewStatusToggle(iv.id, e.target.value)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 appearance-none min-w-[110px] text-center ${
+                              statusColors[iv.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
+                            }`}
+                          >
+                            <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">DRAFT</option>
+                            <option value="SCHEDULED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">SCHEDULED</option>
+                            <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ACTIVE</option>
+                            <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">PAUSED</option>
+                            <option value="COMPLETED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">COMPLETED</option>
+                            <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">CLOSED</option>
+                            <option value="ARCHIVED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ARCHIVED</option>
+                          </select>
+                        ) : (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                              statusColors[iv.status] ?? statusColors.DRAFT
+                            }`}
+                          >
+                            {iv.status}
                           </span>
                         )}
-                        <span className="flex items-center gap-1">
-                          <HiOutlineUsers className="w-3 h-3" />
-                          {iv.candidateCount} candidate{iv.candidateCount !== 1 ? "s" : ""}
-                        </span>
                       </div>
-                    </button>
+                    </div>
                     {/* Action Panels */}
                     {isAdmin && (
                       <>
@@ -736,65 +766,90 @@ export default function JobDetailPage() {
               <div className="space-y-3">
                 {standaloneInterviews.map((iv) => (
                   <div key={iv.id} className="relative group">
-                    <button
+                    <div
+                      className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 flex items-center justify-between hover:border-[var(--color-primary)]/40 transition group cursor-pointer"
                       onClick={() =>
                         router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
                       }
-                      className="w-full text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 pr-24 hover:border-[var(--color-primary)]/40 transition"
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
-                          {iv.title}
-                        </h3>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                            statusColors[iv.status] ?? statusColors.DRAFT
-                          }`}
-                        >
-                          {iv.status}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
-                        {iv.scheduledStart && (
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
+                            {iv.title}
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
+                          {iv.scheduledStart && (
+                            <span className="flex items-center gap-1">
+                              <HiOutlineCalendar className="w-3 h-3" />
+                              {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
+                            </span>
+                          )}
                           <span className="flex items-center gap-1">
-                            <HiOutlineCalendar className="w-3 h-3" />
-                            {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
+                            <HiOutlineUsers className="w-3 h-3" />
+                            {iv.candidateCount} candidate{iv.candidateCount !== 1 ? "s" : ""}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        {isAdmin ? (
+                          <select
+                            value={iv.status}
+                            onChange={(e) => handleInterviewStatusToggle(iv.id, e.target.value)}
+                            className={`px-2 py-1 rounded-full text-xs font-semibold border-none cursor-pointer focus:ring-1 focus:ring-[var(--color-primary)] transition-all ${
+                              statusColors[iv.status]?.split(" ").slice(0, 1).join(" ") ?? "bg-gray-500/10"
+                            } ${statusColors[iv.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"}`}
+                          >
+                            <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">DRAFT</option>
+                            <option value="SCHEDULED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">SCHEDULED</option>
+                            <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ACTIVE</option>
+                            <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">PAUSED</option>
+                            <option value="COMPLETED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">COMPLETED</option>
+                            <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">CLOSED</option>
+                            <option value="ARCHIVED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ARCHIVED</option>
+                          </select>
+                        ) : (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                              statusColors[iv.status] ?? statusColors.DRAFT
+                            }`}
+                          >
+                            {iv.status}
                           </span>
                         )}
-                        <span className="flex items-center gap-1">
-                          <HiOutlineUsers className="w-3 h-3" />
-                          {iv.candidateCount} candidate{iv.candidateCount !== 1 ? "s" : ""}
-                        </span>
+
+                        {/* Standalone Action Panel (Integrated flex) */}
+                        {isAdmin && (
+                          <div className="flex border-l border-[var(--color-border)] ml-3 pl-3 gap-1.5 shrink-0 items-center">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAddToPipeline(iv.id);
+                              }}
+                              className="p-1.5 rounded-lg text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition"
+                              title="Add to recruitment pipeline"
+                            >
+                              <HiOutlineLink className="w-5 h-5" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmTarget({
+                                  type: "deleteInterview",
+                                  id: iv.id,
+                                  title: iv.title,
+                                });
+                              }}
+                              className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition"
+                              title="Delete Interview"
+                            >
+                              <HiOutlineTrash className="w-5 h-5" />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    </button>
-                    {isAdmin && (
-                      <div className="absolute right-4 top-4 flex items-center gap-1.5">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleAddToPipeline(iv.id);
-                          }}
-                          className="p-2 rounded-xl text-[var(--color-primary)] bg-[var(--color-bg)] border border-[var(--color-border)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 transition shadow-sm"
-                          title="Add to recruitment pipeline"
-                        >
-                          <HiOutlineLink className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setConfirmTarget({
-                              type: "deleteInterview",
-                              id: iv.id,
-                              title: iv.title,
-                            });
-                          }}
-                          className="p-2 rounded-xl text-red-500 bg-[var(--color-bg)] border border-[var(--color-border)] hover:border-red-500 hover:bg-red-500/10 transition shadow-sm"
-                          title="Delete Interview"
-                        >
-                          <HiOutlineTrash className="w-4 h-4" />
-                        </button>
-                      </div>
-                    )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -899,7 +954,11 @@ export default function JobDetailPage() {
                 </div>
 
                 {/* Forbidden Objects Card */}
-                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+                <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 transition-all ${
+                  !cfgActiveModules.includes("object")
+                    ? "opacity-40 grayscale pointer-events-none select-none"
+                    : ""
+                }`}>
                   <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">
                     Forbidden Objects
                   </h3>
@@ -925,7 +984,7 @@ export default function JobDetailPage() {
               {/* ── Right Column: Detection Config ── */}
               <div className="space-y-5">
                 {/* Confidence Threshold */}
-                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+                <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 transition-all ${!cfgActiveModules.includes("object") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
                   <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">
                     Object Detection
                   </h3>
@@ -943,6 +1002,7 @@ export default function JobDetailPage() {
                     max="0.9"
                     step="0.05"
                     value={cfgConfidence}
+                    disabled={!cfgActiveModules.includes("object")}
                     onChange={(e) =>
                       setCfgConfidence(parseFloat(e.target.value))
                     }
@@ -955,13 +1015,14 @@ export default function JobDetailPage() {
                 </div>
 
                 {/* Audio */}
-                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+                <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 transition-all ${!cfgActiveModules.includes("audio") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
                       Audio Monitoring
                     </h3>
                     <button
                       type="button"
+                      disabled={!cfgActiveModules.includes("audio")}
                       onClick={() => setCfgAudioEnabled(!cfgAudioEnabled)}
                       className={`w-10 h-6 rounded-full transition relative ${
                         cfgAudioEnabled
@@ -992,6 +1053,7 @@ export default function JobDetailPage() {
                         max="0.05"
                         step="0.005"
                         value={cfgNoiseSensitivity}
+                        disabled={!cfgActiveModules.includes("audio")}
                         onChange={(e) =>
                           setCfgNoiseSensitivity(parseFloat(e.target.value))
                         }
@@ -1005,7 +1067,7 @@ export default function JobDetailPage() {
                 </div>
 
                 {/* Face & Gaze */}
-                <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-5">
+                <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-5 transition-all ${!cfgActiveModules.includes("face") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
                   <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
                     Face & Gaze
                   </h3>
@@ -1024,6 +1086,7 @@ export default function JobDetailPage() {
                       max="0.40"
                       step="0.05"
                       value={cfgGazeSensitivity}
+                      disabled={!cfgActiveModules.includes("face")}
                       onChange={(e) =>
                         setCfgGazeSensitivity(parseFloat(e.target.value))
                       }
@@ -1045,6 +1108,7 @@ export default function JobDetailPage() {
                       max="5"
                       step="0.5"
                       value={cfgFaceTimeout}
+                      disabled={!cfgActiveModules.includes("face")}
                       onChange={(e) =>
                         setCfgFaceTimeout(parseFloat(e.target.value))
                       }
@@ -1084,41 +1148,45 @@ export default function JobDetailPage() {
                       Event Weights
                     </p>
                     <div className="space-y-3">
-                      {(
-                        [
-                          ["phone", "Phone"],
-                          ["multiple_faces", "Multiple Faces"],
-                          ["no_face", "No Face"],
-                          ["gaze", "Gaze Violation"],
-                          ["audio", "Audio Noise"],
-                          ["headphone", "Headphone"],
-                        ] as const
-                      ).map(([key, label]) => (
-                        <div key={key}>
-                          <div className="flex justify-between mb-1">
-                            <span className="text-xs text-[var(--color-text-secondary)]">
-                              {label}
-                            </span>
-                            <span className="text-xs font-mono text-[var(--color-text)]">
-                              {cfgWeights[key].toFixed(1)}
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min="0"
-                            max="1"
-                            step="0.1"
-                            value={cfgWeights[key]}
-                            onChange={(e) =>
-                              setCfgWeights((prev) => ({
-                                ...prev,
-                                [key]: parseFloat(e.target.value),
-                              }))
-                            }
-                            className="w-full accent-[var(--color-primary)]"
-                          />
-                        </div>
-                      ))}
+                        {(
+                          [
+                            ["phone", "Phone", "object"],
+                            ["multiple_faces", "Multiple Faces", "face"],
+                            ["no_face", "No Face", "face"],
+                            ["gaze", "Gaze Violation", "face"],
+                            ["audio", "Audio Noise", "audio"],
+                            ["headphone", "Headphone", "object"],
+                          ] as const
+                        ).map(([key, label, module]) => {
+                          const isModuleActive = cfgActiveModules.includes(module);
+                          return (
+                            <div key={key} className={`transition-all ${!isModuleActive ? "opacity-30 grayscale pointer-events-none select-none" : ""}`}>
+                              <div className="flex justify-between mb-1">
+                                <span className="text-xs text-[var(--color-text-secondary)]">
+                                  {label}
+                                </span>
+                                <span className="text-xs font-mono text-[var(--color-text)]">
+                                  {cfgWeights[key].toFixed(1)}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min="0"
+                                max="1"
+                                step="0.1"
+                                value={cfgWeights[key]}
+                                disabled={!isModuleActive}
+                                onChange={(e) =>
+                                  setCfgWeights((prev) => ({
+                                    ...prev,
+                                    [key]: parseFloat(e.target.value),
+                                  }))
+                                }
+                                className="w-full accent-[var(--color-primary)]"
+                              />
+                            </div>
+                          );
+                        })}
                     </div>
                   </div>
                 </div>

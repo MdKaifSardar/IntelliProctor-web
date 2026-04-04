@@ -10,7 +10,9 @@ import {
   HiOutlineRefresh,
   HiOutlineExclamationCircle,
   HiOutlineClipboardCopy,
+  HiOutlineCheck,
 } from "react-icons/hi";
+import { toast } from "react-hot-toast";
 import { listMyInterviews } from "@/lib/actions/session/actions";
 import Skeleton from "@/components/ui/Skeleton/Skeleton";
 
@@ -76,6 +78,14 @@ export default function InterviewsPage() {
   const [allItems, setAllItems] = useState<MyInterview[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopyCode = (id: string, code: string) => {
+    navigator.clipboard.writeText(code);
+    setCopiedId(id);
+    toast.success("Code copied", { id: "copy-code" });
+    setTimeout(() => setCopiedId(null), 2000);
+  };
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
   const [filterOrg, setFilterOrg] = useState<string>("ALL");
@@ -291,8 +301,11 @@ export default function InterviewsPage() {
 
                   {/* Copyable Interview Code - High prominence for INVITED */}
                   {iv.interviewCode && (
-                    <div className="w-fit flex items-center gap-2 px-3 py-2 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all hover:border-[var(--color-primary)]/30">
-                      <div className="absolute inset-0 bg-[var(--color-primary)] opacity-0 group-active/code:opacity-10 transition-opacity" />
+                    <div
+                      onClick={() => handleCopyCode(iv.sessionId, iv.interviewCode)}
+                      className="w-fit flex items-center gap-3 px-4 py-2 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5 cursor-pointer shadow-sm active:scale-95"
+                      title="Click to copy join code"
+                    >
                       <div className="flex flex-col">
                         <span className="text-[9px] uppercase tracking-widest font-black text-[var(--color-text-secondary)] opacity-60 leading-none mb-1">
                           Interview Code
@@ -301,24 +314,13 @@ export default function InterviewsPage() {
                           {iv.interviewCode}
                         </code>
                       </div>
-                      <div className="h-8 w-px bg-[var(--color-border)] mx-1" />
-                      <button
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          navigator.clipboard.writeText(iv.interviewCode);
-                          const target = e.currentTarget;
-                          const originalInner = target.innerHTML;
-                          target.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-green-500"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
-                          setTimeout(() => {
-                            target.innerHTML = originalInner;
-                          }, 2000);
-                        }}
-                        className="p-2 hover:bg-[var(--color-primary)]/10 rounded-lg transition-colors text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-                        title="Copy Code"
-                      >
-                        <HiOutlineClipboardCopy className="w-5 h-5" />
-                      </button>
+                      <div className="shrink-0">
+                        {copiedId === iv.sessionId ? (
+                          <HiOutlineCheck className="w-5 h-5 text-green-500" />
+                        ) : (
+                          <HiOutlineClipboardCopy className="w-5 h-5 text-[var(--color-text-secondary)] opacity-40 group-hover/code:opacity-100 transition-opacity" />
+                        )}
+                      </div>
                     </div>
                   )}
 

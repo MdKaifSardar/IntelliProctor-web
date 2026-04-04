@@ -108,14 +108,14 @@ export async function createInterview(
 
     await ref.set({
       title: input.title,
-      config: {
+      config: pruneConfig({
         ...defaultConfig,
         ...input.config,
         risk_weights: {
           ...defaultConfig.risk_weights,
           ...(input.config?.risk_weights ?? {}),
         },
-      },
+      } as InterviewConfig),
       status: "SCHEDULED",
       scheduled_start: input.scheduled_start,
       scheduled_end: input.scheduled_end,
@@ -399,6 +399,47 @@ function validateConfig(
   return validated;
 }
 
+/**
+ * Prunes the configuration object to remove parameters for inactive modules.
+ * This ensures data minimization as requested by the user.
+ */
+function pruneConfig(config: InterviewConfig): InterviewConfig {
+  const pruned = { ...config };
+  const active = pruned.active_modules || [];
+
+  // Audio specific
+  if (!active.includes("audio")) {
+    delete (pruned as any).audio_enabled;
+    delete (pruned as any).noise_sensitivity;
+    if (pruned.risk_weights) {
+      delete (pruned.risk_weights as any).audio;
+    }
+  }
+
+  // Face & Gaze specific
+  if (!active.includes("face")) {
+    delete (pruned as any).gaze_sensitivity;
+    delete (pruned as any).face_absence_timeout;
+    if (pruned.risk_weights) {
+      delete (pruned.risk_weights as any).multiple_faces;
+      delete (pruned.risk_weights as any).no_face;
+      delete (pruned.risk_weights as any).gaze;
+    }
+  }
+
+  // Object Detection specific
+  if (!active.includes("object")) {
+    delete (pruned as any).forbidden_objects;
+    delete (pruned as any).confidence_threshold;
+    if (pruned.risk_weights) {
+      delete (pruned.risk_weights as any).phone;
+      delete (pruned.risk_weights as any).headphone;
+    }
+  }
+
+  return pruned;
+}
+
 export async function updateInterview(
   orgId: string,
   jobId: string,
@@ -514,7 +555,8 @@ export async function updateInterview(
           ...validatedConfig.risk_weights,
         };
       }
-      update.config = { ...existingConfig, ...validatedConfig };
+      const merged = { ...existingConfig, ...validatedConfig } as InterviewConfig;
+      update.config = pruneConfig(merged);
     }
 
     await docRef.update(update);

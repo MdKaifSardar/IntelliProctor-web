@@ -212,6 +212,7 @@ interface SessionListItem {
   manualScore: number | null;
   hmDecision: string | null;
   createdAt: string | null;
+  joinCode?: string;
 }
 
 export interface PaginatedSessions {
@@ -250,7 +251,8 @@ export async function listSessions(
         "max_score",
         "manual_score",
         "hm_decision",
-        "created_at"
+        "created_at",
+        "join_code"
       )
       .orderBy("created_at", "desc")
       .get();
@@ -284,6 +286,7 @@ export async function listSessions(
         manualScore: d.manual_score ?? null,
         hmDecision: d.hm_decision ?? null,
         createdAt,
+        joinCode: d.join_code,
       };
     });
 
