@@ -13,7 +13,7 @@ import {
   HiOutlineRefresh,
 } from "react-icons/hi";
 import { useAppSelector } from "@/store/hooks";
-import { listJobs, createJob, deleteJob } from "@/lib/actions/job/actions";
+import { listJobs, createJob, deleteJob, updateJobStatus } from "@/lib/actions/job/actions";
 import ConfirmModal from "@/components/ConfirmModal";
 import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
 import TableSkeleton from "@/components/ui/Skeleton/TableSkeleton";
@@ -69,8 +69,8 @@ export default function JobsListPage() {
   const [newJobRemote, setNewJobRemote] = useState(false);
   const [createBusy, setCreateBusy] = useState(false);
 
-  // Delete Job modal target
-  const [confirmTarget, setConfirmTarget] = useState<Job | null>(null);
+  // Delete Job / Status modal target
+  const [confirmTarget, setConfirmTarget] = useState<{ type: "delete"; job: Job } | { type: "status"; job: Job; newStatus: string } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
   const isAdmin = currentRole === "ORG_OWNER" || currentRole === "ORG_ADMIN";
@@ -200,27 +200,36 @@ export default function JobsListPage() {
     );
   };
 
-  const executeDelete = async () => {
+  const executeConfirmedAction = async () => {
     if (!confirmTarget) return;
     setConfirmBusy(true);
-    const res = await deleteJob(orgId, confirmTarget.id);
-    if (res.success) {
-      toast.success("Job deleted");
-      queryCache.current = {};
-      fetchJobs(
-        1,
-        searchQuery,
-        statusFilter,
-        sortField,
-        sortDirection,
-        true,
-        limit
-      );
-    } else {
-      toast.error(res.error ?? "Failed to delete job");
+
+    if (confirmTarget.type === "delete") {
+      const res = await deleteJob(orgId, confirmTarget.job.id);
+      if (res.success) {
+        toast.success("Job deleted");
+        queryCache.current = {};
+        fetchJobs(1, searchQuery, statusFilter, sortField, sortDirection, true, limit);
+      } else {
+        toast.error(res.error ?? "Failed to delete job");
+      }
+    } else if (confirmTarget.type === "status") {
+      const res = await updateJobStatus(orgId, confirmTarget.job.id, confirmTarget.newStatus as any);
+      if (res.success) {
+        toast.success(`Job status updated to ${confirmTarget.newStatus}`);
+        queryCache.current = {};
+        fetchJobs(currentPage, searchQuery, statusFilter, sortField, sortDirection, true, limit);
+      } else {
+        toast.error(res.error ?? "Failed to update job status");
+      }
     }
+    
     setConfirmBusy(false);
     setConfirmTarget(null);
+  };
+
+  const handleStatusChange = async (job: Job, newStatus: string) => {
+    setConfirmTarget({ type: "status", job, newStatus });
   };
 
   const handleCreate = async () => {
@@ -436,14 +445,29 @@ export default function JobsListPage() {
                            .join(" · ") || "No details"}
                        </p>
                      </td>
-                     <td className="px-6 py-4">
-                       <span
-                         className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide uppercase ${
-                           statusColors[job.status] ?? statusColors.DRAFT
-                         }`}
-                       >
-                         {job.status}
-                       </span>
+                     <td className="px-6 py-4" onClick={(e) => isAdmin && e.stopPropagation()}>
+                       {isAdmin ? (
+                         <select
+                           value={job.status}
+                           onChange={(e) => handleStatusChange(job, e.target.value)}
+                           className={`py-1.5 pl-3 pr-8 rounded-xl text-[10px] font-bold tracking-wide uppercase border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 min-w-[100px] text-left ${
+                             statusColors[job.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
+                           }`}
+                         >
+                           <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">DRAFT</option>
+                           <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">ACTIVE</option>
+                           <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">PAUSED</option>
+                           <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">CLOSED</option>
+                         </select>
+                       ) : (
+                         <span
+                           className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide uppercase ${
+                             statusColors[job.status] ?? statusColors.DRAFT
+                           }`}
+                         >
+                           {job.status}
+                         </span>
+                       )}
                      </td>
                      <td className="px-6 py-4">
                        <p className="text-sm text-[var(--color-text)]">
@@ -460,7 +484,7 @@ export default function JobsListPage() {
                      {isAdmin && (
                        <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                          <button
-                           onClick={() => setConfirmTarget(job)}
+                           onClick={() => setConfirmTarget({ type: "delete", job })}
                            className="p-2 rounded-xl text-red-400 hover:text-red-500 hover:bg-red-500/10 transition"
                            title="Delete Job"
                          >
@@ -476,7 +500,7 @@ export default function JobsListPage() {
         </div>
         
         {/* Pagination Controls */}
-        {!isTableLoading && totalPages > 1 && (
+        {!isTableLoading && jobs.length > 0 && (
           <div className="px-6 py-4 border-t border-[var(--color-border)] flex items-center justify-between bg-[var(--color-bg)]">
             <p className="text-sm text-[var(--color-text-secondary)]">
               Showing{" "}
@@ -581,16 +605,22 @@ export default function JobsListPage() {
         </div>
       )}
 
-      {/* Delete Component Confirm Modal */}
+      {/* Delete/Status Confirm Modal */}
       {confirmTarget && (
         <ConfirmModal
           isOpen={true}
-          title="Delete Job"
-          message={`Are you sure you want to completely delete "${confirmTarget.title}"? This action cannot be undone and will permanently erase all associated stages and sessions.`}
-          confirmLabel="Delete Job"
-          variant="danger"
+          title={confirmTarget.type === "delete" ? "Delete Job" : "Update Job Status"}
+          message={
+            confirmTarget.type === "delete"
+              ? `Are you sure you want to completely delete "${confirmTarget.job.title}"? This action cannot be undone and will permanently erase all associated stages and sessions.`
+              : confirmTarget.newStatus === "CLOSED"
+              ? `Are you sure you want to close "${confirmTarget.job.title}"? Candidates will no longer be able to submit interviews for this job.`
+              : `Are you sure you want to change the status of "${confirmTarget.job.title}" to ${confirmTarget.newStatus}?`
+          }
+          confirmLabel={confirmTarget.type === "delete" ? "Delete Job" : "Update Status"}
+          variant={confirmTarget.type === "delete" || (confirmTarget.type === "status" && confirmTarget.newStatus === "CLOSED") ? "danger" : "warning"}
           isLoading={confirmBusy}
-          onConfirm={executeDelete}
+          onConfirm={executeConfirmedAction}
           onCancel={() => setConfirmTarget(null)}
         />
       )}
