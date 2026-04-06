@@ -80,7 +80,7 @@ const statusColors: Record<string, string> = {
 
 type ConfirmTarget =
   | { type: "unassign"; uid: string; name: string }
-  | { type: "closeJob" }
+  | { type: "statusJob"; newStatus: string }
   | { type: "deleteJob" }
   | { type: "deleteInterview"; id: string; title: string };
 
@@ -214,23 +214,7 @@ export default function JobDetailPage() {
   }, [orgId, jobId]);
 
   const handleStatusChange = async (newStatus: string) => {
-    // Intercept CLOSED — requires confirmation
-    if (newStatus === "CLOSED") {
-      setConfirmTarget({ type: "closeJob" });
-      return;
-    }
-    const result = await updateJobStatus(
-      orgId,
-      jobId,
-      newStatus as "DRAFT" | "ACTIVE" | "PAUSED" | "CLOSED",
-    );
-    if (result.success) {
-      toast.success("Status updated");
-      sessionStorage.setItem("jobsListStale", "true");
-      loadData();
-    } else {
-      toast.error(result.error ?? "Failed to update status");
-    }
+    setConfirmTarget({ type: "statusJob", newStatus });
   };
 
   const handleInterviewStatusToggle = async (interviewId: string, newStatus: string) => {
@@ -257,14 +241,14 @@ export default function JobDetailPage() {
       } else {
         toast.error(res.error ?? "Failed to unassign");
       }
-    } else if (confirmTarget.type === "closeJob") {
-      const res = await updateJobStatus(orgId, jobId, "CLOSED");
+    } else if (confirmTarget.type === "statusJob") {
+      const res = await updateJobStatus(orgId, jobId, confirmTarget.newStatus as any);
       if (res.success) {
-        toast.success("Job closed");
+        toast.success(`Job status updated to ${confirmTarget.newStatus}`);
         sessionStorage.setItem("jobsListStale", "true");
         loadData();
       } else {
-        toast.error(res.error ?? "Failed to close job");
+        toast.error(res.error ?? "Failed to update job status");
       }
     } else if (confirmTarget.type === "deleteJob") {
       const res = await deleteJob(orgId, jobId);
@@ -1263,7 +1247,7 @@ export default function JobDetailPage() {
             ? "Delete entire job?"
             : confirmTarget?.type === "deleteInterview"
             ? `Delete ${confirmTarget.title}?`
-            : "Close this job?"
+            : "Update Job Status"
         }
         message={
           confirmTarget?.type === "unassign"
@@ -1272,7 +1256,11 @@ export default function JobDetailPage() {
             ? "This will permanently delete the job, all its interviews, and all candidate sessions. This action cannot be undone."
             : confirmTarget?.type === "deleteInterview"
             ? "This will permanently delete the interview and all candidate sessions associated with it. This action cannot be undone."
-            : "Closing a job is a significant action. No new interviews can be created for a closed job."
+            : confirmTarget?.type === "statusJob" && confirmTarget.newStatus === "CLOSED"
+            ? "Are you sure you want to close this job? Candidates will no longer be able to submit interviews."
+            : confirmTarget?.type === "statusJob"
+            ? `Are you sure you want to change the status of this job to ${confirmTarget.newStatus}?`
+            : ""
         }
         confirmLabel={
           confirmTarget?.type === "unassign"
@@ -1280,9 +1268,9 @@ export default function JobDetailPage() {
             : confirmTarget?.type === "deleteJob" ||
               confirmTarget?.type === "deleteInterview"
             ? "Delete"
-            : "Close Job"
+            : "Update Status"
         }
-        variant={confirmTarget?.type === "unassign" ? "warning" : "danger"}
+        variant={confirmTarget?.type === "unassign" || (confirmTarget?.type === "statusJob" && confirmTarget.newStatus !== "CLOSED") ? "warning" : "danger"}
         isLoading={confirmBusy}
         onConfirm={executeConfirmedAction}
         onCancel={() => !confirmBusy && setConfirmTarget(null)}
