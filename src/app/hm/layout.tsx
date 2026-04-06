@@ -13,6 +13,7 @@ import { useAppSelector, useAppDispatch } from "@/store/hooks";
 import { setUser, clearUser } from "@/store/modules/auth/slice";
 import { toggleTheme } from "@/store/modules/theme/slice";
 import { checkSession, logoutUser } from "@/lib/actions/auth/actions";
+import { signOutClient } from "@/lib/firebase-client";
 
 export default function HMLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -41,6 +42,7 @@ export default function HMLayout({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleLogout = async () => {
+    await signOutClient();
     await logoutUser();
     dispatch(clearUser());
     router.replace("/login");
