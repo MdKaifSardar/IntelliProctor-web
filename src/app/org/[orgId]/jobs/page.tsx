@@ -1,15 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
 import {
   HiOutlinePlus,
   HiOutlineBriefcase,
-  HiOutlineClipboardCheck,
+  HiOutlineTrash,
+  HiSortAscending,
+  HiSortDescending,
+  HiSelector,
+  HiOutlineRefresh,
 } from "react-icons/hi";
 import { useAppSelector } from "@/store/hooks";
-import { listJobs, createJob } from "@/lib/actions/job/actions";
+import { listJobs, createJob, deleteJob } from "@/lib/actions/job/actions";
+import ConfirmModal from "@/components/ConfirmModal";
 import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
 import TableSkeleton from "@/components/ui/Skeleton/TableSkeleton";
 
@@ -21,6 +26,7 @@ interface Job {
   remote: boolean;
   status: string;
   interviewCount: number;
+  createdAt: string | null;
 }
 
 const statusColors: Record<string, string> = {
@@ -37,7 +43,25 @@ export default function JobsListPage() {
   const currentRole = useAppSelector((s) => s.organization.currentRole);
 
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isInitialLoad, setIsInitialLoad] = useState(true);
+  const [isTableLoading, setIsTableLoading] = useState(false);
+  const [isRevalidating, setIsRevalidating] = useState(false);
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [sortField, setSortField] = useState("created_at");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+
+  // SWR Caching Logic
+  const queryCache = useRef<Record<string, any>>({});
+  const activeFetchKey = useRef<string>("");
+
+  // Create Job Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newJobTitle, setNewJobTitle] = useState("");
   const [newJobDept, setNewJobDept] = useState("");
@@ -45,20 +69,159 @@ export default function JobsListPage() {
   const [newJobRemote, setNewJobRemote] = useState(false);
   const [createBusy, setCreateBusy] = useState(false);
 
+  // Delete Job modal target
+  const [confirmTarget, setConfirmTarget] = useState<Job | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
   const isAdmin = currentRole === "ORG_OWNER" || currentRole === "ORG_ADMIN";
 
-  const loadJobs = async () => {
-    setIsLoading(true);
-    const result = await listJobs(orgId);
-    if (result.success && result.data) {
-      setJobs(result.data);
+  const fetchJobs = async (
+    page: number = currentPage,
+    search: string = searchQuery,
+    status: string = statusFilter,
+    sField: string = sortField,
+    sDir: "asc" | "desc" = sortDirection,
+    forceRefresh: boolean = false,
+    fetchLimit: number = limit,
+  ) => {
+    const cacheKey = JSON.stringify({
+      page,
+      limit: fetchLimit,
+      search,
+      status,
+      sField,
+      sDir,
+    });
+    activeFetchKey.current = cacheKey;
+
+    if (!forceRefresh && queryCache.current[cacheKey]) {
+      const cached = queryCache.current[cacheKey];
+      setJobs(cached.items);
+      setTotalPages(cached.totalPages);
+      setTotalCount(cached.totalCount);
+      setCurrentPage(cached.currentPage);
+      setIsRevalidating(false);
+      setIsTableLoading(false);
+      setIsInitialLoad(false);
+      return; 
     }
-    setIsLoading(false);
+
+    if (forceRefresh) setIsRevalidating(true);
+    else setIsTableLoading(true);
+
+    const result = await listJobs(
+      orgId,
+      page,
+      fetchLimit,
+      search,
+      status,
+      sField,
+      sDir
+    );
+
+    if (activeFetchKey.current !== cacheKey) return;
+
+    if (result.success && result.data) {
+      queryCache.current[cacheKey] = result.data;
+      setJobs(result.data.items);
+      setTotalPages(result.data.totalPages);
+      setTotalCount(result.data.totalCount);
+      setCurrentPage(result.data.currentPage);
+    } else {
+       toast.error(result.error ?? "Failed to load jobs");
+    }
+    
+    setIsTableLoading(false);
+    setIsRevalidating(false);
+    setIsInitialLoad(false);
   };
 
   useEffect(() => {
-    loadJobs();
-  }, [orgId]);
+    const timer = setTimeout(() => {
+      let forceRefresh = false;
+      if (typeof window !== "undefined" && sessionStorage.getItem("jobsListStale") === "true") {
+        sessionStorage.removeItem("jobsListStale");
+        queryCache.current = {};
+        forceRefresh = true;
+      }
+
+      fetchJobs(
+        currentPage,
+        searchQuery,
+        statusFilter,
+        sortField,
+        sortDirection,
+        forceRefresh,
+        limit
+      );
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    currentPage,
+    limit,
+    searchQuery,
+    statusFilter,
+    sortField,
+    sortDirection,
+    orgId,
+  ]);
+
+  const handleSearchChange = (val: string) => {
+    setSearchQuery(val);
+    setCurrentPage(1);
+  };
+
+  const handleStatusFilterChange = (val: string) => {
+    setStatusFilter(val);
+    setCurrentPage(1);
+  };
+
+  const handleSort = (field: string) => {
+    if (sortField === field) {
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+    } else {
+      setSortField(field);
+      setSortDirection("desc");
+    }
+    setCurrentPage(1);
+  };
+
+  const handleRefresh = () => {
+    queryCache.current = {}; 
+    fetchJobs(
+      currentPage,
+      searchQuery,
+      statusFilter,
+      sortField,
+      sortDirection,
+      true, 
+      limit
+    );
+  };
+
+  const executeDelete = async () => {
+    if (!confirmTarget) return;
+    setConfirmBusy(true);
+    const res = await deleteJob(orgId, confirmTarget.id);
+    if (res.success) {
+      toast.success("Job deleted");
+      queryCache.current = {};
+      fetchJobs(
+        1,
+        searchQuery,
+        statusFilter,
+        sortField,
+        sortDirection,
+        true,
+        limit
+      );
+    } else {
+      toast.error(res.error ?? "Failed to delete job");
+    }
+    setConfirmBusy(false);
+    setConfirmTarget(null);
+  };
 
   const handleCreate = async () => {
     if (!newJobTitle.trim()) {
@@ -79,14 +242,28 @@ export default function JobsListPage() {
       setNewJobDept("");
       setNewJobLocation("");
       setNewJobRemote(false);
-      loadJobs();
+      
+      // Wipe cache and load securely
+      queryCache.current = {};
+      fetchJobs(1, searchQuery, statusFilter, sortField, sortDirection, true, limit);
     } else {
       toast.error(result.error ?? "Failed to create job");
     }
     setCreateBusy(false);
   };
 
-  if (isLoading) {
+  const renderSortIcon = (field: string) => {
+    if (sortField !== field) {
+      return <HiSelector className="w-4 h-4 text-[var(--color-text-secondary)] opacity-50" />;
+    }
+    return sortDirection === "asc" ? (
+      <HiSortAscending className="w-4 h-4 text-[var(--color-primary)]" />
+    ) : (
+      <HiSortDescending className="w-4 h-4 text-[var(--color-primary)]" />
+    );
+  };
+
+  if (isInitialLoad && isTableLoading) {
     return (
       <div className="pb-8">
         <PageHeaderSkeleton />
@@ -102,73 +279,236 @@ export default function JobsListPage() {
         <div>
           <h1 className="text-2xl font-bold text-[var(--color-text)]">Jobs</h1>
           <p className="text-[var(--color-text-secondary)] mt-1">
-            {jobs.length} job{jobs.length !== 1 ? "s" : ""}
+            {totalCount} job{totalCount !== 1 ? "s" : ""}
           </p>
         </div>
-        {isAdmin && (
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-medium text-sm hover:from-indigo-600 hover:to-violet-700 transition"
-          >
-            <HiOutlinePlus className="w-4 h-4" />
-            New Job
-          </button>
-        )}
-      </div>
-
-      {/* Jobs Grid */}
-      {jobs.length === 0 ? (
-        <div className="text-center py-16">
-          <HiOutlineBriefcase className="w-12 h-12 text-[var(--color-text-secondary)] mx-auto mb-3 opacity-50" />
-          <p className="text-[var(--color-text-secondary)]">No jobs yet</p>
+        <div className="flex gap-2">
+           <button
+             onClick={handleRefresh}
+             disabled={isRevalidating}
+             className="p-2.5 rounded-xl border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)] disabled:opacity-50 transition"
+             title="Refresh Data"
+           >
+             <HiOutlineRefresh
+               className={`w-4 h-4 ${isRevalidating ? "animate-spin" : ""}`}
+             />
+           </button>
           {isAdmin && (
             <button
               onClick={() => setShowCreateModal(true)}
-              className="mt-4 text-[var(--color-primary)] hover:underline text-sm font-medium"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-medium text-sm hover:from-indigo-600 hover:to-violet-700 transition"
             >
-              Create your first job
+              <HiOutlinePlus className="w-4 h-4" />
+              New Job
             </button>
           )}
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {jobs.map((job) => (
-            <button
-              key={job.id}
-              onClick={() => router.push(`/org/${orgId}/jobs/${job.id}`)}
-              className="text-left bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 hover:border-[var(--color-primary)]/40 transition group"
-            >
-              <div className="flex items-start justify-between mb-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500/10 to-violet-500/10 flex items-center justify-center">
-                  <HiOutlineBriefcase className="w-5 h-5 text-indigo-500" />
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                    statusColors[job.status] ?? statusColors.DRAFT
-                  }`}
-                >
-                  {job.status}
-                </span>
-              </div>
-              <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition mb-1">
-                {job.title}
-              </h3>
-              <p className="text-sm text-[var(--color-text-secondary)] mb-3">
-                {[job.department, job.location, job.remote && "Remote"]
-                  .filter(Boolean)
-                  .join(" · ") || "No details"}
-              </p>
-              <div className="flex items-center gap-1 text-xs text-[var(--color-text-secondary)]">
-                <HiOutlineClipboardCheck className="w-3.5 h-3.5" />
-                {job.interviewCount} interview
-                {job.interviewCount !== 1 ? "s" : ""}
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
+      </div>
 
-      {/* Create Modal */}
+      <div className="flex flex-col md:flex-row gap-4 mb-6">
+        <div className="flex-1">
+          <input
+            type="text"
+            placeholder="Search jobs..."
+            value={searchQuery}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+          />
+        </div>
+        <div className="flex items-center gap-3">
+          <select
+            value={statusFilter}
+            onChange={(e) => handleStatusFilterChange(e.target.value)}
+            className="px-4 py-2.5 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+          >
+            <option value="ALL">All Status</option>
+            <option value="ACTIVE">Active</option>
+            <option value="PAUSED">Paused</option>
+            <option value="DRAFT">Draft</option>
+            <option value="CLOSED">Closed</option>
+          </select>
+          <select
+            value={limit}
+            onChange={(e) => {
+              setLimit(Number(e.target.value));
+              setCurrentPage(1);
+            }}
+            className="px-4 py-2.5 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+          >
+            <option value={10}>10 per page</option>
+            <option value={20}>20 per page</option>
+            <option value={50}>50 per page</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="border border-[var(--color-border)] rounded-2xl overflow-hidden bg-[var(--color-bg-secondary)]">
+        <div className="overflow-x-auto min-h-[400px]">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)]/50">
+                <th
+                  onClick={() => handleSort("title")}
+                  className="px-6 py-4 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition group"
+                >
+                  <div className="flex items-center gap-2">
+                    Job Base
+                    {renderSortIcon("title")}
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort("department")}
+                  className="px-6 py-4 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition group"
+                >
+                  <div className="flex items-center gap-2">
+                    Location
+                    {renderSortIcon("department")}
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort("status")}
+                  className="px-6 py-4 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition group"
+                >
+                  <div className="flex items-center gap-2">
+                    Status
+                    {renderSortIcon("status")}
+                  </div>
+                </th>
+                <th className="px-6 py-4 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                  <div className="flex items-center gap-2">
+                    Stages
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort("created_at")}
+                  className="px-6 py-4 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition group"
+                >
+                  <div className="flex items-center gap-2">
+                    Created At
+                    {renderSortIcon("created_at")}
+                  </div>
+                </th>
+                {isAdmin && (
+                  <th className="px-6 py-4 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider text-right">
+                    Actions
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--color-border)]">
+              {isTableLoading ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-12 text-center text-sm text-[var(--color-text-secondary)]">
+                    <svg className="animate-spin h-6 w-6 text-[var(--color-primary)] mx-auto mb-3" viewBox="0 0 24 24" fill="none">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                    </svg>
+                    Loading jobs...
+                  </td>
+                </tr>
+              ) : jobs.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-12 text-center">
+                    <HiOutlineBriefcase className="w-10 h-10 text-[var(--color-text-secondary)] mx-auto mb-3 opacity-50" />
+                    <p className="text-[var(--color-text-secondary)]">
+                      {searchQuery || statusFilter !== "ALL"
+                        ? "No jobs found matching your filters"
+                        : "No jobs generated yet"}
+                    </p>
+                  </td>
+                </tr>
+              ) : (
+                jobs.map((job) => (
+                  <tr
+                    key={job.id}
+                    onClick={() => router.push(`/org/${orgId}/jobs/${job.id}`)}
+                    className="hover:bg-[var(--color-bg-tertiary)] transition cursor-pointer group"
+                  >
+                     <td className="px-6 py-4">
+                       <p className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
+                         {job.title}
+                       </p>
+                     </td>
+                     <td className="px-6 py-4">
+                       <p className="text-sm text-[var(--color-text-secondary)]">
+                         {[job.department, job.location, job.remote && "Remote"]
+                           .filter(Boolean)
+                           .join(" · ") || "No details"}
+                       </p>
+                     </td>
+                     <td className="px-6 py-4">
+                       <span
+                         className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide uppercase ${
+                           statusColors[job.status] ?? statusColors.DRAFT
+                         }`}
+                       >
+                         {job.status}
+                       </span>
+                     </td>
+                     <td className="px-6 py-4">
+                       <p className="text-sm text-[var(--color-text)]">
+                         {job.interviewCount} interiew{job.interviewCount !== 1 ? "s" : ""}
+                       </p>
+                     </td>
+                     <td className="px-6 py-4">
+                       <p className="text-sm text-[var(--color-text-secondary)]">
+                         {job.createdAt ? new Date(job.createdAt).toLocaleDateString("en-IN", {
+                            year: "numeric", month: "short", day: "numeric"
+                         }) : "N/A"}
+                       </p>
+                     </td>
+                     {isAdmin && (
+                       <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                         <button
+                           onClick={() => setConfirmTarget(job)}
+                           className="p-2 rounded-xl text-red-400 hover:text-red-500 hover:bg-red-500/10 transition"
+                           title="Delete Job"
+                         >
+                           <HiOutlineTrash className="w-5 h-5" />
+                         </button>
+                       </td>
+                     )}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        
+        {/* Pagination Controls */}
+        {!isTableLoading && totalPages > 1 && (
+          <div className="px-6 py-4 border-t border-[var(--color-border)] flex items-center justify-between bg-[var(--color-bg)]">
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              Showing{" "}
+              <span className="font-medium text-[var(--color-text)]">
+                {Math.min((currentPage - 1) * limit + 1, totalCount)}
+              </span>{" "}
+              to{" "}
+              <span className="font-medium text-[var(--color-text)]">
+                {Math.min(currentPage * limit, totalCount)}
+              </span>{" "}
+              of <span className="font-medium text-[var(--color-text)]">{totalCount}</span> jobs
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="px-4 py-2 rounded-xl border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-50 disabled:cursor-not-allowed transition"
+              >
+                Previous
+              </button>
+              <button
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="px-4 py-2 rounded-xl border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-50 disabled:cursor-not-allowed transition"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 w-full max-w-md shadow-xl">
@@ -239,6 +579,20 @@ export default function JobsListPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Delete Component Confirm Modal */}
+      {confirmTarget && (
+        <ConfirmModal
+          isOpen={true}
+          title="Delete Job"
+          message={`Are you sure you want to completely delete "${confirmTarget.title}"? This action cannot be undone and will permanently erase all associated stages and sessions.`}
+          confirmLabel="Delete Job"
+          variant="danger"
+          isLoading={confirmBusy}
+          onConfirm={executeDelete}
+          onCancel={() => setConfirmTarget(null)}
+        />
       )}
     </div>
   );
