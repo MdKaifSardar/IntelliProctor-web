@@ -10,7 +10,7 @@ import {
   HiOutlineEye,
   HiOutlineEyeOff,
 } from "react-icons/hi";
-import { signIn, signInWithGoogle } from "@/lib/firebase-client";
+import { signIn, signInWithGoogle, signOutClient } from "@/lib/firebase-client";
 import { checkSession, loginUser } from "@/lib/actions/auth/actions";
 import { useAppDispatch } from "@/store/hooks";
 import { setUser } from "@/store/modules/auth/slice";
@@ -39,6 +39,7 @@ export default function LoginPage() {
           router.replace("/dashboard");
         }
       } else {
+        await signOutClient();
         setIsLoading(false);
       }
     })();
