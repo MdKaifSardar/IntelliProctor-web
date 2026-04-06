@@ -195,6 +195,7 @@ export default function JobDetailPage() {
     const res = await assignManager(orgId, jobId, managerUid);
     if (res.success) {
       toast.success("Manager assigned");
+      sessionStorage.setItem("jobsListStale", "true");
       loadData();
     } else {
       toast.error(res.error ?? "Failed to assign");
@@ -225,6 +226,7 @@ export default function JobDetailPage() {
     );
     if (result.success) {
       toast.success("Status updated");
+      sessionStorage.setItem("jobsListStale", "true");
       loadData();
     } else {
       toast.error(result.error ?? "Failed to update status");
@@ -250,6 +252,7 @@ export default function JobDetailPage() {
       const res = await unassignManager(orgId, jobId, confirmTarget.uid);
       if (res.success) {
         toast.success("Manager unassigned");
+        sessionStorage.setItem("jobsListStale", "true");
         loadData();
       } else {
         toast.error(res.error ?? "Failed to unassign");
@@ -258,6 +261,7 @@ export default function JobDetailPage() {
       const res = await updateJobStatus(orgId, jobId, "CLOSED");
       if (res.success) {
         toast.success("Job closed");
+        sessionStorage.setItem("jobsListStale", "true");
         loadData();
       } else {
         toast.error(res.error ?? "Failed to close job");
@@ -266,6 +270,7 @@ export default function JobDetailPage() {
       const res = await deleteJob(orgId, jobId);
       if (res.success) {
         toast.success("Job deleted");
+        sessionStorage.setItem("jobsListStale", "true");
         router.push(`/org/${orgId}/jobs`);
         return; // Navigation handled
       } else {
@@ -318,6 +323,7 @@ export default function JobDetailPage() {
     });
     if (result.success) {
       toast.success("Interview created");
+      sessionStorage.setItem("jobsListStale", "true");
       setShowCreateInterview(false);
       setNewInterviewTitle("");
       setNewInterviewStart("");
@@ -369,6 +375,7 @@ export default function JobDetailPage() {
     const res = await removeInterviewFromPipeline(orgId, jobId, interviewId);
     if (res.success) {
       toast.success("Removed from pipeline");
+      sessionStorage.setItem("jobsListStale", "true");
     } else {
       toast.error(res.error ?? "Failed to remove");
       loadData(); // restore truth from server
@@ -396,6 +403,7 @@ export default function JobDetailPage() {
     const res = await updateJobPipeline(orgId, jobId, newIds);
     if (res.success) {
       toast.success("Added to pipeline");
+      sessionStorage.setItem("jobsListStale", "true");
     } else {
       toast.error(res.error ?? "Failed to add to pipeline");
       loadData(); // restore truth from server

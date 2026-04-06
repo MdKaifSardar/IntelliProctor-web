@@ -63,11 +63,25 @@ interface JobListItem {
   assignedManagers: string[];
   interviewCount: number;
   stageIds: string[];
+  createdAt: string | null;
+}
+
+export interface PaginatedJobs {
+  items: JobListItem[];
+  totalCount: number;
+  totalPages: number;
+  currentPage: number;
 }
 
 export async function listJobs(
   orgId: string,
-): Promise<ActionResult<JobListItem[]>> {
+  page: number = 1,
+  limit: number = 10,
+  search: string = "",
+  statusFilter: string = "ALL",
+  sortField: string = "created_at",
+  sortDirection: "asc" | "desc" = "desc",
+): Promise<ActionResult<PaginatedJobs>> {
   try {
     const { uid, role } = await requireRole(orgId, [
       "ORG_OWNER",
@@ -75,7 +89,8 @@ export async function listJobs(
       "HIRING_MANAGER",
     ]);
 
-    let query = adminDb
+    // 1. Fetch base metadata without heavy counts
+    const query = adminDb
       .collection(`organizations/${orgId}/jobs`)
       .select(
         "title",
@@ -90,21 +105,15 @@ export async function listJobs(
       .orderBy("created_at", "desc");
 
     const jobsSnap = await query.get();
-    const jobs: JobListItem[] = [];
+    let jobs: any[] = [];
 
     for (const doc of jobsSnap.docs) {
       const data = doc.data();
 
-      // Hiring managers only see assigned jobs
+      // Enforce hiring manager roles instantly
       if (role === "HIRING_MANAGER" && !data.assigned_managers?.includes(uid)) {
         continue;
       }
-
-      // Count interviews under this job
-      const interviewsSnap = await adminDb
-        .collection(`organizations/${orgId}/jobs/${doc.id}/interviews`)
-        .count()
-        .get();
 
       jobs.push({
         id: doc.id,
@@ -114,12 +123,86 @@ export async function listJobs(
         remote: data.remote ?? false,
         status: data.status,
         assignedManagers: data.assigned_managers ?? [],
-        interviewCount: interviewsSnap.data().count,
         stageIds: data.stage_ids ?? [],
+        created_at: data.created_at?.toDate?.()?.toISOString?.() ?? null,
       });
     }
 
-    return { success: true, data: jobs };
+    // 2. Filter by Status
+    if (statusFilter !== "ALL") {
+      jobs = jobs.filter((j) => j.status === statusFilter);
+    }
+
+    // 3. Filter by Search (Case-insensitive across title, department, location)
+    if (search.trim() !== "") {
+      const q = search.toLowerCase().trim();
+      jobs = jobs.filter(
+        (j) =>
+          j.title.toLowerCase().includes(q) ||
+          j.department.toLowerCase().includes(q) ||
+          j.location.toLowerCase().includes(q),
+      );
+    }
+
+    // 4. Memory-Sorting the extracted structures efficiently
+    jobs.sort((a, b) => {
+      let valA: any = a[sortField];
+      let valB: any = b[sortField];
+
+      if (valA === null && valB !== null) return 1;
+      if (valA !== null && valB === null) return -1;
+      if (valA === null && valB === null) return 0;
+
+      if (typeof valA === "string" && typeof valB === "string") {
+        return sortDirection === "asc"
+          ? valA.localeCompare(valB)
+          : valB.localeCompare(valA);
+      }
+
+      if (valA < valB) return sortDirection === "asc" ? -1 : 1;
+      if (valA > valB) return sortDirection === "asc" ? 1 : -1;
+      return 0;
+    });
+
+    // 5. Paginate explicitly on the resulting subset BEFORE fetching DB counts
+    const totalCount = jobs.length;
+    const totalPages = Math.ceil(totalCount / limit);
+    const validPage = Math.max(1, Math.min(page, totalPages || 1));
+    const startIndex = (validPage - 1) * limit;
+    const paginatedItems = jobs.slice(startIndex, startIndex + limit);
+
+    // 6. Execute highly restricted, optimized `.count()` operations ONLY on payload data natively
+    const finalItems: JobListItem[] = await Promise.all(
+      paginatedItems.map(async (jobDoc) => {
+        const interviewsSnap = await adminDb
+          .collection(`organizations/${orgId}/jobs/${jobDoc.id}/interviews`)
+          .count()
+          .get();
+
+        return {
+          id: jobDoc.id,
+          title: jobDoc.title,
+          department: jobDoc.department,
+          location: jobDoc.location,
+          remote: jobDoc.remote,
+          status: jobDoc.status,
+          assignedManagers: jobDoc.assignedManagers,
+          interviewCount: interviewsSnap.data().count,
+          stageIds: jobDoc.stageIds,
+          createdAt: jobDoc.created_at,
+        };
+      }),
+    );
+
+    return {
+      success: true,
+      data: {
+        items: finalItems,
+        totalCount,
+        totalPages,
+        currentPage: validPage,
+      },
+    };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to list jobs";
     return { success: false, error: msg };
@@ -176,6 +259,7 @@ export async function getJob(
         interviewCount: interviewsSnap.data().count,
         stageIds,
         createdBy: data.created_by,
+        createdAt: data.created_at?.toDate?.()?.toISOString?.() ?? null,
       },
     };
   } catch (err) {
