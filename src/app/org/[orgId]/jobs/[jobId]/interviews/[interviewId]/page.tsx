@@ -830,27 +830,33 @@ export default function InterviewDetailPage() {
       label: "Alert Cooldown",
       value: `${interview.config.alert_cooldown ?? 2}s`,
     },
-    {
-      icon: HiOutlineShieldCheck,
-      label: "Risk Weights",
-      value: interview.config.risk_weights
-        ? Object.entries(interview.config.risk_weights)
-            .filter(([k]) => {
-              if (k.includes("face") || k === "gaze" || k === "multiple_faces" || k === "no_face") {
-                return am.includes("face");
-              }
-              if (k === "audio") {
-                return am.includes("audio");
-              }
-              if (k === "phone" || k === "headphone") {
-                return am.includes("object");
-              }
-              return true;
-            })
-            .map(([k, v]) => `${k.replace("_", " ")}: ${v}`)
-            .join(", ")
-        : "Standard",
-    },
+    // Only show Risk Weights if at least one returned weight string is valid to prevent empty rendering
+    ...( (() => {
+      if (!interview.config.risk_weights) return [];
+      const weightsStr = Object.entries(interview.config.risk_weights)
+        .filter(([k]) => {
+          if (k.includes("face") || k === "gaze" || k === "multiple_faces" || k === "no_face") {
+            return am.includes("face");
+          }
+          if (k === "audio") {
+            return am.includes("audio");
+          }
+          if (k === "phone" || k === "headphone") {
+            return am.includes("object");
+          }
+          return true;
+        })
+        .map(([k, v]) => `${k.replace("_", " ")}: ${v}`)
+        .join(", ");
+        
+      return weightsStr ? [
+        {
+          icon: HiOutlineShieldCheck,
+          label: "Risk Weights",
+          value: weightsStr,
+        }
+      ] : [];
+    })() )
   ] : [];
 
   return (
