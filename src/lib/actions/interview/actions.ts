@@ -22,7 +22,7 @@ interface InterviewConfig {
 
   // Audio
   audio_enabled: boolean;
-  noise_sensitivity: number; // 0.005–0.05
+  noise_sensitivity: number; // 0.001–0.05
 
   // Face & gaze
   gaze_sensitivity: number; // 0.1–0.4
@@ -344,7 +344,7 @@ function validateConfig(
   if (raw.noise_sensitivity !== undefined) {
     if (typeof raw.noise_sensitivity !== "number")
       throw new Error("noise_sensitivity must be a number");
-    validated.noise_sensitivity = clamp(raw.noise_sensitivity, 0.005, 0.05);
+    validated.noise_sensitivity = clamp(raw.noise_sensitivity, 0.001, 0.05);
   }
   if (raw.gaze_sensitivity !== undefined) {
     if (typeof raw.gaze_sensitivity !== "number")

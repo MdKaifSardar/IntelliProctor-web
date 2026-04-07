@@ -134,7 +134,7 @@ export default function InterviewDetailPage() {
   const [limit, setLimit] = useState(10);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [sortField, setSortField] = useState("startedAt");
+  const [sortField, setSortField] = useState("createdAt");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -1309,9 +1309,9 @@ export default function InterviewDetailPage() {
                   </div>
                   <input
                     type="range"
-                    min="0.005"
+                    min="0.001"
                     max="0.05"
-                    step="0.005"
+                    step="0.001"
                     value={editNoiseSens}
                     onChange={(e) => setEditNoiseSens(parseFloat(e.target.value))}
                     disabled={!editModules.includes("audio")}
