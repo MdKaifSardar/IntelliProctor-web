@@ -1040,9 +1040,9 @@ export default function JobDetailPage() {
                       </div>
                       <input
                         type="range"
-                        min="0.005"
+                        min="0.001"
                         max="0.05"
-                        step="0.005"
+                        step="0.001"
                         value={cfgNoiseSensitivity}
                         disabled={!cfgActiveModules.includes("audio")}
                         onChange={(e) =>
