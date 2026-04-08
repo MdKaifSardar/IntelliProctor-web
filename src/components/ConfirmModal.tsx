@@ -111,6 +111,14 @@ export default function ConfirmModal({
     ? "bg-red-600 hover:bg-red-700 focus:ring-red-500"
     : "bg-yellow-600 hover:bg-yellow-700 focus:ring-yellow-500";
 
+  const maxWidthClasses = {
+    sm: "max-w-sm",
+    md: "max-w-md",
+    lg: "max-w-lg",
+    xl: "max-w-xl",
+    "2xl": "max-w-2xl",
+  };
+
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm"
@@ -122,7 +130,7 @@ export default function ConfirmModal({
     >
       <div
         ref={modalRef}
-        className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 w-full max-w-${maxWidth} shadow-2xl mx-4 animate-in`}
+        className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 w-full ${maxWidthClasses[maxWidth]} shadow-2xl mx-4 animate-in`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close button */}
