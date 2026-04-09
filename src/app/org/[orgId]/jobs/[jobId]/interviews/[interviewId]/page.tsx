@@ -16,6 +16,7 @@ import {
   HiOutlinePlus,
   HiOutlineUpload,
   HiOutlineX,
+  HiOutlineDocumentText,
   HiOutlineExclamationCircle,
   HiOutlineRefresh,
   HiOutlineTrash,
@@ -44,12 +45,10 @@ import {
   notifyCandidates,
 } from "@/lib/actions/candidate/actions";
 import { parseCandidateCSV } from "@/lib/utils/csv";
-import QuestionManager from "@/components/QuestionManager";
 import ConfirmModal from "@/components/ConfirmModal";
 import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
 import StatsSkeleton from "@/components/ui/Skeleton/StatsSkeleton";
 import TableSkeleton from "@/components/ui/Skeleton/TableSkeleton";
-import QuestionsSkeleton from "@/components/ui/Skeleton/QuestionsSkeleton";
 
 interface InterviewDetail {
   id: string;
@@ -1398,16 +1397,30 @@ export default function InterviewDetailPage() {
       </div>
       </>)}
 
-      {/* Parallel Components (Questions Manager & Candidates Table) */}
-      <div className={`mb-8 ${!interview ? 'opacity-50 pointer-events-none' : 'transition-opacity duration-500'}`}>
-        <QuestionManager
-          orgId={orgId}
-          jobId={jobId}
-          interviewId={interviewId}
-          isLocked={
-            !interview ? true : (interview.status === "COMPLETED" || interview.status === "ARCHIVED")
-          }
-        />
+      {/* Interview Content Section */}
+      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8 hover:shadow-md transition-shadow">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-xl bg-[var(--color-primary)]/10 flex items-center justify-center shrink-0">
+              <HiOutlineDocumentText className="w-6 h-6 text-[var(--color-primary)]" />
+            </div>
+            <div>
+              <h2 className="text-lg font-semibold text-[var(--color-text)]">
+                Interview Content
+              </h2>
+              <p className="text-sm text-[var(--color-text-secondary)] mt-1 max-w-xl">
+                View and manage the automated assessment questions, programming tasks, and multiple-choice questions for this interview.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => router.push(`/org/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`)}
+            className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl border border-[var(--color-primary)]/20 bg-[var(--color-primary)]/5 text-[var(--color-primary)] font-semibold text-sm hover:bg-[var(--color-primary)] hover:text-white transition duration-300 w-full sm:w-auto"
+          >
+            <HiOutlineEye className="w-4 h-4" />
+            Manage Questions
+          </button>
+        </div>
       </div>
 
       {/* Candidates Section */}
