@@ -1,3 +1,4 @@
+// This component handles the detailed view and management of a specific interview.
 "use client";
 
 import { useEffect, useState, useRef } from "react";
@@ -391,7 +392,10 @@ export default function InterviewDetailPage() {
   useEffect(() => {
     const timer = setTimeout(() => {
       let forceRefresh = false;
-      if (typeof window !== "undefined" && sessionStorage.getItem("candidateListStale") === "true") {
+      if (
+        typeof window !== "undefined" &&
+        sessionStorage.getItem("candidateListStale") === "true"
+      ) {
         sessionStorage.removeItem("candidateListStale");
         queryCache.current = {};
         forceRefresh = true;
@@ -404,7 +408,7 @@ export default function InterviewDetailPage() {
         sortField,
         sortDirection,
         forceRefresh,
-        limit
+        limit,
       );
     }, 300);
     return () => clearTimeout(timer);
@@ -608,11 +612,15 @@ export default function InterviewDetailPage() {
     const config = interview.config || {};
     setEditModules(config.active_modules ?? defaults.active_modules);
     setEditForbidden(config.forbidden_objects ?? defaults.forbidden_objects);
-    setEditConfidence(config.confidence_threshold ?? defaults.confidence_threshold);
+    setEditConfidence(
+      config.confidence_threshold ?? defaults.confidence_threshold,
+    );
     setEditAudioEnabled(config.audio_enabled ?? defaults.audio_enabled);
     setEditNoiseSens(config.noise_sensitivity ?? defaults.noise_sensitivity);
     setEditGazeSens(config.gaze_sensitivity ?? defaults.gaze_sensitivity);
-    setEditFaceTimeout(config.face_absence_timeout ?? defaults.face_absence_timeout);
+    setEditFaceTimeout(
+      config.face_absence_timeout ?? defaults.face_absence_timeout,
+    );
     setEditAlertCooldown(config.alert_cooldown ?? defaults.alert_cooldown);
     setEditTimeLimit(config.time_limit_minutes ?? defaults.time_limit_minutes);
     setEditWeights({
@@ -774,89 +782,105 @@ export default function InterviewDetailPage() {
 
   // Deferred config mapping to prevent crashing while interview is actively downloading
   const am = interview?.config?.active_modules || [];
-  const configItems = interview ? [
-    {
-      icon: HiOutlineCog,
-      label: "Active Modules",
-      value: am.length > 0 ? am.join(", ").toUpperCase() : "None",
-    },
-    // Only show if Object Detection is On
-    ...(am.includes("object") ? [
-      {
-        icon: HiOutlineDeviceMobile,
-        label: "Forbidden Objects",
-        value: interview.config.forbidden_objects?.length > 0
-          ? interview.config.forbidden_objects.join(", ")
-          : "None",
-      },
-      {
-        icon: HiOutlineShieldCheck,
-        label: "Confidence Threshold",
-        value: `${((interview.config.confidence_threshold || 0.5) * 100).toFixed(0)}%`,
-      },
-    ] : []),
-    // Only show if Face Detection is On
-    ...(am.includes("face") ? [
-      {
-        icon: HiOutlineEye,
-        label: "Gaze Sensitivity",
-        value: (interview.config.gaze_sensitivity ?? 0.20).toFixed(2),
-      },
-      {
-        icon: HiOutlineClock,
-        label: "Face Absence Timeout",
-        value: `${interview.config.face_absence_timeout ?? 5}s`,
-      },
-    ] : []),
-    // Audio
-    ...(am.includes("audio") ? [
-      {
-        icon: HiOutlineVolumeUp,
-        label: "Audio Monitoring",
-        value: interview.config.audio_enabled
-            ? `On (sensitivity: ${(interview.config.noise_sensitivity ?? 0.01).toFixed(3)})`
-            : "Off",
-      },
-    ] : []),
-    // Universal settings
-    {
-      icon: HiOutlineClock,
-      label: "Time Limit",
-      value: `${interview.config.time_limit_minutes ?? 60} mins`,
-    },
-    {
-      icon: HiOutlineExclamationCircle,
-      label: "Alert Cooldown",
-      value: `${interview.config.alert_cooldown ?? 2}s`,
-    },
-    // Only show Risk Weights if at least one returned weight string is valid to prevent empty rendering
-    ...( (() => {
-      if (!interview.config.risk_weights) return [];
-      const weightsStr = Object.entries(interview.config.risk_weights)
-        .filter(([k]) => {
-          if (k.includes("face") || k === "gaze" || k === "multiple_faces" || k === "no_face") {
-            return am.includes("face");
-          }
-          if (k === "audio") {
-            return am.includes("audio");
-          }
-          if (k === "phone" || k === "headphone") {
-            return am.includes("object");
-          }
-          return true;
-        })
-        .map(([k, v]) => `${k.replace("_", " ")}: ${v}`)
-        .join(", ");
-        
-      return weightsStr ? [
+  const configItems = interview
+    ? [
         {
-          icon: HiOutlineShieldCheck,
-          label: "Risk Weights",
-          value: weightsStr,
-        }
-      ] : [];
-    })() )
-  ] : [];
+          icon: HiOutlineCog,
+          label: "Active Modules",
+          value: am.length > 0 ? am.join(", ").toUpperCase() : "None",
+        },
+        // Only show if Object Detection is On
+        ...(am.includes("object")
+          ? [
+              {
+                icon: HiOutlineDeviceMobile,
+                label: "Forbidden Objects",
+                value:
+                  interview.config.forbidden_objects?.length > 0
+                    ? interview.config.forbidden_objects.join(", ")
+                    : "None",
+              },
+              {
+                icon: HiOutlineShieldCheck,
+                label: "Confidence Threshold",
+                value: `${((interview.config.confidence_threshold || 0.5) * 100).toFixed(0)}%`,
+              },
+            ]
+          : []),
+        // Only show if Face Detection is On
+        ...(am.includes("face")
+          ? [
+              {
+                icon: HiOutlineEye,
+                label: "Gaze Sensitivity",
+                value: (interview.config.gaze_sensitivity ?? 0.2).toFixed(2),
+              },
+              {
+                icon: HiOutlineClock,
+                label: "Face Absence Timeout",
+                value: `${interview.config.face_absence_timeout ?? 5}s`,
+              },
+            ]
+          : []),
+        // Audio
+        ...(am.includes("audio")
+          ? [
+              {
+                icon: HiOutlineVolumeUp,
+                label: "Audio Monitoring",
+                value: interview.config.audio_enabled
+                  ? `On (sensitivity: ${(interview.config.noise_sensitivity ?? 0.01).toFixed(3)})`
+                  : "Off",
+              },
+            ]
+          : []),
+        // Universal settings
+        {
+          icon: HiOutlineClock,
+          label: "Time Limit",
+          value: `${interview.config.time_limit_minutes ?? 60} mins`,
+        },
+        {
+          icon: HiOutlineExclamationCircle,
+          label: "Alert Cooldown",
+          value: `${interview.config.alert_cooldown ?? 2}s`,
+        },
+        // Only show Risk Weights if at least one returned weight string is valid to prevent empty rendering
+        ...(() => {
+          if (!interview.config.risk_weights) return [];
+          const weightsStr = Object.entries(interview.config.risk_weights)
+            .filter(([k]) => {
+              if (
+                k.includes("face") ||
+                k === "gaze" ||
+                k === "multiple_faces" ||
+                k === "no_face"
+              ) {
+                return am.includes("face");
+              }
+              if (k === "audio") {
+                return am.includes("audio");
+              }
+              if (k === "phone" || k === "headphone") {
+                return am.includes("object");
+              }
+              return true;
+            })
+            .map(([k, v]) => `${k.replace("_", " ")}: ${v}`)
+            .join(", ");
+
+          return weightsStr
+            ? [
+                {
+                  icon: HiOutlineShieldCheck,
+                  label: "Risk Weights",
+                  value: weightsStr,
+                },
+              ]
+            : [];
+        })(),
+      ]
+    : [];
 
   return (
     <div className="pb-8">
@@ -877,58 +901,46 @@ export default function InterviewDetailPage() {
         </>
       ) : (
         <>
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-8">
-        <div className="flex-1 min-w-0">
-          {isEditing ? (
-            <input
-              type="text"
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-              className="text-2xl font-bold text-[var(--color-text)] bg-transparent border-b-2 border-[var(--color-primary)] outline-none w-full pb-1 mb-2"
-            />
-          ) : (
-            <h1 className="text-2xl font-bold text-[var(--color-text)]">
-              {interview.title}
-            </h1>
-          )}
+          {/* Header */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-8">
+            <div className="flex-1 min-w-0">
+              {isEditing ? (
+                <input
+                  type="text"
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="text-2xl font-bold text-[var(--color-text)] bg-transparent border-b-2 border-[var(--color-primary)] outline-none w-full pb-1 mb-2"
+                />
+              ) : (
+                <h1 className="text-2xl font-bold text-[var(--color-text)]">
+                  {interview.title}
+                </h1>
+              )}
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-sm text-[var(--color-text-secondary)]">
-            {isEditing ? (
-              <div className="flex items-center gap-2 flex-wrap">
-                <HiOutlineCalendar className="w-4 h-4" />
-                <input
-                  type="datetime-local"
-                  value={editStart}
-                  onChange={(e) => setEditStart(e.target.value)}
-                  className="px-2 py-1 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
-                />
-                <span>—</span>
-                <input
-                  type="datetime-local"
-                  value={editEnd}
-                  onChange={(e) => setEditEnd(e.target.value)}
-                  className="px-2 py-1 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
-                />
-              </div>
-            ) : (
-              <>
-                {interview.scheduledStart && (
-                  <span className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-sm text-[var(--color-text-secondary)]">
+                {isEditing ? (
+                  <div className="flex items-center gap-2 flex-wrap">
                     <HiOutlineCalendar className="w-4 h-4" />
-                    {new Date(interview.scheduledStart).toLocaleString(
-                      "en-GB",
-                      {
-                        day: "2-digit",
-                        month: "2-digit",
-                        year: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      },
-                    )}{" "}
-                    —{" "}
-                    {interview.scheduledEnd
-                      ? new Date(interview.scheduledEnd).toLocaleString(
+                    <input
+                      type="datetime-local"
+                      value={editStart}
+                      onChange={(e) => setEditStart(e.target.value)}
+                      className="px-2 py-1 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+                    />
+                    <span>—</span>
+                    <input
+                      type="datetime-local"
+                      value={editEnd}
+                      onChange={(e) => setEditEnd(e.target.value)}
+                      className="px-2 py-1 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+                    />
+                  </div>
+                ) : (
+                  <>
+                    {interview.scheduledStart && (
+                      <span className="flex items-center gap-1">
+                        <HiOutlineCalendar className="w-4 h-4" />
+                        {new Date(interview.scheduledStart).toLocaleString(
                           "en-GB",
                           {
                             day: "2-digit",
@@ -937,465 +949,501 @@ export default function InterviewDetailPage() {
                             hour: "2-digit",
                             minute: "2-digit",
                           },
-                        )
-                      : "Open"}
-                  </span>
+                        )}{" "}
+                        —{" "}
+                        {interview.scheduledEnd
+                          ? new Date(interview.scheduledEnd).toLocaleString(
+                              "en-GB",
+                              {
+                                day: "2-digit",
+                                month: "2-digit",
+                                year: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              },
+                            )
+                          : "Open"}
+                      </span>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-            <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
-              <HiOutlineUsers className="w-4 h-4" />
-              <span>
-                {interview.candidateCount} candidate
-                {interview.candidateCount !== 1 ? "s" : ""}
+                <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+                  <HiOutlineUsers className="w-4 h-4" />
+                  <span>
+                    {interview.candidateCount} candidate
+                    {interview.candidateCount !== 1 ? "s" : ""}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-medium ${
+                  statusColors[interview.status] ?? statusColors.DRAFT
+                }`}
+              >
+                {interview.status}
               </span>
-            </div>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`px-3 py-1 rounded-full text-xs font-medium ${
-              statusColors[interview.status] ?? statusColors.DRAFT
-            }`}
-          >
-            {interview.status}
-          </span>
-          {isAdmin && !isEditing && (
-            <select
-              value={interview.status}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
-            >
-              <option value="DRAFT">Draft</option>
-              <option value="SCHEDULED">Scheduled</option>
-              <option value="ACTIVE">Active</option>
-              <option value="COMPLETED">Completed</option>
-              <option value="ARCHIVED">Archived</option>
-            </select>
-          )}
-          {isAdmin && (
-            <>
-              {isEditing ? (
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setIsEditing(false)}
-                    disabled={saveBusy}
-                    className="px-4 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] transition disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleSave}
-                    disabled={saveBusy}
-                    className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-medium text-sm hover:from-indigo-600 hover:to-violet-700 disabled:opacity-50 transition"
-                  >
-                    {saveBusy ? "Saving…" : "Save"}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={enterEditMode}
-                  disabled={
-                    interview.status === "COMPLETED" ||
-                    interview.status === "ARCHIVED"
-                  }
-                  title={
-                    interview.status === "COMPLETED" ||
-                    interview.status === "ARCHIVED"
-                      ? "Cannot edit completed or archived interviews"
-                      : "Edit interview"
-                  }
-                  className="px-4 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] transition disabled:opacity-30 disabled:cursor-not-allowed"
+              {isAdmin && !isEditing && (
+                <select
+                  value={interview.status}
+                  onChange={(e) => handleStatusChange(e.target.value)}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
                 >
-                  Edit
+                  <option value="DRAFT">Draft</option>
+                  <option value="SCHEDULED">Scheduled</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="COMPLETED">Completed</option>
+                  <option value="ARCHIVED">Archived</option>
+                </select>
+              )}
+              {isAdmin && (
+                <>
+                  {isEditing ? (
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setIsEditing(false)}
+                        disabled={saveBusy}
+                        className="px-4 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] transition disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={handleSave}
+                        disabled={saveBusy}
+                        className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-medium text-sm hover:from-indigo-600 hover:to-violet-700 disabled:opacity-50 transition"
+                      >
+                        {saveBusy ? "Saving…" : "Save"}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={enterEditMode}
+                      disabled={
+                        interview.status === "COMPLETED" ||
+                        interview.status === "ARCHIVED"
+                      }
+                      title={
+                        interview.status === "COMPLETED" ||
+                        interview.status === "ARCHIVED"
+                          ? "Cannot edit completed or archived interviews"
+                          : "Edit interview"
+                      }
+                      className="px-4 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] transition disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      Edit
+                    </button>
+                  )}
+                </>
+              )}
+              {isAdmin && !isEditing && (
+                <button
+                  onClick={() => setShowDeleteConfirm(true)}
+                  className="p-2 rounded-lg text-red-500 hover:bg-red-500/10 transition"
+                  title="Delete Interview"
+                >
+                  <HiOutlineTrash className="w-5 h-5" />
                 </button>
               )}
-            </>
-          )}
-          {isAdmin && !isEditing && (
-            <button
-              onClick={() => setShowDeleteConfirm(true)}
-              className="p-2 rounded-lg text-red-500 hover:bg-red-500/10 transition"
-              title="Delete Interview"
-            >
-              <HiOutlineTrash className="w-5 h-5" />
-            </button>
-          )}
-        </div>
-      </div>
+            </div>
+          </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
-          <div className="w-12 h-12 rounded-xl bg-indigo-500/10 flex items-center justify-center">
-            <HiOutlineUsers className="w-6 h-6 text-indigo-500" />
-          </div>
-          <div>
-            <p className="text-sm text-[var(--color-text-secondary)]">
-              Total Candidates
-            </p>
-            <p className="text-2xl font-bold text-[var(--color-text)]">
-              {interview.candidateCount}
-            </p>
-          </div>
-        </div>
+          {/* Stats Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+            <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
+              <div className="w-12 h-12 rounded-xl bg-indigo-500/10 flex items-center justify-center">
+                <HiOutlineUsers className="w-6 h-6 text-indigo-500" />
+              </div>
+              <div>
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  Total Candidates
+                </p>
+                <p className="text-2xl font-bold text-[var(--color-text)]">
+                  {interview.candidateCount}
+                </p>
+              </div>
+            </div>
 
-        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
-          <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center">
-            <HiOutlineClock className="w-6 h-6 text-blue-500" />
-          </div>
-          <div>
-            <p className="text-sm text-[var(--color-text-secondary)]">
-              Total Duration
-            </p>
-            <p className="text-2xl font-bold text-[var(--color-text)]">
-              {interview.config.time_limit_minutes}m
-            </p>
-          </div>
-        </div>
+            <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
+              <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center">
+                <HiOutlineClock className="w-6 h-6 text-blue-500" />
+              </div>
+              <div>
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  Total Duration
+                </p>
+                <p className="text-2xl font-bold text-[var(--color-text)]">
+                  {interview.config.time_limit_minutes}m
+                </p>
+              </div>
+            </div>
 
-        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
-          <div className="w-12 h-12 rounded-xl bg-green-500/10 flex items-center justify-center">
-            <HiOutlineShieldCheck className="w-6 h-6 text-green-500" />
-          </div>
-          <div>
-            <p className="text-sm text-[var(--color-text-secondary)]">
-              Active Sessions
-            </p>
-            <p className="text-2xl font-bold text-[var(--color-text)]">
-              {sessions.filter((s) => s.status === "IN_PROGRESS").length}
-            </p>
-          </div>
-        </div>
+            <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
+              <div className="w-12 h-12 rounded-xl bg-green-500/10 flex items-center justify-center">
+                <HiOutlineShieldCheck className="w-6 h-6 text-green-500" />
+              </div>
+              <div>
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  Active Sessions
+                </p>
+                <p className="text-2xl font-bold text-[var(--color-text)]">
+                  {sessions.filter((s) => s.status === "IN_PROGRESS").length}
+                </p>
+              </div>
+            </div>
 
-        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
-          <div className="w-12 h-12 rounded-xl bg-purple-500/10 flex items-center justify-center">
-            <HiOutlineExclamationCircle className="w-6 h-6 text-purple-500" />
-          </div>
-          <div>
-            <p className="text-sm text-[var(--color-text-secondary)]">
-              Completion Rate
-            </p>
-            <p className="text-2xl font-bold text-[var(--color-text)]">
-              {totalCount > 0
-                ? Math.round(
-                    (sessions.filter(
-                      (s) =>
-                        s.status === "COMPLETED" || s.status === "SUBMITTED",
-                    ).length /
-                      totalCount) *
-                      100,
-                  )
-                : 0}
-              %
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Detection Config */}
-      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8">
-        <div className="flex items-center gap-2 mb-5">
-          <HiOutlineCog className="w-5 h-5 text-[var(--color-primary)]" />
-          <h2 className="text-lg font-semibold text-[var(--color-text)]">
-            Detection Configuration
-          </h2>
-        </div>
-
-        {isEditing && interview.status !== "ACTIVE" ? (
-          <div className="space-y-6">
-            {/* Modules */}
-            <div>
-              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-2">
-                Detection Modules
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {["face", "object", "audio"].map((mod) => (
-                  <button
-                    key={mod}
-                    type="button"
-                    onClick={() =>
-                      setEditModules((prev) =>
-                        prev.includes(mod)
-                          ? prev.filter((m) => m !== mod)
-                          : [...prev, mod],
+            <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:shadow-md transition">
+              <div className="w-12 h-12 rounded-xl bg-purple-500/10 flex items-center justify-center">
+                <HiOutlineExclamationCircle className="w-6 h-6 text-purple-500" />
+              </div>
+              <div>
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  Completion Rate
+                </p>
+                <p className="text-2xl font-bold text-[var(--color-text)]">
+                  {totalCount > 0
+                    ? Math.round(
+                        (sessions.filter(
+                          (s) =>
+                            s.status === "COMPLETED" ||
+                            s.status === "SUBMITTED",
+                        ).length /
+                          totalCount) *
+                          100,
                       )
-                    }
-                    className={`px-4 py-2 rounded-xl text-sm font-medium border-2 transition ${
-                      editModules.includes(mod)
-                        ? "bg-[var(--color-primary)]/10 border-[var(--color-primary)]/40 text-[var(--color-primary)]"
-                        : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
-                    }`}
-                  >
-                    {mod.charAt(0).toUpperCase() + mod.slice(1)} Detection
-                  </button>
-                ))}
+                    : 0}
+                  %
+                </p>
               </div>
             </div>
+          </div>
 
-            {/* Forbidden Objects */}
-            <div className={`transition-all ${!editModules.includes("object") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
-              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-2">
-                Forbidden Objects
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {AVAILABLE_FORBIDDEN_OBJECTS.map((obj) => (
-                  <button
-                    key={obj}
-                    type="button"
-                    onClick={() =>
-                      setEditForbidden((prev) =>
-                        prev.includes(obj)
-                          ? prev.filter((o) => o !== obj)
-                          : [...prev, obj],
-                      )
-                    }
-                    className={`px-4 py-2 rounded-xl text-sm font-medium border-2 transition ${
-                      editForbidden.includes(obj)
-                        ? "bg-red-500/10 border-red-500/40 text-red-500"
-                        : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
-                    }`}
-                  >
-                    {obj}
-                  </button>
-                ))}
-              </div>
+          {/* Detection Config */}
+          <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8">
+            <div className="flex items-center gap-2 mb-5">
+              <HiOutlineCog className="w-5 h-5 text-[var(--color-primary)]" />
+              <h2 className="text-lg font-semibold text-[var(--color-text)]">
+                Detection Configuration
+              </h2>
             </div>
 
-            {/* Sliders Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              {/* Confidence */}
-              <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("object") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
-                <div className="flex justify-between mb-1">
-                  <span className="text-sm text-[var(--color-text)]">
-                    Confidence Threshold
-                  </span>
-                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                    {((editConfidence || 0) * 100).toFixed(0)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0.3"
-                  max="0.9"
-                  step="0.05"
-                  value={editConfidence}
-                  onChange={(e) =>
-                    setEditConfidence(parseFloat(e.target.value))
-                  }
-                  disabled={!editModules.includes("object")}
-                  className="w-full accent-[var(--color-primary)]"
-                />
-              </div>
-
-              {/* Gaze */}
-              <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("face") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
-                <div className="flex justify-between mb-1">
-                  <span className="text-sm text-[var(--color-text)]">
-                    Gaze Sensitivity
-                  </span>
-                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                    {(editGazeSens || 0).toFixed(2)}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0.10"
-                  max="0.40"
-                  step="0.05"
-                  value={editGazeSens}
-                  onChange={(e) => setEditGazeSens(parseFloat(e.target.value))}
-                  disabled={!editModules.includes("face")}
-                  className="w-full accent-[var(--color-primary)]"
-                />
-              </div>
-
-              {/* Time Limit */}
-              <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4">
-                <div className="flex justify-between mb-1">
-                  <span className="text-sm text-[var(--color-text)]">
-                    Time Limit (Minutes)
-                  </span>
-                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                    {editTimeLimit}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="5"
-                  max="180"
-                  step="5"
-                  value={editTimeLimit}
-                  onChange={(e) => setEditTimeLimit(parseInt(e.target.value))}
-                  className="w-full accent-[var(--color-primary)]"
-                />
-              </div>
-
-              {/* Face Timeout */}
-              <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("face") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
-                <div className="flex justify-between mb-1">
-                  <span className="text-sm text-[var(--color-text)]">
-                    Face Absence Timeout
-                  </span>
-                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                    {editFaceTimeout}s
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0.5"
-                  max="5"
-                  step="0.5"
-                  value={editFaceTimeout}
-                  onChange={(e) =>
-                    setEditFaceTimeout(parseFloat(e.target.value))
-                  }
-                  disabled={!editModules.includes("face")}
-                  className="w-full accent-[var(--color-primary)]"
-                />
-              </div>
-
-              {/* Alert Cooldown */}
-              <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4">
-                <div className="flex justify-between mb-1">
-                  <span className="text-sm text-[var(--color-text)]">
-                    Alert Cooldown
-                  </span>
-                  <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                    {editAlertCooldown}s
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="1"
-                  max="10"
-                  step="1"
-                  value={editAlertCooldown}
-                  onChange={(e) =>
-                    setEditAlertCooldown(parseInt(e.target.value))
-                  }
-                  className="w-full accent-[var(--color-primary)]"
-                />
-              </div>
-            </div>
-
-            {/* Audio Toggle */}
-            <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-5 transition-all ${!editModules.includes("audio") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
-                  Audio Monitoring
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setEditAudioEnabled(!editAudioEnabled)}
-                  disabled={!editModules.includes("audio")}
-                  className={`w-10 h-6 rounded-full transition relative ${editAudioEnabled ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`}
-                >
-                  <span
-                    className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${editAudioEnabled ? "left-[18px]" : "left-0.5"}`}
-                  />
-                </button>
-              </div>
-              {editAudioEnabled && (
+            {isEditing && interview.status !== "ACTIVE" ? (
+              <div className="space-y-6">
+                {/* Modules */}
                 <div>
-                  <div className="flex justify-between mb-1">
-                    <span className="text-sm text-[var(--color-text)]">
-                      Noise Sensitivity
-                    </span>
-                    <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                      {(editNoiseSens || 0).toFixed(3)}
-                    </span>
+                  <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-2">
+                    Detection Modules
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {["face", "object", "audio"].map((mod) => (
+                      <button
+                        key={mod}
+                        type="button"
+                        onClick={() =>
+                          setEditModules((prev) =>
+                            prev.includes(mod)
+                              ? prev.filter((m) => m !== mod)
+                              : [...prev, mod],
+                          )
+                        }
+                        className={`px-4 py-2 rounded-xl text-sm font-medium border-2 transition ${
+                          editModules.includes(mod)
+                            ? "bg-[var(--color-primary)]/10 border-[var(--color-primary)]/40 text-[var(--color-primary)]"
+                            : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
+                        }`}
+                      >
+                        {mod.charAt(0).toUpperCase() + mod.slice(1)} Detection
+                      </button>
+                    ))}
                   </div>
-                  <input
-                    type="range"
-                    min="0.001"
-                    max="0.05"
-                    step="0.001"
-                    value={editNoiseSens}
-                    onChange={(e) => setEditNoiseSens(parseFloat(e.target.value))}
-                    disabled={!editModules.includes("audio")}
-                    className="w-full accent-[var(--color-primary)]"
-                  />
                 </div>
-              )}
-            </div>
 
-            {/* Event Weights */}
-            <div>
-              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3">
-                Event Weights
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(
-                  [
-                    ["multiple_faces", "Multiple Faces", "face"],
-                    ["no_face", "No Face", "face"],
-                    ["gaze", "Gaze Violation", "face"],
-                    ["audio", "Audio Noise", "audio"],
-                  ] as const
-                ).map(([key, label, module]) => (
-                  <div 
-                    key={key} 
-                    className={!editModules.includes(module) ? "opacity-40 pointer-events-none grayscale transition-opacity" : "transition-opacity"}
+                {/* Forbidden Objects */}
+                <div
+                  className={`transition-all ${!editModules.includes("object") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}
+                >
+                  <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-2">
+                    Forbidden Objects
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {AVAILABLE_FORBIDDEN_OBJECTS.map((obj) => (
+                      <button
+                        key={obj}
+                        type="button"
+                        onClick={() =>
+                          setEditForbidden((prev) =>
+                            prev.includes(obj)
+                              ? prev.filter((o) => o !== obj)
+                              : [...prev, obj],
+                          )
+                        }
+                        className={`px-4 py-2 rounded-xl text-sm font-medium border-2 transition ${
+                          editForbidden.includes(obj)
+                            ? "bg-red-500/10 border-red-500/40 text-red-500"
+                            : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
+                        }`}
+                      >
+                        {obj}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Sliders Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  {/* Confidence */}
+                  <div
+                    className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("object") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}
                   >
                     <div className="flex justify-between mb-1">
-                      <span className="text-xs text-[var(--color-text-secondary)]">
-                        {label}
+                      <span className="text-sm text-[var(--color-text)]">
+                        Confidence Threshold
                       </span>
-                      <span className="text-xs font-mono text-[var(--color-text)]">
-                        {(editWeights[key as keyof typeof editWeights] ?? 0).toFixed(1)}
+                      <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                        {((editConfidence || 0) * 100).toFixed(0)}%
                       </span>
                     </div>
                     <input
                       type="range"
-                      min="0"
-                      max="1"
-                      step="0.1"
-                      value={editWeights[key as keyof typeof editWeights]}
+                      min="0.3"
+                      max="0.9"
+                      step="0.05"
+                      value={editConfidence}
                       onChange={(e) =>
-                        setEditWeights((prev) => ({
-                          ...prev,
-                          [key]: parseFloat(e.target.value),
-                        }))
+                        setEditConfidence(parseFloat(e.target.value))
                       }
-                      disabled={!editModules.includes(module)}
+                      disabled={!editModules.includes("object")}
                       className="w-full accent-[var(--color-primary)]"
                     />
                   </div>
+
+                  {/* Gaze */}
+                  <div
+                    className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("face") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}
+                  >
+                    <div className="flex justify-between mb-1">
+                      <span className="text-sm text-[var(--color-text)]">
+                        Gaze Sensitivity
+                      </span>
+                      <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                        {(editGazeSens || 0).toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.10"
+                      max="0.40"
+                      step="0.05"
+                      value={editGazeSens}
+                      onChange={(e) =>
+                        setEditGazeSens(parseFloat(e.target.value))
+                      }
+                      disabled={!editModules.includes("face")}
+                      className="w-full accent-[var(--color-primary)]"
+                    />
+                  </div>
+
+                  {/* Time Limit */}
+                  <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4">
+                    <div className="flex justify-between mb-1">
+                      <span className="text-sm text-[var(--color-text)]">
+                        Time Limit (Minutes)
+                      </span>
+                      <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                        {editTimeLimit}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="5"
+                      max="180"
+                      step="5"
+                      value={editTimeLimit}
+                      onChange={(e) =>
+                        setEditTimeLimit(parseInt(e.target.value))
+                      }
+                      className="w-full accent-[var(--color-primary)]"
+                    />
+                  </div>
+
+                  {/* Face Timeout */}
+                  <div
+                    className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("face") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}
+                  >
+                    <div className="flex justify-between mb-1">
+                      <span className="text-sm text-[var(--color-text)]">
+                        Face Absence Timeout
+                      </span>
+                      <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                        {editFaceTimeout}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.5"
+                      max="5"
+                      step="0.5"
+                      value={editFaceTimeout}
+                      onChange={(e) =>
+                        setEditFaceTimeout(parseFloat(e.target.value))
+                      }
+                      disabled={!editModules.includes("face")}
+                      className="w-full accent-[var(--color-primary)]"
+                    />
+                  </div>
+
+                  {/* Alert Cooldown */}
+                  <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4">
+                    <div className="flex justify-between mb-1">
+                      <span className="text-sm text-[var(--color-text)]">
+                        Alert Cooldown
+                      </span>
+                      <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                        {editAlertCooldown}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="1"
+                      max="10"
+                      step="1"
+                      value={editAlertCooldown}
+                      onChange={(e) =>
+                        setEditAlertCooldown(parseInt(e.target.value))
+                      }
+                      className="w-full accent-[var(--color-primary)]"
+                    />
+                  </div>
+                </div>
+
+                {/* Audio Toggle */}
+                <div
+                  className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-5 transition-all ${!editModules.includes("audio") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}
+                >
+                  <div className="flex items-center justify-between mb-4">
+                    <span className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
+                      Audio Monitoring
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditAudioEnabled(!editAudioEnabled)}
+                      disabled={!editModules.includes("audio")}
+                      className={`w-10 h-6 rounded-full transition relative ${editAudioEnabled ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`}
+                    >
+                      <span
+                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${editAudioEnabled ? "left-[18px]" : "left-0.5"}`}
+                      />
+                    </button>
+                  </div>
+                  {editAudioEnabled && (
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <span className="text-sm text-[var(--color-text)]">
+                          Noise Sensitivity
+                        </span>
+                        <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                          {(editNoiseSens || 0).toFixed(3)}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0.001"
+                        max="0.05"
+                        step="0.001"
+                        value={editNoiseSens}
+                        onChange={(e) =>
+                          setEditNoiseSens(parseFloat(e.target.value))
+                        }
+                        disabled={!editModules.includes("audio")}
+                        className="w-full accent-[var(--color-primary)]"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Event Weights */}
+                <div>
+                  <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3">
+                    Event Weights
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {(
+                      [
+                        ["multiple_faces", "Multiple Faces", "face"],
+                        ["no_face", "No Face", "face"],
+                        ["gaze", "Gaze Violation", "face"],
+                        ["audio", "Audio Noise", "audio"],
+                      ] as const
+                    ).map(([key, label, module]) => (
+                      <div
+                        key={key}
+                        className={
+                          !editModules.includes(module)
+                            ? "opacity-40 pointer-events-none grayscale transition-opacity"
+                            : "transition-opacity"
+                        }
+                      >
+                        <div className="flex justify-between mb-1">
+                          <span className="text-xs text-[var(--color-text-secondary)]">
+                            {label}
+                          </span>
+                          <span className="text-xs font-mono text-[var(--color-text)]">
+                            {(
+                              editWeights[key as keyof typeof editWeights] ?? 0
+                            ).toFixed(1)}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="1"
+                          step="0.1"
+                          value={editWeights[key as keyof typeof editWeights]}
+                          onChange={(e) =>
+                            setEditWeights((prev) => ({
+                              ...prev,
+                              [key]: parseFloat(e.target.value),
+                            }))
+                          }
+                          disabled={!editModules.includes(module)}
+                          className="w-full accent-[var(--color-primary)]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : isEditing && interview.status === "ACTIVE" ? (
+              <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-4 text-sm text-yellow-500">
+                <HiOutlineExclamationCircle className="w-5 h-5 inline mr-2 -mt-0.5" />
+                Config cannot be changed while the interview is active. Set it
+                to Draft or Scheduled first to edit settings.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {configItems.map((item) => (
+                  <div
+                    key={item.label}
+                    className="flex items-start gap-3 bg-[var(--color-bg)] rounded-xl p-4"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-[var(--color-primary)]/10 flex items-center justify-center shrink-0">
+                      <item.icon className="w-4 h-4 text-[var(--color-primary)]" />
+                    </div>
+                    <div>
+                      <p className="text-xs text-[var(--color-text-secondary)]">
+                        {item.label}
+                      </p>
+                      <p className="text-sm font-medium text-[var(--color-text)]">
+                        {item.value}
+                      </p>
+                    </div>
+                  </div>
                 ))}
               </div>
-            </div>
+            )}
           </div>
-        ) : isEditing && interview.status === "ACTIVE" ? (
-          <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-4 text-sm text-yellow-500">
-            <HiOutlineExclamationCircle className="w-5 h-5 inline mr-2 -mt-0.5" />
-            Config cannot be changed while the interview is active. Set it to
-            Draft or Scheduled first to edit settings.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {configItems.map((item) => (
-              <div
-                key={item.label}
-                className="flex items-start gap-3 bg-[var(--color-bg)] rounded-xl p-4"
-              >
-                <div className="w-8 h-8 rounded-lg bg-[var(--color-primary)]/10 flex items-center justify-center shrink-0">
-                  <item.icon className="w-4 h-4 text-[var(--color-primary)]" />
-                </div>
-                <div>
-                  <p className="text-xs text-[var(--color-text-secondary)]">
-                    {item.label}
-                  </p>
-                  <p className="text-sm font-medium text-[var(--color-text)]">
-                    {item.value}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-      </>)}
+        </>
+      )}
 
       {/* Interview Content Section */}
       <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8 hover:shadow-md transition-shadow">
@@ -1409,12 +1457,17 @@ export default function InterviewDetailPage() {
                 Interview Content
               </h2>
               <p className="text-sm text-[var(--color-text-secondary)] mt-1 max-w-xl">
-                View and manage the automated assessment questions, programming tasks, and multiple-choice questions for this interview.
+                View and manage the automated assessment questions, programming
+                tasks, and multiple-choice questions for this interview.
               </p>
             </div>
           </div>
           <button
-            onClick={() => router.push(`/org/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`)}
+            onClick={() =>
+              router.push(
+                `/org/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`,
+              )
+            }
             className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl border border-[var(--color-primary)]/20 bg-[var(--color-primary)]/5 text-[var(--color-primary)] font-semibold text-sm hover:bg-[var(--color-primary)] hover:text-white transition duration-300 w-full sm:w-auto"
           >
             <HiOutlineEye className="w-4 h-4" />
@@ -1687,7 +1740,9 @@ export default function InterviewDetailPage() {
                             </div>
                           </div>
                         ) : (
-                          <span className="text-sm text-[var(--color-text-secondary)]">—</span>
+                          <span className="text-sm text-[var(--color-text-secondary)]">
+                            —
+                          </span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-sm text-[var(--color-text-secondary)] whitespace-nowrap">
@@ -1984,7 +2039,7 @@ export default function InterviewDetailPage() {
         onConfirm={handleDeleteInterview}
         onCancel={() => !confirmBusy && setShowDeleteConfirm(false)}
       />
- 
+
       <ConfirmModal
         isOpen={sessionToDelete !== null}
         title="Delete Candidate session?"
@@ -2023,9 +2078,7 @@ export default function InterviewDetailPage() {
         maxWidth="md"
         isLoading={decisionBusy}
         onConfirm={executeBulkDecision}
-        onCancel={() =>
-          !decisionBusy && setShowBulkDecisionConfirm(false)
-        }
+        onCancel={() => !decisionBusy && setShowBulkDecisionConfirm(false)}
       />
 
       {/* Sticky Bulk Action Bar */}
@@ -2037,7 +2090,8 @@ export default function InterviewDetailPage() {
                 {selectedSessions.size}
               </span>
               <span className="text-sm font-medium text-[var(--color-text)] whitespace-nowrap">
-                {selectedSessions.size === 1 ? "Candidate" : "Candidates"} Selected
+                {selectedSessions.size === 1 ? "Candidate" : "Candidates"}{" "}
+                Selected
               </span>
             </div>
 

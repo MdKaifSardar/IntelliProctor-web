@@ -28,14 +28,18 @@ export default function QuestionManager({
   jobId,
   interviewId,
   isLocked,
+  initialQuestions,
+  initialLoading,
 }: {
   orgId: string;
   jobId: string;
   interviewId: string;
   isLocked: boolean;
+  initialQuestions?: Question[];
+  initialLoading?: boolean;
 }) {
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [questions, setQuestions] = useState<Question[]>(initialQuestions ?? []);
+  const [isLoading, setIsLoading] = useState(initialLoading ?? !initialQuestions);
   const [isUpdating, setIsUpdating] = useState(false);
 
   const [isAdding, setIsAdding] = useState(false);
@@ -65,8 +69,22 @@ export default function QuestionManager({
   };
 
   useEffect(() => {
-    loadData();
-  }, [orgId, jobId, interviewId]);
+    if (initialQuestions !== undefined) {
+      setQuestions(initialQuestions);
+    }
+  }, [initialQuestions]);
+
+  useEffect(() => {
+    if (initialLoading !== undefined) {
+      setIsLoading(initialLoading);
+    }
+  }, [initialLoading]);
+
+  useEffect(() => {
+    if (initialQuestions === undefined) {
+      loadData();
+    }
+  }, [orgId, jobId, interviewId, initialQuestions]);
 
   const resetForm = () => {
     setType("TEXT");
