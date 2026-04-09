@@ -81,6 +81,7 @@ const statusColors: Record<string, string> = {
 type ConfirmTarget =
   | { type: "unassign"; uid: string; name: string }
   | { type: "statusJob"; newStatus: string }
+  | { type: "statusInterview"; interviewId: string; newStatus: string }
   | { type: "deleteJob" }
   | { type: "deleteInterview"; id: string; title: string };
 
@@ -109,6 +110,8 @@ export default function JobDetailPage() {
     null,
   );
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [isRevalidating, setIsRevalidating] = useState(false);
+  const [updatingInterviewId, setUpdatingInterviewId] = useState<string | null>(null);
 
   // Advanced config state
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -158,25 +161,31 @@ export default function JobDetailPage() {
 
   const isAdmin = currentRole === "ORG_OWNER" || currentRole === "ORG_ADMIN";
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const loadData = async (silent: boolean = false) => {
+    if (!silent) setIsLoading(true);
+    else setIsRevalidating(true);
+
     const [jobRes, intRes, membersRes] = await Promise.all([
       getJob(orgId, jobId),
       listInterviews(orgId, jobId),
       listOrgMembers(orgId),
     ]);
     if (jobRes.success && jobRes.data) setJob(jobRes.data);
-    else {
-      toast.error(jobRes.error ?? "Job not found");
-      router.push(`/org/${orgId}/jobs`);
-      return;
+    else if (!silent) {
+       // Only navigate away if not silent and it's a hard fail
+       toast.error(jobRes.error ?? "Job not found");
+       router.push(`/org/${orgId}/jobs`);
+       return;
     }
+    
     if (intRes.success && intRes.data) {
       setPipelineInterviews(intRes.data.pipeline);
       setStandaloneInterviews(intRes.data.standalone);
     }
     if (membersRes.success && membersRes.data) setOrgMembers(membersRes.data);
+    
     setIsLoading(false);
+    setIsRevalidating(false);
   };
 
   // Available HMs = org members with HIRING_MANAGER role who are NOT already assigned
@@ -217,14 +226,8 @@ export default function JobDetailPage() {
     setConfirmTarget({ type: "statusJob", newStatus });
   };
 
-  const handleInterviewStatusToggle = async (interviewId: string, newStatus: string) => {
-    const res = await updateInterviewStatus(orgId, jobId, interviewId, newStatus as any);
-    if (res.success) {
-      toast.success("Interview status updated");
-      loadData();
-    } else {
-      toast.error(res.error ?? "Failed to update interview status");
-    }
+  const handleInterviewStatusToggle = (interviewId: string, newStatus: string) => {
+    setConfirmTarget({ type: "statusInterview", interviewId, newStatus });
   };
 
   // The ONLY place destructive server actions are called
@@ -268,6 +271,16 @@ export default function JobDetailPage() {
       } else {
         toast.error(res.error ?? "Failed to delete interview");
       }
+    } else if (confirmTarget.type === "statusInterview") {
+      setUpdatingInterviewId(confirmTarget.interviewId);
+      const res = await updateInterviewStatus(orgId, jobId, confirmTarget.interviewId, confirmTarget.newStatus as any);
+      if (res.success) {
+        toast.success("Interview status updated");
+        await loadData(true); // Silent reload
+      } else {
+        toast.error(res.error ?? "Failed to update interview status");
+      }
+      setUpdatingInterviewId(null);
     }
 
     setConfirmBusy(false);
@@ -624,21 +637,30 @@ export default function JobDetailPage() {
 
                       <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
                         {isAdmin ? (
-                          <select
-                            value={iv.status}
-                            onChange={(e) => handleInterviewStatusToggle(iv.id, e.target.value)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 appearance-none min-w-[110px] text-center ${
-                              statusColors[iv.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
-                            }`}
-                          >
-                            <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">DRAFT</option>
-                            <option value="SCHEDULED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">SCHEDULED</option>
-                            <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ACTIVE</option>
-                            <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">PAUSED</option>
-                            <option value="COMPLETED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">COMPLETED</option>
-                            <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">CLOSED</option>
-                            <option value="ARCHIVED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ARCHIVED</option>
-                          </select>
+                          <div className="flex items-center gap-2">
+                             <select
+                               disabled={updatingInterviewId === iv.id}
+                               value={iv.status}
+                               onChange={(e) => handleInterviewStatusToggle(iv.id, e.target.value)}
+                               className={`px-3 py-1.5 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 appearance-none min-w-[110px] text-center disabled:opacity-50 ${
+                                 statusColors[iv.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
+                               }`}
+                             >
+                               <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">DRAFT</option>
+                               <option value="SCHEDULED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">SCHEDULED</option>
+                               <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ACTIVE</option>
+                               <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">PAUSED</option>
+                               <option value="COMPLETED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">COMPLETED</option>
+                               <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">CLOSED</option>
+                               <option value="ARCHIVED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ARCHIVED</option>
+                             </select>
+                             {updatingInterviewId === iv.id && (
+                               <svg className="animate-spin h-4 w-4 text-[var(--color-primary)]" viewBox="0 0 24 24" fill="none">
+                                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                               </svg>
+                             )}
+                          </div>
                         ) : (
                           <span
                             className={`px-2 py-0.5 rounded-full text-xs font-medium ${
@@ -785,21 +807,30 @@ export default function JobDetailPage() {
 
                       <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
                         {isAdmin ? (
-                          <select
-                            value={iv.status}
-                            onChange={(e) => handleInterviewStatusToggle(iv.id, e.target.value)}
-                            className={`px-2 py-1 rounded-full text-xs font-semibold border-none cursor-pointer focus:ring-1 focus:ring-[var(--color-primary)] transition-all ${
-                              statusColors[iv.status]?.split(" ").slice(0, 1).join(" ") ?? "bg-gray-500/10"
-                            } ${statusColors[iv.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"}`}
-                          >
-                            <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">DRAFT</option>
-                            <option value="SCHEDULED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">SCHEDULED</option>
-                            <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ACTIVE</option>
-                            <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">PAUSED</option>
-                            <option value="COMPLETED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">COMPLETED</option>
-                            <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">CLOSED</option>
-                            <option value="ARCHIVED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ARCHIVED</option>
-                          </select>
+                          <div className="flex items-center gap-2">
+                             <select
+                               disabled={updatingInterviewId === iv.id}
+                               value={iv.status}
+                               onChange={(e) => handleInterviewStatusToggle(iv.id, e.target.value)}
+                               className={`px-3 py-1.5 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 appearance-none min-w-[110px] text-center disabled:opacity-50 ${
+                                 statusColors[iv.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
+                               }`}
+                             >
+                               <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">DRAFT</option>
+                               <option value="SCHEDULED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">SCHEDULED</option>
+                               <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ACTIVE</option>
+                               <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">PAUSED</option>
+                               <option value="COMPLETED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">COMPLETED</option>
+                               <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">CLOSED</option>
+                               <option value="ARCHIVED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ARCHIVED</option>
+                             </select>
+                             {updatingInterviewId === iv.id && (
+                               <svg className="animate-spin h-4 w-4 text-[var(--color-primary)]" viewBox="0 0 24 24" fill="none">
+                                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                               </svg>
+                             )}
+                          </div>
                         ) : (
                           <span
                             className={`px-2 py-0.5 rounded-full text-xs font-medium ${
@@ -1247,6 +1278,8 @@ export default function JobDetailPage() {
             ? "Delete entire job?"
             : confirmTarget?.type === "deleteInterview"
             ? `Delete ${confirmTarget.title}?`
+            : confirmTarget?.type === "statusInterview"
+            ? "Update Interview Status"
             : "Update Job Status"
         }
         message={
@@ -1256,6 +1289,8 @@ export default function JobDetailPage() {
             ? "This will permanently delete the job, all its interviews, and all candidate sessions. This action cannot be undone."
             : confirmTarget?.type === "deleteInterview"
             ? "This will permanently delete the interview and all candidate sessions associated with it. This action cannot be undone."
+            : confirmTarget?.type === "statusInterview"
+            ? `Are you sure you want to change the status of this interview to ${confirmTarget.newStatus}?`
             : confirmTarget?.type === "statusJob" && confirmTarget.newStatus === "CLOSED"
             ? "Are you sure you want to close this job? Candidates will no longer be able to submit interviews."
             : confirmTarget?.type === "statusJob"
@@ -1270,7 +1305,13 @@ export default function JobDetailPage() {
             ? "Delete"
             : "Update Status"
         }
-        variant={confirmTarget?.type === "unassign" || (confirmTarget?.type === "statusJob" && confirmTarget.newStatus !== "CLOSED") ? "warning" : "danger"}
+        variant={
+          confirmTarget?.type === "unassign" ||
+          confirmTarget?.type === "statusInterview" ||
+          (confirmTarget?.type === "statusJob" && confirmTarget.newStatus !== "CLOSED")
+            ? "warning"
+            : "danger"
+        }
         isLoading={confirmBusy}
         onConfirm={executeConfirmedAction}
         onCancel={() => !confirmBusy && setConfirmTarget(null)}

@@ -145,6 +145,16 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           </div>
         )}
 
+        {/* Back link */}
+        <Link
+          href="/hub"
+          className={`flex items-center gap-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition mb-3 ${collapsed && !isMobile ? "justify-center" : ""}`}
+          title="Back to Hub"
+        >
+          <HiOutlineChevronLeft className="w-4 h-4 shrink-0" />
+          {(!collapsed || isMobile) && <span>Back to Hub</span>}
+        </Link>
+
         {/* Logo / brand */}
         <div
           className={`flex items-center gap-3 ${collapsed && !isMobile ? "justify-center" : ""}`}

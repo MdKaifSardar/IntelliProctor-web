@@ -15,10 +15,12 @@ import {
   SessionReport,
   RiskEvent,
 } from "@/lib/actions/report/actions";
-import { updateCandidateDecisions } from "@/lib/actions/candidate/actions";
+import { updateCandidateDecisions, bulkAdvanceCandidates } from "@/lib/actions/candidate/actions";
 import { scoreSession } from "@/lib/actions/report/score";
+import { getJob } from "@/lib/actions/job/actions";
 import { RiskScoreBadge } from "@/components/RiskScoreBadge";
 import { RiskTimeline } from "@/components/RiskTimeline";
+import ConfirmModal from "@/components/ConfirmModal";
 import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
 import StatsSkeleton from "@/components/ui/Skeleton/StatsSkeleton";
 import TimelineSkeleton from "@/components/ui/Skeleton/TimelineSkeleton";
@@ -56,21 +58,53 @@ export default function SessionReportPage() {
 
   // Used to prevent re-initializing scores on page changes
   const [scoresInitialized, setScoresInitialized] = useState(false);
+  const [canAdvance, setCanAdvance] = useState(false);
 
-  const handleDecision = async (decision: "ADVANCE" | "REJECT" | "OFFER" | "PENDING") => {
-    if (!report) return;
+  const [showDecisionConfirm, setShowDecisionConfirm] = useState(false);
+  const [pendingDecision, setPendingDecision] = useState<"ADVANCE" | "REJECT" | "OFFER" | "PENDING" | null>(null);
+
+  const handleDecisionClick = (decision: "ADVANCE" | "REJECT" | "OFFER" | "PENDING") => {
+    setPendingDecision(decision);
+    setShowDecisionConfirm(true);
+  };
+
+  const executeDecision = async () => {
+    if (!pendingDecision || !report) return;
+    const decision = pendingDecision;
     setDecisionBusy(true);
-    const result = await updateCandidateDecisions(orgId, jobId, interviewId, [sessionId], decision);
+
+    let result;
+    if (decision === "ADVANCE") {
+      result = await bulkAdvanceCandidates(orgId, jobId, interviewId, [sessionId]);
+    } else {
+      result = await updateCandidateDecisions(orgId, jobId, interviewId, [sessionId], decision);
+    }
+
     if (result.success) {
-      toast.success(`Decision successfully updated to ${decision}`);
+      if (decision === "ADVANCE" && result.data) {
+        const { advanced, skipped, failed } = result.data as any;
+        if (advanced > 0) {
+          toast.success("Candidate advanced and invited to the next stage!");
+        } else if (skipped > 0) {
+          toast.error("Advancement skipped. Ensure the session is submitted/completed.");
+        } else if (failed > 0) {
+          toast.error("Failed to invite for the next stage. Check stage settings.");
+        }
+      } else {
+        toast.success(`Decision successfully updated to ${decision}`);
+      }
+      
       setReport(prev => prev ? { ...prev, hmDecision: decision } : null);
-      // Mark candidate list as stale to force parent cache purge upon return
       sessionStorage.setItem("candidateListStale", "true");
     } else {
       toast.error(result.error ?? "Failed to update decision");
     }
+    
     setDecisionBusy(false);
+    setShowDecisionConfirm(false);
+    setPendingDecision(null);
   };
+
 
   const loadReport = async () => {
     // Only show full page spinner on initial load
@@ -78,6 +112,14 @@ export default function SessionReportPage() {
     const res = await getSessionReport(orgId, jobId, interviewId, sessionId);
     if (res.success && res.data) {
       setReport(res.data);
+
+      // Check if advancement is possible
+      const jobRes = await getJob(orgId, jobId);
+      if (jobRes.success && jobRes.data) {
+        const stageIds = jobRes.data.stageIds || [];
+        const idx = stageIds.indexOf(interviewId);
+        setCanAdvance(idx !== -1 && idx < stageIds.length - 1);
+      }
       if (!scoresInitialized) {
         const initialScores: Record<string, number> = {};
         res.data.questions.forEach((q) => {
@@ -323,16 +365,35 @@ export default function SessionReportPage() {
           <select 
             disabled={decisionBusy}
             value={report.hmDecision ?? "PENDING"} 
-            onChange={(e) => handleDecision(e.target.value as any)}
+            onChange={(e) => handleDecisionClick(e.target.value as any)}
             className="w-full bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] disabled:opacity-50 cursor-pointer"
           >
             <option value="PENDING">Pending (Reset)</option>
-            <option value="ADVANCE">Advance Phase</option>
+            <option value="ADVANCE" disabled={!canAdvance && (report.hmDecision !== "ADVANCE")}>
+              Advance Phase {!canAdvance && "(Last Stage)"}
+            </option>
             <option value="REJECT">Reject Candidate</option>
             <option value="OFFER">Make Offer</option>
           </select>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={showDecisionConfirm}
+        title="Confirm Decision"
+        message={`Are you sure you want to set the decision for ${report.candidateName} to ${pendingDecision}?${
+          pendingDecision === "ADVANCE"
+            ? " The candidate will be invited to the next interview stage immediately."
+            : ""
+        }`}
+        onConfirm={executeDecision}
+        onCancel={() => {
+          setShowDecisionConfirm(false);
+          setPendingDecision(null);
+        }}
+        confirmLabel="Apply Decision"
+        isLoading={decisionBusy}
+      />
 
       {/* Timeline */}
       <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8">
