@@ -72,6 +72,7 @@ export default function JobsListPage() {
   // Delete Job / Status modal target
   const [confirmTarget, setConfirmTarget] = useState<{ type: "delete"; job: Job } | { type: "status"; job: Job; newStatus: string } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [updatingJobId, setUpdatingJobId] = useState<string | null>(null);
 
   const isAdmin = currentRole === "ORG_OWNER" || currentRole === "ORG_ADMIN";
 
@@ -203,9 +204,10 @@ export default function JobsListPage() {
   const executeConfirmedAction = async () => {
     if (!confirmTarget) return;
     setConfirmBusy(true);
+    const targetId = confirmTarget.job.id;
 
     if (confirmTarget.type === "delete") {
-      const res = await deleteJob(orgId, confirmTarget.job.id);
+      const res = await deleteJob(orgId, targetId);
       if (res.success) {
         toast.success("Job deleted");
         queryCache.current = {};
@@ -214,14 +216,18 @@ export default function JobsListPage() {
         toast.error(res.error ?? "Failed to delete job");
       }
     } else if (confirmTarget.type === "status") {
-      const res = await updateJobStatus(orgId, confirmTarget.job.id, confirmTarget.newStatus as any);
+      const newStatus = confirmTarget.newStatus;
+      setUpdatingJobId(targetId);
+      const res = await updateJobStatus(orgId, targetId, newStatus as any);
       if (res.success) {
-        toast.success(`Job status updated to ${confirmTarget.newStatus}`);
+        toast.success(`Job status updated to ${newStatus}`);
         queryCache.current = {};
-        fetchJobs(currentPage, searchQuery, statusFilter, sortField, sortDirection, true, limit);
+        // Background refresh while keeping current view
+        await fetchJobs(currentPage, searchQuery, statusFilter, sortField, sortDirection, true, limit);
       } else {
         toast.error(res.error ?? "Failed to update job status");
       }
+      setUpdatingJobId(null);
     }
     
     setConfirmBusy(false);
