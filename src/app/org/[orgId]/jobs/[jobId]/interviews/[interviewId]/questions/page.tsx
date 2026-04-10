@@ -86,6 +86,8 @@ export default function InterviewQuestionsPage() {
           isLocked={
             interview?.status === "COMPLETED" || interview?.status === "ARCHIVED"
           }
+          initialBlueprint={interview?.config?.blueprint}
+          initialShuffleOptions={interview?.config?.shuffle_options}
         />
       </div>
     </div>

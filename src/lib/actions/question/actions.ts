@@ -21,6 +21,7 @@ export interface Question {
   codeLanguage?: string; // For CODE
   order: number;
   points: number; // Max score for this question
+  groupId?: string; // The pool this question belongs to
 }
 
 export async function listQuestions(
@@ -61,6 +62,7 @@ export async function listQuestions(
           codeLanguage: d.codeLanguage,
           order: d.order,
           points: d.points ?? 10,
+          groupId: d.groupId || "",
         } as Question;
       }),
     );
