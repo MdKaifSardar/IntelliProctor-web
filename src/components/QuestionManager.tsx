@@ -76,6 +76,9 @@ export default function QuestionManager({
   const [isAddingGroup, setIsAddingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
 
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [editGroupName, setEditGroupName] = useState("");
+
   // Question Form State
   const [isAddingToGroup, setIsAddingToGroup] = useState<string | null>(null); // groupId
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -127,7 +130,6 @@ export default function QuestionManager({
 
   const handleSaveBlueprint = async () => {
     setIsSavingBlueprint(true);
-    // Sanitize before saving: filter out any rules where count is 0 or group is deleted
     const sanitized = blueprint.filter(rule => {
       const avail = questions.filter(q => q.groupId === rule.groupId).length;
       return rule.count > 0 && avail >= rule.count;
@@ -166,6 +168,35 @@ export default function QuestionManager({
     setIsUpdating(false);
   };
 
+  const handleEditGroupClick = (group: QuestionGroup) => {
+    setEditingGroupId(group.id);
+    setEditGroupName(group.name);
+  };
+
+  const handleSaveGroupName = async (groupId: string) => {
+    const trimmed = editGroupName.trim();
+    if (!trimmed) {
+      toast.error("Group name cannot be empty");
+      return;
+    }
+    const targetGroup = groups.find(g => g.id === groupId);
+    if (trimmed === targetGroup?.name) {
+      setEditingGroupId(null);
+      return;
+    }
+
+    setIsUpdating(true);
+    const res = await updateGroup(orgId, jobId, interviewId, groupId, { name: trimmed });
+    if (res.success) {
+      toast.success("Group renamed");
+      setEditingGroupId(null);
+      await loadData();
+    } else {
+      toast.error(res.error ?? "Failed to rename group");
+    }
+    setIsUpdating(false);
+  };
+
   const executeDeleteGroup = async () => {
       if (!confirmDeleteGId) return;
       setIsUpdating(true);
@@ -173,7 +204,6 @@ export default function QuestionManager({
       if (res.success) {
           toast.success("Group deleted");
           await loadData();
-          // cleanup blueprint locally
           setBlueprint(prev => prev.filter(b => b.groupId !== confirmDeleteGId));
       } else {
           toast.error(res.error ?? "Failed to delete group");
@@ -340,13 +370,15 @@ export default function QuestionManager({
     }
   };
 
-  // Build the unified form view
-  const renderQuestionForm = (groupId: string) => {
+  const renderQuestionForm = (groupId: string, targetQuestionId: string | null = null) => {
+    // Only render if we are interacting with THIS specific slot
     if (isAddingToGroup !== groupId) return null;
+    if (editingId !== targetQuestionId) return null;
+
     return (
-      <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-5 mt-4 mb-2 animate-in fade-in slide-in-from-top-2 duration-300 shadow-sm">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-          <div className="md:col-span-2">
+      <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-5 shadow-sm animate-in fade-in zoom-in-95 duration-200 ${targetQuestionId ? "my-2 mx-2" : "mt-4 mx-4 mb-2"}`}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+          <div className="sm:col-span-2">
             <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
               Question Text
             </label>
@@ -366,7 +398,7 @@ export default function QuestionManager({
             <select
               value={type}
               onChange={(e) => setType(e.target.value as any)}
-              className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none"
+              className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
             >
               <option value="MCQ">Multiple Choice (Single)</option>
               <option value="MULTI_SELECT">Multiple Choice (Multiple)</option>
@@ -382,7 +414,7 @@ export default function QuestionManager({
             <select
               value={difficulty}
               onChange={(e) => setDifficulty(e.target.value as any)}
-              className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none"
+              className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
             >
               <option value="easy">Easy</option>
               <option value="medium">Medium</option>
@@ -398,12 +430,12 @@ export default function QuestionManager({
               type="number"
               value={points}
               onChange={(e) => setPoints(parseInt(e.target.value))}
-              className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none"
+              className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
             />
           </div>
 
           {(type === "MCQ" || type === "MULTI_SELECT") && (
-            <div className="md:col-span-2 space-y-3 pt-2">
+            <div className="sm:col-span-2 space-y-3 pt-2">
               <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide">
                 Options & Correct Answer
               </label>
@@ -415,7 +447,7 @@ export default function QuestionManager({
                       className={`shrink-0 w-6 h-6 rounded flex items-center justify-center transition border ${
                         correctAnswers.includes(opt)
                           ? "bg-green-500 border-green-600 text-white"
-                          : "bg-[var(--color-bg-tertiary)] border-[var(--color-border)] text-transparent"
+                          : "bg-[var(--color-bg-tertiary)] border-[var(--color-border)] text-transparent hover:border-gray-400"
                       }`}
                     >
                       <HiOutlineCheck className="w-4 h-4" />
@@ -424,11 +456,11 @@ export default function QuestionManager({
                       type="text"
                       value={opt}
                       onChange={(e) => updateOption(i, e.target.value)}
-                      className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-1.5 text-sm focus:outline-none"
+                      className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
                     />
                     <button
                       onClick={() => removeOption(i)}
-                      className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500"
+                      className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500 transition"
                     >
                       <HiOutlineX className="w-4 h-4" />
                     </button>
@@ -445,7 +477,7 @@ export default function QuestionManager({
           )}
 
           {type === "CODE" && (
-            <div className="md:col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
                 Code Language (e.g., python, javascript, any)
               </label>
@@ -469,9 +501,9 @@ export default function QuestionManager({
           </button>
           <button
             onClick={handleSaveQuestion}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-semibold text-sm hover:from-indigo-600 hover:to-violet-700 transition shadow-sm"
+            className="px-4 py-2 rounded-xl bg-[var(--color-primary)] text-white font-semibold text-sm hover:opacity-90 transition shadow-sm"
           >
-            {editingId ? "Save Changes" : "Add Question"}
+            {editingId ? "Save Changes" : "Save Question"}
           </button>
         </div>
       </div>
@@ -479,7 +511,7 @@ export default function QuestionManager({
   };
 
   return (
-    <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 relative overflow-hidden min-h-[400px]">
+    <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-6 relative overflow-hidden min-h-[400px]">
       {/* Interactive Overlay */}
       {(isUpdating || isSavingBlueprint) && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-[var(--color-bg-secondary)]/60 backdrop-blur-sm transition-all duration-300">
@@ -500,10 +532,10 @@ export default function QuestionManager({
       )}
 
       {/* Tab Switcher */}
-      <div className="flex border-b border-[var(--color-border)] mb-6">
+      <div className="flex border-b border-[var(--color-border)] mb-6 overflow-x-auto">
         <button
           onClick={() => setActiveTab("questions")}
-          className={`px-4 py-2 text-sm font-medium transition-colors relative ${
+          className={`flex-shrink-0 px-4 py-2 text-sm font-medium transition-colors relative ${
             activeTab === "questions"
               ? "text-[var(--color-primary)]"
               : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
@@ -516,7 +548,7 @@ export default function QuestionManager({
         </button>
         <button
           onClick={() => setActiveTab("randomization")}
-          className={`px-4 py-2 text-sm font-medium transition-colors relative ${
+          className={`flex-shrink-0 px-4 py-2 text-sm font-medium transition-colors relative ${
             activeTab === "randomization"
               ? "text-[var(--color-primary)]"
               : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
@@ -531,7 +563,7 @@ export default function QuestionManager({
 
       {activeTab === "questions" ? (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
               <h2 className="text-lg font-semibold text-[var(--color-text)] flex items-center gap-2">
                 <HiOutlineCollection className="w-5 h-5 text-[var(--color-primary)]" />
@@ -543,7 +575,7 @@ export default function QuestionManager({
               <button
                 onClick={() => setIsAddingGroup(true)}
                 disabled={isAddingGroup || isLoading}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm font-medium hover:bg-[var(--color-bg-tertiary)] disabled:opacity-40 transition shadow-sm"
+                className="inline-flex justify-center items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] text-sm font-medium hover:bg-[var(--color-bg-tertiary)] disabled:opacity-40 transition shadow-sm w-full sm:w-auto"
               >
                 <HiOutlinePlus className="w-4 h-4" />
                 Add Section Map
@@ -552,21 +584,27 @@ export default function QuestionManager({
           </div>
 
           {isAddingGroup && (
-            <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 mb-6 shadow-sm flex items-center gap-3 animate-in fade-in slide-in-from-top-2">
+            <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 mb-6 shadow-sm flex flex-col sm:flex-row sm:items-center gap-3 animate-in fade-in slide-in-from-top-2">
               <input 
                 type="text"
                 autoFocus
                 value={newGroupName}
                 onChange={e => setNewGroupName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleCreateGroup();
+                  if (e.key === "Escape") setIsAddingGroup(false);
+                }}
                 placeholder="Name of the new group (e.g., Code Algorithms)"
-                className="flex-1 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+                className="flex-1 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] text-sm rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
               />
-              <button onClick={handleCreateGroup} className="bg-[var(--color-primary)] text-white px-4 py-2 rounded-lg text-sm font-medium shadow-sm hover:opacity-90">
-                Create
-              </button>
-              <button onClick={() => setIsAddingGroup(false)} className="px-3 py-2 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)] rounded-lg text-sm">
-                Cancel
-              </button>
+              <div className="flex gap-2 w-full sm:w-auto">
+                <button onClick={handleCreateGroup} className="flex-1 sm:flex-none bg-[var(--color-primary)] text-white px-4 py-2 rounded-lg text-sm font-medium shadow-sm hover:opacity-90 transition">
+                  Create
+                </button>
+                <button onClick={() => setIsAddingGroup(false)} className="flex-1 sm:flex-none px-3 py-2 text-[var(--color-text-secondary)] border border-[var(--color-border)] bg-[var(--color-bg)] hover:bg-[var(--color-bg-secondary)] rounded-lg text-sm transition">
+                  Cancel
+                </button>
+              </div>
             </div>
           )}
 
@@ -575,7 +613,7 @@ export default function QuestionManager({
           ) : (
             <div className="space-y-6">
               {groups.length === 0 && !isAddingGroup && (
-                <div className="text-center py-12 bg-[var(--color-bg)] rounded-xl border border-dashed border-[var(--color-border)]">
+                <div className="text-center py-12 bg-[var(--color-bg)] rounded-xl border border-dashed border-[var(--color-border)] mx-auto max-w-lg">
                   <HiOutlineCollection className="w-12 h-12 text-[var(--color-text-secondary)] mx-auto mb-3 opacity-30" />
                   <p className="text-sm font-medium text-[var(--color-text)] mb-1">No groups found.</p>
                   <p className="text-xs text-[var(--color-text-secondary)]">Start by creating a group pool first to add questions.</p>
@@ -590,97 +628,133 @@ export default function QuestionManager({
                 return (
                   <div key={group.id} className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl overflow-hidden shadow-sm">
                     {/* Header */}
-                    <div className="bg-[var(--color-bg-tertiary)] px-5 py-3 border-b border-[var(--color-border)] flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <h3 className="font-semibold text-[var(--color-text)]">{group.name}</h3>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--color-bg-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
-                          {groupQuestions.length} Questions
-                        </span>
+                    <div className="bg-[var(--color-bg-tertiary)] px-4 py-3 sm:px-5 border-b border-[var(--color-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 flex-1 min-w-0">
+                        {editingGroupId === group.id ? (
+                          <div className="flex items-center gap-2 flex-1 animate-in fade-in zoom-in-95">
+                            <input 
+                              type="text"
+                              autoFocus
+                              value={editGroupName}
+                              onChange={e => setEditGroupName(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === "Enter") handleSaveGroupName(group.id);
+                                if (e.key === "Escape") setEditingGroupId(null);
+                              }}
+                              className="w-full sm:max-w-[250px] bg-[var(--color-bg)] border border-[var(--color-primary)] text-[var(--color-text)] font-semibold text-sm rounded-lg px-2 py-1 outline-none ring-2 ring-[var(--color-primary)]/20"
+                            />
+                            <button onClick={() => handleSaveGroupName(group.id)} className="p-1 rounded bg-[var(--color-primary)]/10 text-[var(--color-primary)] hover:bg-[var(--color-primary)]/20 transition">
+                              <HiOutlineCheck className="w-4 h-4" />
+                            </button>
+                            <button onClick={() => setEditingGroupId(null)} className="p-1 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-red-500 transition">
+                              <HiOutlineX className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <h3 className="font-semibold text-[var(--color-text)] truncate" title={group.name}>{group.name}</h3>
+                            <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--color-bg-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] transition-colors">
+                              {groupQuestions.length} Questions
+                            </span>
+                          </>
+                        )}
                       </div>
-                      {!isLocked && (
-                         <div className="flex gap-2">
+                      
+                      {!isLocked && editingGroupId !== group.id && (
+                         <div className="flex items-center gap-1 sm:gap-2 self-start sm:self-auto shrink-0">
                              <button
                                onClick={() => { resetForm(); setIsAddingToGroup(group.id); }}
                                className="text-xs font-medium text-[var(--color-primary)] bg-[var(--color-primary)]/10 hover:bg-[var(--color-primary)]/20 px-3 py-1.5 rounded-lg transition"
                              >
                                + Add Question
                              </button>
-                             <button onClick={() => setConfirmDeleteGId(group.id)} className="text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 p-1.5 rounded-lg transition">
+                             <button onClick={() => handleEditGroupClick(group)} className="text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 p-1.5 rounded-lg transition" title="Rename Group">
+                                <HiOutlinePencil className="w-4 h-4" />
+                             </button>
+                             <button onClick={() => setConfirmDeleteGId(group.id)} className="text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 p-1.5 rounded-lg transition" title="Delete Group">
                                 <HiOutlineTrash className="w-4 h-4" />
                              </button>
                          </div>
                       )}
                     </div>
 
-                    {/* Questions Form inside this group block */}
-                    {renderQuestionForm(group.id)}
+                    {/* Form for ADDING a new question to this group */}
+                    {renderQuestionForm(group.id, null)}
 
                     {/* Question List */}
                     {groupQuestions.length === 0 ? (
-                       !isAddingToGroup && (
+                       isAddingToGroup !== group.id && (
                         <div className="p-6 text-center text-[var(--color-text-secondary)] text-sm italic opacity-70">
                           Empty Group. Add a question above.
                         </div>
                        )
                     ) : (
                       <div className="divide-y divide-[var(--color-border)]">
-                        {groupQuestions.map((q, i) => (
-                          <div key={q.id} className="p-4 flex flex-col sm:flex-row gap-4 hover:bg-[var(--color-bg-secondary)] transition group/q">
-                            <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2 mb-2">
-                                    <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 flex items-center gap-1">
-                                        {getTypeIcon(q.type)} {q.type}
-                                    </span>
-                                    <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${diffColors[q.difficulty]}`}>
-                                        {q.difficulty}
-                                    </span>
-                                    {q.type === "CODE" && (
-                                    <span className="text-xs text-[var(--color-text-secondary)]">Language: {q.codeLanguage}</span>
-                                    )}
-                                    <span className="text-[10px] text-[var(--color-text-secondary)] ml-auto font-medium">{q.points} pts</span>
-                                </div>
-                                <p className="text-sm font-medium text-[var(--color-text)] whitespace-pre-wrap">{q.text}</p>
-                                
-                                {(q.type === "MCQ" || q.type === "MULTI_SELECT") && q.options && (
-                                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                        {q.options.map((opt, idx) => {
-                                        const isCorrect = q.correctAnswers?.includes(opt);
-                                        return (
-                                            <div
-                                            key={idx}
-                                            className={`text-xs px-3 py-1.5 rounded-lg border transition ${
-                                                isCorrect
-                                                ? "bg-green-500/10 border-green-500/30 text-green-600 dark:text-green-400 font-medium"
-                                                : "bg-[var(--color-bg-secondary)] border-[var(--color-border)] text-[var(--color-text-secondary)]"
-                                            }`}
-                                            >
-                                            {opt}
-                                            </div>
-                                        );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
+                        {groupQuestions.map((q) => {
+                          // Inline editing replacement rendering
+                          if (editingId === q.id) {
+                            return <div key={q.id}>{renderQuestionForm(group.id, q.id)}</div>;
+                          }
 
-                            {!isLocked && (
-                              <div className="flex items-center gap-1 opacity-0 group-hover/q:opacity-100 transition self-start sm:self-auto shrink-0">
-                                <button
-                                  onClick={() => handleEdit(q)}
-                                  className="p-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 rounded-lg transition"
-                                >
-                                  <HiOutlinePencil className="w-4 h-4" />
-                                </button>
-                                <button
-                                  onClick={() => setConfirmDeleteQId(q.id)}
-                                  className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 rounded-lg transition"
-                                >
-                                  <HiOutlineTrash className="w-4 h-4" />
-                                </button>
+                          return (
+                            <div key={q.id} className="p-4 flex flex-col sm:flex-row gap-4 hover:bg-[var(--color-bg-secondary)] transition group/q">
+                              <div className="flex-1 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 flex items-center gap-1 border border-indigo-500/20">
+                                          {getTypeIcon(q.type)} {q.type}
+                                      </span>
+                                      <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${diffColors[q.difficulty]}`}>
+                                          {q.difficulty}
+                                      </span>
+                                      {q.type === "CODE" && (
+                                      <span className="text-[10px] text-[var(--color-text-secondary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 font-medium">L: {q.codeLanguage}</span>
+                                      )}
+                                      <span className="text-[10px] bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 text-[var(--color-text-secondary)] ml-auto sm:ml-0 font-bold">{q.points} pt</span>
+                                  </div>
+                                  <p className="text-sm font-medium text-[var(--color-text)] whitespace-pre-wrap break-words">{q.text}</p>
+                                  
+                                  {(q.type === "MCQ" || q.type === "MULTI_SELECT") && q.options && (
+                                      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                          {q.options.map((opt, idx) => {
+                                          const isCorrect = q.correctAnswers?.includes(opt);
+                                          return (
+                                              <div
+                                                key={idx}
+                                                className={`text-xs px-3 py-1.5 rounded-lg border transition break-words ${
+                                                    isCorrect
+                                                    ? "bg-green-500/10 border-green-500/30 text-green-600 dark:text-green-400 font-medium"
+                                                    : "bg-[var(--color-bg-secondary)] border-[var(--color-border)] text-[var(--color-text-secondary)]"
+                                                }`}
+                                              >
+                                                {opt}
+                                              </div>
+                                          );
+                                          })}
+                                      </div>
+                                  )}
                               </div>
-                            )}
 
-                          </div>
-                        ))}
+                              {!isLocked && (
+                                <div className="flex items-center gap-1 opacity-100 sm:opacity-0 group-hover/q:opacity-100 transition self-start sm:self-auto shrink-0 border border-[var(--color-border)] sm:border-transparent rounded-lg p-0.5 bg-[var(--color-bg)] sm:bg-transparent shadow-sm sm:shadow-none">
+                                  <button
+                                    onClick={() => handleEdit(q)}
+                                    className="p-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 rounded-md transition"
+                                    title="Edit Question"
+                                  >
+                                    <HiOutlinePencil className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    onClick={() => setConfirmDeleteQId(q.id)}
+                                    className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 rounded-md transition"
+                                    title="Delete Question"
+                                  >
+                                    <HiOutlineTrash className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -691,7 +765,7 @@ export default function QuestionManager({
         </>
       ) : (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold text-[var(--color-text)]">
                 Randomization Settings
@@ -704,7 +778,7 @@ export default function QuestionManager({
               <button
                 onClick={handleSaveBlueprint}
                 disabled={isSavingBlueprint}
-                className="px-4 py-2 rounded-xl bg-[var(--color-primary)] text-white text-sm font-medium hover:bg-[var(--color-primary)]/90 transition shadow-sm"
+                className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[var(--color-primary)] text-white text-sm font-medium hover:bg-[var(--color-primary)]/90 transition shadow-sm"
               >
                 Save Settings
               </button>
@@ -713,22 +787,22 @@ export default function QuestionManager({
 
           <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <div>
-                <p className="font-medium text-[var(--color-text)]">Shuffle Options</p>
-                <p className="text-xs text-[var(--color-text-secondary)]">
+              <div className="pr-4">
+                <p className="font-medium text-[var(--color-text)] text-sm sm:text-base">Shuffle Options</p>
+                <p className="text-xs text-[var(--color-text-secondary)] hidden sm:block mt-0.5">
                   Randomize the order of answers in multiple-choice questions.
                 </p>
               </div>
               <button
                 disabled={isLocked}
                 onClick={() => setShuffleOptions(!shuffleOptions)}
-                className={`w-10 h-6 rounded-full transition relative ${
-                  shuffleOptions ? "bg-[var(--color-primary)]" : "bg-gray-300 dark:bg-[var(--color-bg-secondary)]"
+                className={`w-11 h-6 shrink-0 rounded-full transition-colors relative ${
+                  shuffleOptions ? "bg-[var(--color-primary)]" : "bg-gray-300 dark:bg-gray-600"
                 }`}
               >
                 <div
-                  className={`absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition shadow-sm ${
-                    shuffleOptions ? "translate-x-4" : ""
+                  className={`absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition-transform shadow-sm ${
+                    shuffleOptions ? "translate-x-5" : "translate-x-0"
                   }`}
                 />
               </button>
@@ -736,11 +810,9 @@ export default function QuestionManager({
           </div>
 
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
-                Sampling Blueprint
-              </h3>
-            </div>
+            <h3 className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
+              Sampling Blueprint
+            </h3>
 
             <div className="space-y-3">
               {groups.length === 0 && (
@@ -758,14 +830,14 @@ export default function QuestionManager({
 
                 return (
                   <div key={group.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 shadow-sm hover:border-[var(--color-primary)]/50 transition duration-300">
-                      <div>
-                          <h4 className="font-semibold text-sm text-[var(--color-text)]">{group.name}</h4>
+                      <div className="flex-1 min-w-0">
+                          <h4 className="font-semibold text-sm text-[var(--color-text)] truncate">{group.name}</h4>
                           <p className="text-[10px] text-[var(--color-text-secondary)] font-medium mt-0.5 uppercase tracking-wide">
                               Available in pool: {available}
                           </p>
                       </div>
 
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-lg p-2 sm:bg-transparent sm:border-transparent sm:p-0">
                           <label className="text-xs font-semibold text-[var(--color-text-secondary)]">Sample Count:</label>
                           <select 
                             disabled={isLocked || available === 0}
@@ -778,7 +850,7 @@ export default function QuestionManager({
                                     return next;
                                 });
                             }}
-                            className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-lg px-3 py-1.5 text-sm font-medium outline-none min-w-[80px]"
+                            className="bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-2 sm:px-3 py-1.5 text-sm font-medium outline-none min-w-[80px] focus:ring-2 focus:ring-[var(--color-primary)] transition"
                           >
                               <option value={0}>0 (Skip)</option>
                               {Array.from({ length: available }, (_, i) => i + 1).map(num => (
