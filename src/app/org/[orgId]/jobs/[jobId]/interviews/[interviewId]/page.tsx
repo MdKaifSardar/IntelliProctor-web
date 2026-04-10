@@ -26,6 +26,7 @@ import {
   HiSelector,
   HiSortAscending,
   HiSortDescending,
+  HiChevronDown,
 } from "react-icons/hi";
 import { useAppSelector } from "@/store/hooks";
 import {
@@ -985,17 +986,20 @@ export default function InterviewDetailPage() {
                 {interview.status}
               </span>
               {isAdmin && !isEditing && (
-                <select
-                  value={interview.status}
-                  onChange={(e) => handleStatusChange(e.target.value)}
-                  className="px-3 py-1.5 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
-                >
-                  <option value="DRAFT">Draft</option>
-                  <option value="SCHEDULED">Scheduled</option>
-                  <option value="ACTIVE">Active</option>
-                  <option value="COMPLETED">Completed</option>
-                  <option value="ARCHIVED">Archived</option>
-                </select>
+                <div className="relative inline-block group/ivheader">
+                  <select
+                    value={interview.status}
+                    onChange={(e) => handleStatusChange(e.target.value)}
+                    className="appearance-none pl-3 pr-8 py-1.5 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)]/50 focus:outline-none transition-all cursor-pointer hover:border-[var(--color-primary)]/40 min-w-[110px]"
+                  >
+                    <option value="DRAFT">Draft</option>
+                    <option value="SCHEDULED">Scheduled</option>
+                    <option value="ACTIVE">Active</option>
+                    <option value="COMPLETED">Completed</option>
+                    <option value="ARCHIVED">Archived</option>
+                  </select>
+                  <HiChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-secondary)] pointer-events-none group-hover/ivheader:text-[var(--color-text)] transition-colors" />
+                </div>
               )}
               {isAdmin && (
                 <>
@@ -1536,16 +1540,19 @@ export default function InterviewDetailPage() {
               className="px-3 py-2 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:outline-none w-full sm:w-48 transition"
             />
             {/* Status Filter */}
-            <select
-              value={statusFilter}
-              onChange={(e) => handleStatusFilterChange(e.target.value)}
-              className="px-3 py-2 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:outline-none w-full sm:w-auto transition cursor-pointer"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="INVITED">Invited</option>
-              <option value="IN_PROGRESS">In Progress</option>
-              <option value="COMPLETED">Completed</option>
-            </select>
+            <div className="relative w-full sm:w-auto">
+              <select
+                value={statusFilter}
+                onChange={(e) => handleStatusFilterChange(e.target.value)}
+                className="appearance-none pl-3 pr-9 py-2 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)]/50 focus:outline-none w-full sm:w-auto transition cursor-pointer hover:bg-[var(--color-bg-tertiary)]"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="INVITED">Invited</option>
+                <option value="IN_PROGRESS">In Progress</option>
+                <option value="COMPLETED">Completed</option>
+              </select>
+              <HiChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-secondary)] pointer-events-none" />
+            </div>
             {canInvite && (
               <button
                 onClick={() => setShowInviteModal(true)}
@@ -1843,20 +1850,23 @@ export default function InterviewDetailPage() {
                   <label className="text-sm text-[var(--color-text-secondary)]">
                     Rows per page:
                   </label>
-                  <select
-                    value={limit}
-                    onChange={(e) => {
-                      setLimit(Number(e.target.value));
-                      setCurrentPage(1);
-                    }}
-                    disabled={isTableLoading}
-                    className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-md px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] disabled:opacity-50"
-                  >
-                    <option value={5}>5</option>
-                    <option value={10}>10</option>
-                    <option value={20}>20</option>
-                    <option value={50}>50</option>
-                  </select>
+                  <div className="relative">
+                    <select
+                      value={limit}
+                      onChange={(e) => {
+                        setLimit(Number(e.target.value));
+                        setCurrentPage(1);
+                      }}
+                      disabled={isTableLoading}
+                      className="appearance-none pl-2 pr-7 py-1 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/50 disabled:opacity-50 cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition-all"
+                    >
+                      <option value={5}>5</option>
+                      <option value={10}>10</option>
+                      <option value={20}>20</option>
+                      <option value={50}>50</option>
+                    </select>
+                    <HiChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-secondary)] pointer-events-none" />
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-2">
