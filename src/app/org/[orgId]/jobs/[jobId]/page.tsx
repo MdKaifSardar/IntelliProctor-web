@@ -17,6 +17,7 @@ import {
   HiOutlineLink,
   HiOutlineSwitchVertical,
   HiOutlineTrash,
+  HiChevronDown,
 } from "react-icons/hi";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useAppSelector } from "@/store/hooks";
@@ -443,16 +444,19 @@ export default function JobDetailPage() {
             {job.status}
           </span>
           {isAdmin && (
-            <select
-              value={job.status}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent"
-            >
-              <option value="DRAFT">Draft</option>
-              <option value="ACTIVE">Active</option>
-              <option value="PAUSED">Paused</option>
-              <option value="CLOSED">Closed</option>
-            </select>
+            <div className="relative inline-block group/jobstatus">
+              <select
+                value={job.status}
+                onChange={(e) => handleStatusChange(e.target.value)}
+                className={`appearance-none py-1.5 pl-3 pr-8 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg-secondary)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 min-w-[100px] text-left`}
+              >
+                <option value="DRAFT">Draft</option>
+                <option value="ACTIVE">Active</option>
+                <option value="PAUSED">Paused</option>
+                <option value="CLOSED">Closed</option>
+              </select>
+              <HiChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-secondary)] pointer-events-none group-hover/jobstatus:text-[var(--color-text)] transition-colors" />
+            </div>
           )}
           {isAdmin && (
             <button
@@ -638,22 +642,25 @@ export default function JobDetailPage() {
                       <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
                         {isAdmin ? (
                           <div className="flex items-center gap-2">
-                             <select
-                               disabled={updatingInterviewId === iv.id}
-                               value={iv.status}
-                               onChange={(e) => handleInterviewStatusToggle(iv.id, e.target.value)}
-                               className={`px-3 py-1.5 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 appearance-none min-w-[110px] text-center disabled:opacity-50 ${
+                             <div className="relative inline-block group/ivstatus">
+                               <select
+                                 disabled={updatingInterviewId === iv.id}
+                                 value={iv.status}
+                                 onChange={(e) => handleInterviewStatusToggle(iv.id, e.target.value)}
+                                 className={`appearance-none py-1.5 pl-3 pr-8 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 min-w-[110px] text-left disabled:opacity-50 ${
+                                   statusColors[iv.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
+                                 }`}
+                               >
+                                 <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">Draft</option>
+                                 <option value="SCHEDULED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">Scheduled</option>
+                                 <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">Active</option>
+                                 <option value="COMPLETED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">Completed</option>
+                                 <option value="ARCHIVED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">Archived</option>
+                               </select>
+                               <HiChevronDown className={`absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none opacity-60 group-hover/ivstatus:opacity-100 transition ${
                                  statusColors[iv.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
-                               }`}
-                             >
-                               <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">DRAFT</option>
-                               <option value="SCHEDULED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">SCHEDULED</option>
-                               <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ACTIVE</option>
-                               <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">PAUSED</option>
-                               <option value="COMPLETED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">COMPLETED</option>
-                               <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">CLOSED</option>
-                               <option value="ARCHIVED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ARCHIVED</option>
-                             </select>
+                               }`} />
+                             </div>
                              {updatingInterviewId === iv.id && (
                                <svg className="animate-spin h-4 w-4 text-[var(--color-primary)]" viewBox="0 0 24 24" fill="none">
                                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
@@ -808,22 +815,25 @@ export default function JobDetailPage() {
                       <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
                         {isAdmin ? (
                           <div className="flex items-center gap-2">
-                             <select
-                               disabled={updatingInterviewId === iv.id}
-                               value={iv.status}
-                               onChange={(e) => handleInterviewStatusToggle(iv.id, e.target.value)}
-                               className={`px-3 py-1.5 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 appearance-none min-w-[110px] text-center disabled:opacity-50 ${
+                             <div className="relative inline-block group/ivstandalone">
+                               <select
+                                 disabled={updatingInterviewId === iv.id}
+                                 value={iv.status}
+                                 onChange={(e) => handleInterviewStatusToggle(iv.id, e.target.value)}
+                                 className={`appearance-none py-1.5 pl-3 pr-8 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 min-w-[110px] text-left disabled:opacity-50 ${
+                                   statusColors[iv.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
+                                 }`}
+                               >
+                                 <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">Draft</option>
+                                 <option value="SCHEDULED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">Scheduled</option>
+                                 <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">Active</option>
+                                 <option value="COMPLETED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">Completed</option>
+                                 <option value="ARCHIVED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">Archived</option>
+                               </select>
+                               <HiChevronDown className={`absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none opacity-60 group-hover/ivstandalone:opacity-100 transition ${
                                  statusColors[iv.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
-                               }`}
-                             >
-                               <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">DRAFT</option>
-                               <option value="SCHEDULED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">SCHEDULED</option>
-                               <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ACTIVE</option>
-                               <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">PAUSED</option>
-                               <option value="COMPLETED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">COMPLETED</option>
-                               <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">CLOSED</option>
-                               <option value="ARCHIVED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)]">ARCHIVED</option>
-                             </select>
+                               }`} />
+                             </div>
                              {updatingInterviewId === iv.id && (
                                <svg className="animate-spin h-4 w-4 text-[var(--color-primary)]" viewBox="0 0 24 24" fill="none">
                                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />

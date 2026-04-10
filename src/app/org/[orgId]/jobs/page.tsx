@@ -11,6 +11,7 @@ import {
   HiSortDescending,
   HiSelector,
   HiOutlineRefresh,
+  HiChevronDown,
 } from "react-icons/hi";
 import { useAppSelector } from "@/store/hooks";
 import { listJobs, createJob, deleteJob, updateJobStatus } from "@/lib/actions/job/actions";
@@ -331,29 +332,36 @@ export default function JobsListPage() {
           />
         </div>
         <div className="flex items-center gap-3">
-          <select
-            value={statusFilter}
-            onChange={(e) => handleStatusFilterChange(e.target.value)}
-            className="px-4 py-2.5 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
-          >
-            <option value="ALL">All Status</option>
-            <option value="ACTIVE">Active</option>
-            <option value="PAUSED">Paused</option>
-            <option value="DRAFT">Draft</option>
-            <option value="CLOSED">Closed</option>
-          </select>
-          <select
-            value={limit}
-            onChange={(e) => {
-              setLimit(Number(e.target.value));
-              setCurrentPage(1);
-            }}
-            className="px-4 py-2.5 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
-          >
-            <option value={10}>10 per page</option>
-            <option value={20}>20 per page</option>
-            <option value={50}>50 per page</option>
-          </select>
+          <div className="relative">
+            <select
+              value={statusFilter}
+              onChange={(e) => handleStatusFilterChange(e.target.value)}
+              className="appearance-none pl-4 pr-10 py-2.5 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/50 focus:border-[var(--color-primary)]/50 transition cursor-pointer hover:bg-[var(--color-bg-tertiary)]"
+            >
+              <option value="ALL">All Status</option>
+              <option value="ACTIVE">Active</option>
+              <option value="PAUSED">Paused</option>
+              <option value="DRAFT">Draft</option>
+              <option value="CLOSED">Closed</option>
+            </select>
+            <HiChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-secondary)] pointer-events-none" />
+          </div>
+
+          <div className="relative">
+            <select
+              value={limit}
+              onChange={(e) => {
+                setLimit(Number(e.target.value));
+                setCurrentPage(1);
+              }}
+              className="appearance-none pl-4 pr-10 py-2.5 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/50 focus:border-[var(--color-primary)]/50 transition cursor-pointer hover:bg-[var(--color-bg-tertiary)]"
+            >
+              <option value={10}>10 per page</option>
+              <option value={20}>20 per page</option>
+              <option value={50}>50 per page</option>
+            </select>
+            <HiChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-secondary)] pointer-events-none" />
+          </div>
         </div>
       </div>
 
@@ -451,21 +459,26 @@ export default function JobsListPage() {
                            .join(" · ") || "No details"}
                        </p>
                      </td>
-                     <td className="px-6 py-4" onClick={(e) => isAdmin && e.stopPropagation()}>
-                       {isAdmin ? (
-                         <select
-                           value={job.status}
-                           onChange={(e) => handleStatusChange(job, e.target.value)}
-                           className={`py-1.5 pl-3 pr-8 rounded-xl text-[10px] font-bold tracking-wide uppercase border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 min-w-[100px] text-left ${
-                             statusColors[job.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
-                           }`}
-                         >
-                           <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">DRAFT</option>
-                           <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">ACTIVE</option>
-                           <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">PAUSED</option>
-                           <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">CLOSED</option>
-                         </select>
-                       ) : (
+                      <td className="px-6 py-4" onClick={(e) => isAdmin && e.stopPropagation()}>
+                        {isAdmin ? (
+                          <div className="relative inline-block group/status">
+                            <select
+                              value={job.status}
+                              onChange={(e) => handleStatusChange(job, e.target.value)}
+                              className={`appearance-none py-1.5 pl-3 pr-8 rounded-xl text-[10px] font-bold tracking-wide uppercase border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 min-w-[100px] text-left ${
+                                statusColors[job.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
+                              }`}
+                            >
+                              <option value="DRAFT" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">Draft</option>
+                              <option value="ACTIVE" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">Active</option>
+                              <option value="PAUSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">Paused</option>
+                              <option value="CLOSED" className="bg-[var(--color-bg-secondary)] text-[var(--color-text)] tracking-wider">Closed</option>
+                            </select>
+                            <HiChevronDown className={`absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none opacity-60 group-hover/status:opacity-100 transition ${
+                              statusColors[job.status]?.split(" ").slice(1, 2).join(" ") ?? "text-gray-400"
+                            }`} />
+                          </div>
+                        ) : (
                          <span
                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide uppercase ${
                              statusColors[job.status] ?? statusColors.DRAFT
