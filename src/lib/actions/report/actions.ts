@@ -19,7 +19,7 @@ export interface RiskEvent {
   confidence?: number;
 }
 
-import { Question } from "@/lib/actions/question/actions";
+import { Question, QuestionDifficulty } from "@/lib/actions/question/actions";
 
 export interface AnsweredQuestion extends Question {
   answer: string | string[] | null;
@@ -97,11 +97,13 @@ export async function getSessionReport(
         return {
           id: q.id as string,
           type: q.type as Question["type"],
+          difficulty: (q.difficulty || "medium") as QuestionDifficulty,
           text: q.text as string,
           options: (q.options || []) as string[],
           codeLanguage: (q.codeLanguage || "") as string,
           order: (q.order ?? 0) as number,
           points: (q.points ?? 10) as number,
+          groupId: (q.groupId || "untagged") as string,
           answer: sessData.answers?.[q.id] ?? null,
           score: sessData.scores?.[q.id] ?? null,
           isCorrect: typeof q.isCorrect === "boolean" ? q.isCorrect : null,
@@ -121,11 +123,13 @@ export async function getSessionReport(
         return {
           id: doc.id,
           type: q.type,
+          difficulty: q.difficulty || "medium",
           text: q.text,
           options: q.options || [],
           codeLanguage: q.codeLanguage || "",
           order: q.order,
           points: q.points ?? 10,
+          groupId: q.groupId || "untagged",
           answer: sessData.answers?.[doc.id] ?? null,
           isCorrect: null, // Legacy fallback does not compute this anymore
         };
