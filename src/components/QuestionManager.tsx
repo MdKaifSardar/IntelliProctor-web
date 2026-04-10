@@ -157,11 +157,16 @@ export default function QuestionManager({
     }
     setIsUpdating(true);
     const res = await createGroup(orgId, jobId, interviewId, newGroupName, groups.length);
-    if (res.success) {
+    if (res.success && res.data) {
       toast.success("Group created");
+      const newGroup: QuestionGroup = {
+        id: res.data.id,
+        name: newGroupName.trim(),
+        order: groups.length
+      };
+      setGroups(prev => [...prev, newGroup]);
       setNewGroupName("");
       setIsAddingGroup(false);
-      await loadData();
     } else {
       toast.error(res.error ?? "Failed to create group");
     }
@@ -189,8 +194,8 @@ export default function QuestionManager({
     const res = await updateGroup(orgId, jobId, interviewId, groupId, { name: trimmed });
     if (res.success) {
       toast.success("Group renamed");
+      setGroups(prev => prev.map(g => g.id === groupId ? { ...g, name: trimmed } : g));
       setEditingGroupId(null);
-      await loadData();
     } else {
       toast.error(res.error ?? "Failed to rename group");
     }
@@ -203,7 +208,8 @@ export default function QuestionManager({
       const res = await deleteGroup(orgId, jobId, interviewId, confirmDeleteGId);
       if (res.success) {
           toast.success("Group deleted");
-          await loadData();
+          setGroups(prev => prev.filter(g => g.id !== confirmDeleteGId));
+          setQuestions(prev => prev.filter(q => q.groupId !== confirmDeleteGId));
           setBlueprint(prev => prev.filter(b => b.groupId !== confirmDeleteGId));
       } else {
           toast.error(res.error ?? "Failed to delete group");
@@ -288,17 +294,18 @@ export default function QuestionManager({
       );
       if (res.success) {
         toast.success("Question updated");
+        setQuestions(prev => prev.map(q => q.id === editingId ? { ...q, ...payload } as Question : q));
         resetForm();
-        await loadData();
       } else {
         toast.error(res.error ?? "Failed to update");
       }
     } else {
       const res = await createQuestion(orgId, jobId, interviewId, payload);
-      if (res.success) {
+      if (res.success && res.data) {
         toast.success("Question added");
+        const newQuestion: Question = { id: res.data.id, ...payload } as Question;
+        setQuestions(prev => [...prev, newQuestion]);
         resetForm();
-        await loadData();
       } else {
         toast.error(res.error ?? "Failed to add");
       }
@@ -317,7 +324,7 @@ export default function QuestionManager({
     );
     if (res.success) {
       toast.success("Question deleted");
-      await loadData();
+      setQuestions(prev => prev.filter(q => q.id !== confirmDeleteQId));
     } else {
       toast.error(res.error ?? "Failed to delete");
     }
@@ -881,8 +888,8 @@ export default function QuestionManager({
       <ConfirmModal
         isOpen={confirmDeleteGId !== null}
         title="Delete Group?"
-        message="Are you sure you want to delete this Question Group? This will ONLY work if the group has 0 questions."
-        confirmLabel="Attempt Delete"
+        message="Are you sure you want to delete this Question Group? WARNING: This will permanently eradicate all questions inside this group and their answers."
+        confirmLabel="Delete Everything"
         variant="danger"
         isLoading={isUpdating}
         onConfirm={executeDeleteGroup}
