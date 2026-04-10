@@ -18,6 +18,7 @@ export default function InterviewQuestionsPage() {
 
   const [interview, setInterview] = useState<any>(null);
   const [questions, setQuestions] = useState<any[] | null>(null);
+  const [groups, setGroups] = useState<any[] | null>(null);
   const [isInterviewLoading, setIsInterviewLoading] = useState(true);
   const [isQuestionsLoading, setIsQuestionsLoading] = useState(true);
 
@@ -34,18 +35,31 @@ export default function InterviewQuestionsPage() {
       setIsInterviewLoading(false);
     };
 
-    const fetchQuestions = async () => {
-      const res = await listQuestions(orgId, jobId, interviewId);
-      if (res.success && res.data) {
-        setQuestions(res.data);
+    const fetchQuestionsAndGroups = async () => {
+      const [qRes, gRes] = await Promise.all([
+        listQuestions(orgId, jobId, interviewId),
+        import("@/lib/actions/questionGroup/actions").then((m) =>
+          m.listGroups(orgId, jobId, interviewId)
+        ),
+      ]);
+      
+      if (qRes.success && qRes.data) {
+        setQuestions(qRes.data);
       } else {
-        toast.error(res.error ?? "Failed to load questions");
+        toast.error(qRes.error ?? "Failed to load questions");
       }
+
+      if (gRes.success && gRes.data) {
+        setGroups(gRes.data);
+      } else {
+        toast.error(gRes.error ?? "Failed to load groups");
+      }
+      
       setIsQuestionsLoading(false);
     };
 
     fetchInterview();
-    fetchQuestions();
+    fetchQuestionsAndGroups();
   }, [orgId, jobId, interviewId, router]);
 
   return (
@@ -82,6 +96,7 @@ export default function InterviewQuestionsPage() {
           jobId={jobId}
           interviewId={interviewId}
           initialQuestions={questions ?? []}
+          initialGroups={groups ?? []}
           initialLoading={isQuestionsLoading}
           isLocked={
             interview?.status === "COMPLETED" || interview?.status === "ARCHIVED"

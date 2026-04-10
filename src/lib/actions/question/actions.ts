@@ -12,16 +12,19 @@ interface ActionResult<T = null> {
 
 export type QuestionType = "MCQ" | "MULTI_SELECT" | "TEXT" | "CODE";
 
+export type QuestionDifficulty = "easy" | "medium" | "hard";
+
 export interface Question {
   id: string;
   type: QuestionType;
+  difficulty: QuestionDifficulty;
   text: string;
   options?: string[]; // For MCQ / MULTI_SELECT
   correctAnswers?: string[]; // For MCQ / MULTI_SELECT
   codeLanguage?: string; // For CODE
   order: number;
   points: number; // Max score for this question
-  groupId?: string; // The pool this question belongs to
+  groupId: string; // strictly required
 }
 
 export async function listQuestions(
@@ -63,6 +66,7 @@ export async function listQuestions(
           order: d.order,
           points: d.points ?? 10,
           groupId: d.groupId || "",
+          difficulty: d.difficulty || "medium",
         } as Question;
       }),
     );
