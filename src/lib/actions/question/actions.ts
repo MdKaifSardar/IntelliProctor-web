@@ -178,6 +178,10 @@ export async function deleteQuestion(
       `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions/${questionId}`,
     );
 
+    // 1. Delete grading/secret subcollection if it exists to avoid ghosting
+    await ref.collection("grading").doc("secret").delete();
+
+    // 2. Delete parent question document
     await ref.delete();
 
     return { success: true };

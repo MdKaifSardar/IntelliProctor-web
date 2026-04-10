@@ -128,21 +128,31 @@ export async function deleteGroup(
   try {
     await requireAdmin(orgId);
 
-    // Safety Block: Option A requested by user
-    // Check if any questions use this groupId
+    // Cascading Delete: Option B requested by user.
+    // Fetch and delete all questions belonging to this group.
     const questionsSnap = await adminDb
       .collection(
         `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`,
       )
       .where("groupId", "==", groupId)
-      .limit(1)
       .get();
 
-    if (!questionsSnap.empty) {
-      return {
-        success: false,
-        error: "Cannot delete group: You must delete or move all questions out of this group first.",
-      };
+    const batch = adminDb.batch();
+    let batchCount = 0;
+
+    for (const qDoc of questionsSnap.docs) {
+      batch.delete(qDoc.ref.collection("grading").doc("secret"));
+      batch.delete(qDoc.ref);
+      batchCount += 2;
+      
+      if (batchCount >= 400) {
+        await batch.commit();
+        batchCount = 0;
+      }
+    }
+
+    if (batchCount > 0) {
+      await batch.commit();
     }
 
     const ref = adminDb.doc(
