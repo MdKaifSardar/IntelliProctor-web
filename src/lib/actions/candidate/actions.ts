@@ -4,6 +4,8 @@ import { adminDb } from "@/lib/db/db";
 import { requireRole } from "@/lib/activity/org";
 import { getCurrentUser } from "@/lib/activity/auth";
 import { FieldValue } from "firebase-admin/firestore";
+import { listQuestions } from "@/lib/actions/question/actions";
+import { sampleQuestions } from "@/lib/actions/interview/sampling";
 
 interface ActionResult<T = null> {
   success: boolean;
@@ -94,7 +96,33 @@ export async function inviteCandidate(
       expiresAt.setHours(expiresAt.getHours() + CODE_EXPIRY_HOURS);
     }
 
-    // Create session doc with join code and snapshotted window
+    // ── Generate Question Snapshot ────────────────────
+    const questionRes = await listQuestions(orgId, jobId, interviewId);
+    if (!questionRes.success || !questionRes.data) {
+      return {
+        success: false,
+        error: questionRes.error ?? "Failed to fetch interview questions",
+      };
+    }
+
+    const { blueprint = [], shuffle_options = false } =
+      interviewData.config || {};
+
+    let questionSnapshot;
+    try {
+      questionSnapshot = sampleQuestions(
+        blueprint,
+        questionRes.data,
+        shuffle_options
+      );
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : "Question sampling failed",
+      };
+    }
+
+    // Create session doc with join code, snapshotted window and question snapshot
     const sessionRef = adminDb.collection(`${path}/sessions`).doc();
     await sessionRef.set({
       candidate_email: normalizedEmail,
@@ -109,6 +137,7 @@ export async function inviteCandidate(
       risk_score: null,
       risk_events: [],
       invited_by: uid,
+      snapshot: questionSnapshot, // The immutable question set for this session
       created_at: FieldValue.serverTimestamp(),
       updated_at: FieldValue.serverTimestamp(),
     });

@@ -12,7 +12,12 @@ interface ActionResult<T = null> {
 
 // ─── Create Interview ───────────────────────────────
 
-interface InterviewConfig {
+export interface BlueprintRule {
+  groupId: string;
+  count: number;
+}
+
+export interface InterviewConfig {
   // Module toggles
   active_modules: string[]; // ["face", "object", "audio"]
 
@@ -37,6 +42,8 @@ interface InterviewConfig {
     audio: number;
   };
   time_limit_minutes: number; // 5 - 180
+  blueprint?: BlueprintRule[];
+  shuffle_options: boolean;
 }
 
 interface CreateInterviewInput {
@@ -72,6 +79,7 @@ export async function createInterview(
         audio: 0.7,
       },
       time_limit_minutes: 60,
+      shuffle_options: false,
     };
 
     const ref = adminDb
@@ -388,6 +396,19 @@ function validateConfig(
     if (Object.keys(weights).length > 0) {
       validated.risk_weights = weights as InterviewConfig["risk_weights"];
     }
+  }
+
+  if (raw.shuffle_options !== undefined) {
+    validated.shuffle_options = Boolean(raw.shuffle_options);
+  }
+
+  if (raw.blueprint !== undefined) {
+    if (!Array.isArray(raw.blueprint))
+      throw new Error("blueprint must be an array");
+    validated.blueprint = raw.blueprint.map((rule: any) => ({
+      groupId: String(rule.groupId),
+      count: Math.max(0, Number(rule.count)),
+    }));
   }
 
   return validated;
