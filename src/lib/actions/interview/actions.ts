@@ -21,6 +21,9 @@ export interface InterviewConfig {
   // Module toggles
   active_modules: string[]; // ["face", "object", "audio"]
 
+  // Face detection specific
+  detect_multiple_faces: boolean;
+
   // Object detection
   forbidden_objects: string[]; // ["cell phone", "headphone", ...]
   confidence_threshold: number; // 0.3–0.9
@@ -65,6 +68,7 @@ export async function createInterview(
 
     const defaultConfig: InterviewConfig = {
       active_modules: ["face", "object", "audio"],
+      detect_multiple_faces: true,
       forbidden_objects: ["cell phone", "book"],
       confidence_threshold: 0.5,
       audio_enabled: true,
@@ -334,6 +338,9 @@ function validateConfig(
       ALLOWED_MODULES.includes(m),
     );
   }
+  if (raw.detect_multiple_faces !== undefined) {
+    validated.detect_multiple_faces = Boolean(raw.detect_multiple_faces);
+  }
   if (raw.forbidden_objects !== undefined) {
     if (!Array.isArray(raw.forbidden_objects))
       throw new Error("forbidden_objects must be an array");
@@ -433,6 +440,7 @@ function pruneConfig(config: InterviewConfig): InterviewConfig {
 
   // Face & Gaze specific
   if (!active.includes("face")) {
+    delete (pruned as any).detect_multiple_faces;
     delete (pruned as any).gaze_sensitivity;
     delete (pruned as any).face_absence_timeout;
     if (pruned.risk_weights) {

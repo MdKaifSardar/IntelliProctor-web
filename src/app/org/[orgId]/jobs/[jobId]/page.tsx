@@ -17,6 +17,7 @@ import {
   HiOutlineLink,
   HiOutlineSwitchVertical,
   HiOutlineTrash,
+  HiOutlineShieldCheck,
   HiChevronDown,
 } from "react-icons/hi";
 import ConfirmModal from "@/components/ConfirmModal";
@@ -131,6 +132,9 @@ export default function JobDetailPage() {
   const [cfgGazeSensitivity, setCfgGazeSensitivity] = useState(0.2);
   const [cfgFaceTimeout, setCfgFaceTimeout] = useState(1);
   const [cfgAlertCooldown, setCfgAlertCooldown] = useState(2);
+  const [cfgDetectMultipleFaces, setCfgDetectMultipleFaces] = useState(true);
+  const [cfgTimeLimit, setCfgTimeLimit] = useState(60);
+  const [cfgShuffleOptions, setCfgShuffleOptions] = useState(false);
   const [cfgWeights, setCfgWeights] = useState({
     multiple_faces: 0.8,
     no_face: 0.6,
@@ -309,6 +313,7 @@ export default function JobDetailPage() {
       addToStage,
       config: {
         active_modules: cfgActiveModules,
+        detect_multiple_faces: cfgDetectMultipleFaces,
         forbidden_objects: cfgForbiddenObjects,
         confidence_threshold: cfgConfidence,
         audio_enabled: cfgActiveModules.includes("audio") ? cfgAudioEnabled : false,
@@ -316,6 +321,8 @@ export default function JobDetailPage() {
         gaze_sensitivity: cfgGazeSensitivity,
         face_absence_timeout: cfgFaceTimeout,
         alert_cooldown: cfgAlertCooldown,
+        time_limit_minutes: cfgTimeLimit,
+        shuffle_options: cfgShuffleOptions,
         risk_weights: cfgWeights,
       },
     });
@@ -1149,6 +1156,49 @@ export default function JobDetailPage() {
                   </div>
                 </div>
 
+                {/* Multiple Face Detection Toggle */}
+                <div
+                  className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 transition-all ${
+                    !cfgActiveModules.includes("face")
+                      ? "opacity-40 grayscale pointer-events-none select-none"
+                      : ""
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex-1 mr-4">
+                      <span className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                        Multiple Face Detection
+                      </span>
+                      <p className="text-xs text-[var(--color-text-secondary)] mt-1">
+                        Count people in frame using YOLO. Requires Face module.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const val = !cfgDetectMultipleFaces;
+                        setCfgDetectMultipleFaces(val);
+                        setCfgWeights((prev) => ({
+                          ...prev,
+                          multiple_faces: val ? 0.8 : 0,
+                        }));
+                      }}
+                      disabled={!cfgActiveModules.includes("face")}
+                      className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                        cfgDetectMultipleFaces
+                          ? "bg-[var(--color-primary)]"
+                          : "bg-[var(--color-border)]"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                          cfgDetectMultipleFaces ? "left-[18px]" : "left-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
                 {/* Risk Scoring */}
                 <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-4">
                   <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
@@ -1210,7 +1260,7 @@ export default function JobDetailPage() {
                                   const val = parseFloat(e.target.value);
                                   setCfgWeights((prev) => ({
                                     ...prev,
-                                    [key]: val,
+                                    [key as keyof typeof prev]: val,
                                   }));
                                 }}
                                 className="w-full accent-[var(--color-primary)]"
