@@ -61,6 +61,7 @@ interface InterviewDetail {
   candidateCount: number;
   config: {
     active_modules: string[];
+    detect_multiple_faces: boolean;
     forbidden_objects: string[];
     confidence_threshold: number;
     audio_enabled: boolean;
@@ -75,6 +76,8 @@ interface InterviewDetail {
       audio: number;
     };
     time_limit_minutes: number;
+    shuffle_options: boolean;
+    blueprint?: { groupId: string; count: number }[];
   };
   bufferMinutes: number;
 }
@@ -170,6 +173,7 @@ export default function InterviewDetailPage() {
   const [editStart, setEditStart] = useState("");
   const [editEnd, setEditEnd] = useState("");
   const [editModules, setEditModules] = useState<string[]>([]);
+  const [editDetectMultipleFaces, setEditDetectMultipleFaces] = useState(true);
   const [editForbidden, setEditForbidden] = useState<string[]>([]);
   const [editConfidence, setEditConfidence] = useState(0.5);
   const [editAudioEnabled, setEditAudioEnabled] = useState(true);
@@ -594,6 +598,7 @@ export default function InterviewDetailPage() {
     setEditEnd(interview.scheduledEnd ?? "");
     const defaults = {
       active_modules: ["face", "object", "audio"],
+      detect_multiple_faces: true,
       forbidden_objects: ["cell phone", "book"],
       confidence_threshold: 0.5,
       audio_enabled: true,
@@ -608,10 +613,14 @@ export default function InterviewDetailPage() {
         gaze: 0.5,
         audio: 0.7,
       },
+      shuffle_options: false,
     };
 
     const config = interview.config || {};
     setEditModules(config.active_modules ?? defaults.active_modules);
+    setEditDetectMultipleFaces(
+      config.detect_multiple_faces ?? defaults.detect_multiple_faces,
+    );
     setEditForbidden(config.forbidden_objects ?? defaults.forbidden_objects);
     setEditConfidence(
       config.confidence_threshold ?? defaults.confidence_threshold,
@@ -661,6 +670,7 @@ export default function InterviewDetailPage() {
     if (!isLocked && !isActive) {
       payload.config = {
         active_modules: editModules,
+        detect_multiple_faces: editDetectMultipleFaces,
         forbidden_objects: editForbidden,
         confidence_threshold: editConfidence,
         audio_enabled: editAudioEnabled,
@@ -669,6 +679,8 @@ export default function InterviewDetailPage() {
         face_absence_timeout: editFaceTimeout,
         alert_cooldown: editAlertCooldown,
         time_limit_minutes: editTimeLimit,
+        shuffle_options: interview.config.shuffle_options,
+        blueprint: interview.config.blueprint,
         risk_weights: editWeights,
       };
     }
@@ -788,7 +800,14 @@ export default function InterviewDetailPage() {
         {
           icon: HiOutlineCog,
           label: "Active Modules",
-          value: am.length > 0 ? am.join(", ").toUpperCase() : "None",
+          value:
+            am.length > 0
+              ? `${am.join(", ").toUpperCase()}${
+                  am.includes("face") && interview.config.detect_multiple_faces
+                    ? " (+ MULTI-FACE)"
+                    : ""
+                }`
+              : "None",
         },
         // Only show if Object Detection is On
         ...(am.includes("object")
@@ -1247,6 +1266,53 @@ export default function InterviewDetailPage() {
                     />
                   </div>
 
+                  {/* Multiple Face Detection Toggle */}
+                  <div
+                    className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all col-span-1 sm:col-span-2 ${
+                      !editModules.includes("face")
+                        ? "opacity-40 grayscale pointer-events-none select-none"
+                        : ""
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1 mr-4">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
+                            Multiple Face Detection
+                          </span>
+                          <HiOutlineShieldCheck className="w-4 h-4 text-[var(--color-primary)]" />
+                        </div>
+                        <p className="text-xs text-[var(--color-text-secondary)] mt-1">
+                          Uses YOLO to detect and count people in the frame.
+                          Requires the Face module to be active.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const val = !editDetectMultipleFaces;
+                          setEditDetectMultipleFaces(val);
+                          setEditWeights((prev) => ({
+                            ...prev,
+                            multiple_faces: val ? 0.8 : 0,
+                          }));
+                        }}
+                        disabled={!editModules.includes("face")}
+                        className={`w-12 h-6 rounded-full transition-all relative shrink-0 ${
+                          editDetectMultipleFaces
+                            ? "bg-[var(--color-primary)] shadow-inner"
+                            : "bg-[var(--color-border)] shadow"
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-all duration-200 ${
+                            editDetectMultipleFaces ? "left-[26px]" : "left-0.5"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Time Limit */}
                   <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4">
                     <div className="flex justify-between mb-1">
@@ -1406,7 +1472,7 @@ export default function InterviewDetailPage() {
                           onChange={(e) =>
                             setEditWeights((prev) => ({
                               ...prev,
-                              [key]: parseFloat(e.target.value),
+                              [key as keyof typeof prev]: parseFloat(e.target.value),
                             }))
                           }
                           disabled={!editModules.includes(module)}
