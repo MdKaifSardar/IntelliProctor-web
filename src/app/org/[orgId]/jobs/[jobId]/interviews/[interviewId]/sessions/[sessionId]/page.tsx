@@ -125,12 +125,6 @@ export default function SessionReportPage() {
         res.data.questions.forEach((q) => {
           if (q.score !== null && q.score !== undefined) {
             initialScores[q.id] = q.score;
-          } else if (
-            res.data!.isGraded &&
-            (q.type === "MCQ" || q.type === "MULTI_SELECT") &&
-            q.isCorrect === true
-          ) {
-            initialScores[q.id] = q.points ?? 10;
           }
         });
         setScores(initialScores);
@@ -549,14 +543,10 @@ export default function SessionReportPage() {
                 : (q.answer ?? "No answer provided");
 
               let autoVerify = null;
-              if (q.isCorrect !== null && q.isCorrect !== undefined) {
-                autoVerify = q.isCorrect ? (
-                  <span className="text-xs font-semibold text-green-500 bg-green-500/10 px-2 py-0.5 rounded-full ml-3">
-                    Correct
-                  </span>
-                ) : (
-                  <span className="text-xs font-semibold text-red-500 bg-red-500/10 px-2 py-0.5 rounded-full ml-3">
-                    Incorrect
+              if (scores[q.id] === undefined) {
+                autoVerify = (
+                  <span className="text-xs font-semibold text-yellow-500 bg-yellow-500/10 px-2 py-0.5 rounded-full ml-3">
+                    Pending Scoring
                   </span>
                 );
               }
@@ -587,8 +577,18 @@ export default function SessionReportPage() {
                         max={q.points ?? 10}
                         value={scores[q.id] ?? ""}
                         onChange={(e) => {
-                          let val = parseInt(e.target.value);
-                          if (isNaN(val)) val = 0;
+                          const valStr = e.target.value.trim();
+                          if (valStr === "") {
+                            setScores((s) => {
+                              const newScores = { ...s };
+                              delete newScores[q.id];
+                              return newScores;
+                            });
+                            return;
+                          }
+
+                          let val = parseInt(valStr);
+                          if (isNaN(val)) return;
 
                           // Clamp between 0 and max points locally for good UX
                           const maxPts = q.points ?? 10;

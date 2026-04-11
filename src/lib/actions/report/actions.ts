@@ -24,7 +24,6 @@ import { Question, QuestionDifficulty } from "@/lib/actions/question/actions";
 export interface AnsweredQuestion extends Question {
   answer: string | string[] | null;
   score?: number | null;
-  isCorrect?: boolean | null;
 }
 
 export interface SessionReport {
@@ -106,7 +105,6 @@ export async function getSessionReport(
           groupId: (q.groupId || "untagged") as string,
           answer: sessData.answers?.[q.id] ?? null,
           score: sessData.scores?.[q.id] ?? null,
-          isCorrect: typeof q.isCorrect === "boolean" ? q.isCorrect : null,
         };
       });
     } else {
@@ -131,7 +129,6 @@ export async function getSessionReport(
           points: q.points ?? 10,
           groupId: q.groupId || "untagged",
           answer: sessData.answers?.[doc.id] ?? null,
-          isCorrect: null, // Legacy fallback does not compute this anymore
         };
       });
     }
