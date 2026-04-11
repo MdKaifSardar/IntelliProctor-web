@@ -8,6 +8,9 @@ import {
   HiOutlineClock,
   HiOutlineMail,
   HiOutlineUser,
+  HiOutlineVideoCamera,
+  HiOutlineMicrophone,
+  HiOutlineShieldCheck,
 } from "react-icons/hi";
 import {
   getSessionReport,
@@ -223,12 +226,12 @@ export default function SessionReportPage() {
       </button>
 
       {/* Header */}
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--color-text)]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 text-left">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-bold text-[var(--color-text)] truncate">
             Session Report
           </h1>
-          <p className="text-[var(--color-text-secondary)] mt-1">
+          <p className="text-[var(--color-text-secondary)] mt-1 truncate">
             {report.interviewTitle} · {report.jobTitle}
           </p>
         </div>
@@ -241,8 +244,8 @@ export default function SessionReportPage() {
         </span>
       </div>
 
-      {/* Top Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-8">
+      {/* Top Cards (Bento Grid) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
         {/* Candidate Info */}
         <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
           <div className="flex items-center gap-3 mb-3">
@@ -253,9 +256,9 @@ export default function SessionReportPage() {
               <p className="font-semibold text-[var(--color-text)]">
                 {report.candidateName}
               </p>
-              <p className="text-xs text-[var(--color-text-secondary)] flex items-center gap-1">
-                <HiOutlineMail className="w-3 h-3" />
-                {report.candidateEmail}
+              <p className="text-xs text-[var(--color-text-secondary)] flex items-center gap-1 min-w-0">
+                <HiOutlineMail className="w-3 h-3 flex-shrink-0" />
+                <span className="truncate">{report.candidateEmail}</span>
               </p>
             </div>
           </div>
@@ -304,6 +307,39 @@ export default function SessionReportPage() {
                 No events
               </p>
             )}
+          </div>
+        </div>
+
+        {/* Setup Verification Card */}
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+          <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3 flex items-center gap-2">
+            Setup Audit
+          </h3>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+                <HiOutlineVideoCamera className="w-4 h-4" /> Camera
+              </span>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${report.preflight?.camera ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
+                {report.preflight?.camera ? "PASSED" : "FAILED"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+                <HiOutlineMicrophone className="w-4 h-4" /> Microphone
+              </span>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${report.preflight?.microphone ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
+                {report.preflight?.microphone ? "PASSED" : "FAILED"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+                <HiOutlineShieldCheck className="w-4 h-4" /> Calibration
+              </span>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${report.preflight?.calibration_completed ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
+                {report.preflight?.calibration_completed ? "PASSED" : "FAILED"}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -409,12 +445,10 @@ export default function SessionReportPage() {
 
         <div className="relative">
           <RiskTimeline events={paginatedEvents} />
-        </div>
-
-        {/* Pagination Controls */}
+        </div>        {/* Pagination Controls */}
         {totalFilteredEvents > 0 && (
-          <div className="flex items-center justify-between mt-6 pt-4 border-t border-[var(--color-border)]">
-            <p className="text-sm text-[var(--color-text-secondary)]">
+          <div className="flex flex-col lg:flex-row items-center justify-between mt-6 pt-4 border-t border-[var(--color-border)] gap-6">
+            <p className="text-sm text-[var(--color-text-secondary)] text-center lg:text-left">
               Showing{" "}
               <span className="font-semibold text-[var(--color-text)]">
                 {totalFilteredEvents === 0
@@ -431,8 +465,8 @@ export default function SessionReportPage() {
               </span>{" "}
               events
             </p>
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-center gap-4 w-full lg:w-auto">
+              <div className="flex items-center gap-2 justify-center">
                 <label className="text-sm text-[var(--color-text-secondary)]">
                   Items:
                 </label>
@@ -450,15 +484,15 @@ export default function SessionReportPage() {
                   <option value={50}>50</option>
                 </select>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 justify-center w-full sm:w-auto">
                 <button
                   onClick={() => setEventPage((p) => Math.max(1, p - 1))}
                   disabled={validPage <= 1}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition shrink-0"
+                  className="flex-1 sm:flex-none px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition shrink-0"
                 >
                   Previous
                 </button>
-                <p className="text-sm text-[var(--color-text)] font-medium px-2 whitespace-nowrap">
+                <p className="text-sm text-[var(--color-text)] font-medium px-2 whitespace-nowrap min-w-[60px] text-center">
                   {validPage} / {totalFilteredPages}
                 </p>
                 <button
@@ -466,7 +500,7 @@ export default function SessionReportPage() {
                     setEventPage((p) => Math.min(totalFilteredPages, p + 1))
                   }
                   disabled={validPage >= totalFilteredPages}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition shrink-0"
+                  className="flex-1 sm:flex-none px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition shrink-0"
                 >
                   Next
                 </button>
@@ -476,23 +510,24 @@ export default function SessionReportPage() {
         )}
       </div>
 
-      {/* Answers & Scoring section */}
-      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6">
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-4">
-            <h2 className="text-lg font-semibold text-[var(--color-text)]">
+      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-6 text-left">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-lg font-semibold text-[var(--color-text)] whitespace-nowrap">
               Interview Submission
             </h2>
-            {report.manualScore !== null && (
-              <span className="text-sm font-medium bg-green-500/10 text-green-500 px-3 py-1 rounded-full border border-green-500/20">
-                Verified: {report.manualScore}%
-              </span>
-            )}
-            {report.isGraded && (
-              <span className="text-sm font-medium bg-blue-500/10 text-blue-500 px-3 py-1 rounded-full border border-blue-500/20">
-                Auto: {report.verifiedScore ?? 0} / {report.maxScore ?? 0}
-              </span>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {report.manualScore !== null && (
+                <span className="text-[10px] font-medium bg-green-500/10 text-green-500 px-2.5 py-1 rounded-full border border-green-500/20 whitespace-nowrap">
+                  Verified: {report.manualScore}%
+                </span>
+              )}
+              {report.isGraded && (
+                <span className="text-[10px] font-medium bg-blue-500/10 text-blue-500 px-2.5 py-1 rounded-full border border-blue-500/20 whitespace-nowrap">
+                  Auto: {report.verifiedScore ?? 0} / {report.maxScore ?? 0}
+                </span>
+              )}
+            </div>
           </div>
           <button
             onClick={async () => {
@@ -556,12 +591,12 @@ export default function SessionReportPage() {
                   key={q.id}
                   className="p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)]"
                 >
-                  <div className="flex justify-between items-start mb-2">
-                    <div>
-                      <span className="text-xs font-semibold text-[var(--color-text-secondary)] tracking-wider uppercase">
+                  <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mb-4">
+                    <div className="min-w-0 flex-1">
+                      <span className="text-[10px] font-semibold text-[var(--color-text-secondary)] tracking-wider uppercase">
                         Q{idx + 1} • {q.type} • {q.points ?? 10}pt
                       </span>
-                      <h3 className="text-md font-medium text-[var(--color-text)] mt-1">
+                      <h3 className="text-sm font-medium text-[var(--color-text)] mt-1 break-words">
                         {q.text} {autoVerify}
                       </h3>
                     </div>
