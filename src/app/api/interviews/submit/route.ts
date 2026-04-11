@@ -147,10 +147,8 @@ export async function POST(req: Request) {
             if (correctAnswers.includes(candidateAnswer)) {
               verifiedScore += points;
               scores[qId] = points;
-              snapshotItem.isCorrect = true;
             } else {
               scores[qId] = 0;
-              snapshotItem.isCorrect = false;
             }
           } else if (qType === "MULTI_SELECT") {
             const selectedAnswers: string[] = Array.isArray(candidateAnswer)
@@ -181,24 +179,20 @@ export async function POST(req: Request) {
 
               verifiedScore += qScore;
               scores[qId] = qScore;
-              snapshotItem.isCorrect = qScore === points;
             } else {
               scores[qId] = 0;
-              snapshotItem.isCorrect = false;
             }
           }
         } else {
           // Secret missing: fallback to graceful 0
           scores[qId] = 0;
-          snapshotItem.isCorrect = false;
         }
       } else {
         // No answer provided or manual-grade type
-        scores[qId] = 0;
         if (qType === "MCQ" || qType === "MULTI_SELECT") {
-          snapshotItem.isCorrect = false;
+          scores[qId] = 0; // Graded as 0
         } else {
-          snapshotItem.isCorrect = null;
+          // DO NOT write to scores mapping. Natively "Pending Scoring".
         }
       }
     }
