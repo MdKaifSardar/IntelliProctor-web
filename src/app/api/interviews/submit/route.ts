@@ -94,123 +94,113 @@ export async function POST(req: Request) {
       }
     }
 
-    // 4. Fetch Master Questions and Build Snapshot + Evaluate Score
-    const questionsSnap = await adminDb
-      .collection(
-        `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`,
-      )
-      .orderBy("order", "asc")
-      .get();
+    // 4. Grade against Candidate's Immutable Snapshot
+    const candidateSnapshot = sessionData.snapshot || [];
+    const snapshotArray: any[] = [...candidateSnapshot];
 
-    const snapshotArray: any[] = [];
     let verifiedScore = 0;
     let maxScore = 0;
     const scores: Record<string, number> = {};
 
-    for (const qDoc of questionsSnap.docs) {
-      const qData = qDoc.data();
-      const points = qData.points ?? 10;
+    // 4a. Bulk Fetch Secrets
+    const validRefs = snapshotArray
+      .filter((q: any) => q.id && (q.type === "MCQ" || q.type === "MULTI_SELECT"))
+      .map((q: any) =>
+        adminDb.doc(
+          `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions/${q.id}/grading/secret`
+        )
+      );
 
-      // Build safe snapshot for candidate
-      const snapshotItem: any = {
-        id: qDoc.id,
-        type: qData.type,
-        text: qData.text,
-        options: qData.options ?? null,
-        codeLanguage: qData.codeLanguage ?? null,
-        points: points,
-        order: qData.order,
-        isCorrect: null, // Will be updated if gradable
-      };
+    const secretDocs =
+      validRefs.length > 0 ? await adminDb.getAll(...validRefs) : [];
 
-      // Max score includes all questions (even text/code which might need manual grading later)
-      // but for auto-score, we just track auto gradable parts or max overall
+    // Map secret docs by question ID
+    const secretsMap = new Map<string, string[]>();
+    for (const sDoc of secretDocs) {
+      if (sDoc.exists) {
+        const qId = sDoc.ref.parent.parent?.id;
+        if (qId) {
+          secretsMap.set(qId, sDoc.data()?.correctAnswers || []);
+        }
+      }
+    }
+
+    // 4b. Grade Snapshot
+    for (const snapshotItem of snapshotArray) {
+      const qId = snapshotItem.id;
+      const points = snapshotItem.points ?? 10;
+      const qType = snapshotItem.type;
+
       maxScore += points;
 
-      // Grade if candidate gave an answer AND it's an auto-gradable type
-      const candidateAnswer = answers[qDoc.id];
-      if (
+      const candidateAnswer = answers[qId];
+      const hasAnswer =
         candidateAnswer !== undefined &&
         candidateAnswer !== null &&
-        candidateAnswer !== ""
-      ) {
-        if (qData.type === "MCQ" || qData.type === "MULTI_SELECT") {
-          // Fetch secure correct answer
-          const secretDoc = await qDoc.ref
-            .collection("grading")
-            .doc("secret")
-            .get();
-          if (secretDoc.exists) {
-            const secretData = secretDoc.data()!;
-            const correctAnswers: string[] = secretData.correctAnswers || [];
+        candidateAnswer !== "";
 
-            if (qData.type === "MCQ") {
-              if (correctAnswers.includes(candidateAnswer)) {
-                const qScore = points;
-                verifiedScore += qScore;
-                scores[qDoc.id] = qScore;
-                snapshotItem.isCorrect = true;
-              } else {
-                scores[qDoc.id] = 0;
-                snapshotItem.isCorrect = false;
-              }
-            } else if (qData.type === "MULTI_SELECT") {
-              const selectedAnswers: string[] = Array.isArray(candidateAnswer)
-                ? candidateAnswer
-                : [candidateAnswer];
+      if (hasAnswer && (qType === "MCQ" || qType === "MULTI_SELECT")) {
+        const correctAnswers = secretsMap.get(qId);
 
-              const totalCorrect = correctAnswers.length;
-              if (totalCorrect > 0) {
-                let correctSelections = 0;
-                let incorrectSelections = 0;
-
-                for (const ans of selectedAnswers) {
-                  if (correctAnswers.includes(ans)) {
-                    correctSelections++;
-                  } else {
-                    incorrectSelections++;
-                  }
-                }
-
-                // Exact match logic matching frontend: must contain all correct answers and NO extra incorrect answers
-                if (
-                  correctSelections === totalCorrect &&
-                  incorrectSelections === 0
-                ) {
-                  const qScore = points;
-                  verifiedScore += qScore;
-                  scores[qDoc.id] = qScore;
-                  snapshotItem.isCorrect = true;
-                } else {
-                  scores[qDoc.id] = 0;
-                  snapshotItem.isCorrect = false;
-                }
-              } else {
-                scores[qDoc.id] = 0;
-                snapshotItem.isCorrect = false;
-              }
+        if (correctAnswers) {
+          if (qType === "MCQ") {
+            if (correctAnswers.includes(candidateAnswer)) {
+              verifiedScore += points;
+              scores[qId] = points;
+              snapshotItem.isCorrect = true;
+            } else {
+              scores[qId] = 0;
+              snapshotItem.isCorrect = false;
             }
-          } else {
-            // Secret missing
-            scores[qDoc.id] = 0;
-            snapshotItem.isCorrect = false;
+          } else if (qType === "MULTI_SELECT") {
+            const selectedAnswers: string[] = Array.isArray(candidateAnswer)
+              ? candidateAnswer
+              : [candidateAnswer];
+
+            const totalCorrect = correctAnswers.length;
+            if (totalCorrect > 0) {
+              let correctSelections = 0;
+              let incorrectSelections = 0;
+
+              for (const ans of selectedAnswers) {
+                if (correctAnswers.includes(ans)) {
+                  correctSelections++;
+                } else {
+                  incorrectSelections++;
+                }
+              }
+
+              // Multi-select robust partial credit algorithm
+              const pointsPerAnswer = points / totalCorrect;
+              let qScore =
+                correctSelections * pointsPerAnswer -
+                incorrectSelections * pointsPerAnswer;
+
+              qScore = Math.max(0, Math.min(points, qScore));
+              qScore = Math.round(qScore * 10) / 10; // Avoid floating point chaos
+
+              verifiedScore += qScore;
+              scores[qId] = qScore;
+              snapshotItem.isCorrect = qScore === points;
+            } else {
+              scores[qId] = 0;
+              snapshotItem.isCorrect = false;
+            }
           }
         } else {
-          // Non-gradable or no answer, still set to 0 for consistency
-          scores[qDoc.id] = 0;
-          snapshotItem.isCorrect = null;
+          // Secret missing: fallback to graceful 0
+          scores[qId] = 0;
+          snapshotItem.isCorrect = false;
         }
       } else {
-        // No answer provided
-        scores[qDoc.id] = 0;
-        if (qData.type === "MCQ" || qData.type === "MULTI_SELECT") {
+        // No answer provided or manual-grade type
+        scores[qId] = 0;
+        if (qType === "MCQ" || qType === "MULTI_SELECT") {
           snapshotItem.isCorrect = false;
         } else {
           snapshotItem.isCorrect = null;
         }
       }
-
-      snapshotArray.push(snapshotItem);
     }
 
     // 5. Calculate Final Risk Score based on Telemetry

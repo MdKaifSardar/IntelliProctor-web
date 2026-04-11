@@ -9,13 +9,13 @@ export function sampleQuestions(
   blueprint: BlueprintRule[],
   availableQuestions: Question[],
   shuffleOptions: boolean = false
-): Question[] {
+): any[] {
   // If no blueprint, return all questions in their original order (fallback)
   if (!blueprint || blueprint.length === 0) {
     return availableQuestions.map((q) => prepareSnapshot(q, shuffleOptions));
   }
 
-  const result: Question[] = [];
+  const result: any[] = [];
   
   // Group available questions for fast lookup
   const pools: Record<string, Question[]> = availableQuestions.reduce((acc, q) => {
@@ -50,8 +50,12 @@ export function sampleQuestions(
 /**
  * Prepares a question for snapshotting, optionally shuffling options.
  */
-function prepareSnapshot(q: Question, shuffleOptions: boolean): Question {
-  const snapshot = { ...q };
+function prepareSnapshot(q: Question, shuffleOptions: boolean): any {
+  // Strictly destructure and exclude correctAnswers to prevent security leakage,
+  // and exclude metadata like groupId, difficulty, order to optimize bandwidth payload.
+  const { correctAnswers, groupId, difficulty, order, ...safeQuestionData } = q as any;
+  
+  const snapshot = { ...safeQuestionData };
 
   if (shuffleOptions && snapshot.options && snapshot.options.length > 0) {
     // Shuffle options
@@ -59,5 +63,10 @@ function prepareSnapshot(q: Question, shuffleOptions: boolean): Question {
     snapshot.options = shuffled;
   }
 
-  return snapshot;
+  // Firestore natively crashes on `undefined` values. Forcefully strip them from memory.
+  const cleanSnapshot = Object.fromEntries(
+    Object.entries(snapshot).filter(([_, v]) => v !== undefined)
+  );
+
+  return cleanSnapshot;
 }
