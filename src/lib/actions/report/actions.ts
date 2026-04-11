@@ -46,6 +46,12 @@ export interface SessionReport {
   questions: AnsweredQuestion[];
   totalRiskEvents: number;
   severityCounts: Record<string, number>;
+  preflight?: {
+    camera: boolean;
+    microphone: boolean;
+    calibration_completed: boolean;
+    timestamp: string;
+  } | null;
 }
 
 export async function getSessionReport(
@@ -183,6 +189,14 @@ export async function getSessionReport(
         hmDecision: sessData.hm_decision ?? null,
         isGraded: sessData.is_graded ?? false,
         questions,
+        preflight: sessData.preflight
+          ? {
+              ...sessData.preflight,
+              timestamp:
+                sessData.preflight.timestamp?.toDate?.()?.toISOString?.() ??
+                null,
+            }
+          : null,
       },
     };
   } catch (err) {

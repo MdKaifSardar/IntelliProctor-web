@@ -39,21 +39,22 @@ export async function POST(req: Request) {
       );
     }
 
-    // 3. Fetch Session & Verify Ownership
+    // 3. Fetch Session & Interview Data (Parallel Optimized)
     const sessionRef = adminDb.doc(
       `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sessionId}`,
     );
-    const sessionDoc = await sessionRef.get();
+    const interviewRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`,
+    );
+
+    const [sessionDoc, interviewDoc] = await Promise.all([
+      sessionRef.get(),
+      interviewRef.get(),
+    ]);
 
     if (!sessionDoc.exists) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
-
-    const sessionData = sessionDoc.data()!;
-    const interviewRef = adminDb.doc(
-      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`,
-    );
-    const interviewDoc = await interviewRef.get();
 
     if (!interviewDoc.exists) {
       return NextResponse.json(
@@ -62,7 +63,47 @@ export async function POST(req: Request) {
       );
     }
 
+    const sessionData = sessionDoc.data()!;
     const interviewData = interviewDoc.data()!;
+
+    // 4a. Cross-verify Pre-flight Requirements against Config
+    const config = interviewData.config || {};
+    const activeModules = config.active_modules || [];
+    const preflight = sessionData.preflight || {};
+    const missingRequirements: string[] = [];
+
+    // Camera & Calibration logic
+    if (activeModules.includes("face")) {
+      if (preflight.camera !== true) missingRequirements.push("camera");
+      if (preflight.calibration_completed !== true)
+        missingRequirements.push("calibration");
+    } else if (activeModules.includes("object")) {
+      if (preflight.camera !== true) missingRequirements.push("camera");
+    }
+
+    // Microphone logic
+    if (activeModules.includes("audio")) {
+      if (preflight.microphone !== true) missingRequirements.push("microphone");
+    }
+
+    if (missingRequirements.length > 0) {
+      const errorMap: Record<string, string> = {
+        camera: "Camera access is required for this session.",
+        microphone: "Microphone access is required for this session.",
+        calibration: "Eye-gaze calibration must be completed.",
+      };
+
+      return NextResponse.json(
+        {
+          error: "Proctoring setup is incomplete.",
+          code: "preflight_incomplete",
+          missing: missingRequirements,
+          message: `Required checks failed: ${missingRequirements.map((m) => errorMap[m]).join(" ")}`,
+        },
+        { status: 400 },
+      );
+    }
+
     const interviewStatus = interviewData.status;
 
     // 4b. Verify Interview Status — block joins for inactive interviews
