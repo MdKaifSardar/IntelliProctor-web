@@ -62,6 +62,17 @@ export async function listMyInterviews(
       .collectionGroup("sessions")
       .where("candidate_email", "==", normalizedEmail)
       .orderBy("created_at", "desc")
+      .select(
+        "status",
+        "hm_decision",
+        "scheduled_start",
+        "scheduled_end",
+        "risk_score",
+        "join_code",
+        "joinCode",
+        "code",
+        "created_at",
+      )
       .limit(500); // Safety limit to prevent memory spikes on rogue accounts
 
     const sessionsSnap = await query.get();
@@ -199,6 +210,117 @@ export async function listMyInterviews(
       success: false,
       error: "Failed to load interviews. Please try again.",
     };
+  }
+}
+
+// ─── Get Calendar Interviews ────────────────────────
+
+export interface CalendarInterview {
+  sessionId: string;
+  interviewTitle: string;
+  orgName: string;
+  jobTitle: string;
+  status: string;
+  createdAt: string;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+}
+
+export async function getCalendarInterviews(): Promise<ActionResult<CalendarInterview[]>> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: "Not authenticated" };
+
+    const userDoc = await adminDb.doc(`users/${user.uid}`).get();
+    const email = userDoc.data()?.email;
+    if (!email) return { success: false, error: "User email not found" };
+
+    const normalizedEmail = email.toLowerCase();
+
+    // High performance query: Only metadata, no large snapshots
+    const sessionsSnap = await adminDb
+      .collectionGroup("sessions")
+      .where("candidate_email", "==", normalizedEmail)
+      .orderBy("created_at", "desc")
+      .select(
+        "status",
+        "scheduled_start",
+        "scheduled_end",
+        "created_at"
+      )
+      .limit(200) // Calendar doesn't need 500
+      .get();
+
+    if (sessionsSnap.empty) return { success: true, data: [] };
+
+    // ─── Step 1: Collect unique Parent IDs ─────────────
+    const orgIds = new Set<string>();
+    const jobIds = new Set<string>();
+    const intIds = new Set<string>();
+
+    const sessionData = sessionsSnap.docs.map(doc => {
+      const pathParts = doc.ref.path.split("/");
+      const orgId = pathParts[1];
+      const jobId = pathParts[3];
+      const intId = pathParts[5];
+
+      orgIds.add(orgId);
+      jobIds.add(jobId);
+      intIds.add(intId);
+
+      return {
+        id: doc.id,
+        orgId,
+        jobId,
+        intId,
+        data: doc.data()
+      };
+    });
+
+    // ─── Step 2: Batch Fetch Metadata (Parallel) ───────
+    const orgRefs = Array.from(orgIds).map(id => adminDb.doc(`organizations/${id}`));
+    const uniqueJobIds = Array.from(new Set(sessionData.map(s => `${s.orgId}/jobs/${s.jobId}`)));
+    const jobRefs = uniqueJobIds.map(path => adminDb.doc(`organizations/${path}`));
+    
+    const uniqueIntIds = Array.from(new Set(sessionData.map(s => `${s.orgId}/jobs/${s.jobId}/interviews/${s.intId}`)));
+    const intRefs = uniqueIntIds.map(path => adminDb.doc(`organizations/${path}`));
+
+    // We use getAll for efficiency
+    const [orgSnaps, jobSnaps, intSnaps] = await Promise.all([
+      adminDb.getAll(...orgRefs),
+      adminDb.getAll(...jobRefs),
+      adminDb.getAll(...intRefs)
+    ]);
+
+    // Map them for easy lookup
+    const orgMap = new Map<string, string>();
+    orgSnaps.forEach(s => s.exists && orgMap.set(s.id, s.data()?.name));
+
+    const jobMap = new Map<string, string>();
+    jobSnaps.forEach(s => s.exists && jobMap.set(s.id, s.data()?.title));
+
+    const intMap = new Map<string, any>();
+    intSnaps.forEach(s => s.exists && intMap.set(s.id, s.data()));
+
+    // ─── Step 3: Assemble Results ──────────────────────
+    const results: CalendarInterview[] = sessionData.map(s => {
+      const intData = intMap.get(s.intId) ?? {};
+      return {
+        sessionId: s.id,
+        interviewTitle: intData.title ?? "Unknown Interview",
+        orgName: orgMap.get(s.orgId) ?? "Unknown Organization",
+        jobTitle: jobMap.get(s.jobId) ?? "Unknown Job",
+        status: s.data.status,
+        createdAt: s.data.created_at?.toDate?.()?.toISOString() ?? new Date().toISOString(),
+        scheduledStart: s.data.scheduled_start ?? intData.scheduled_start ?? null,
+        scheduledEnd: s.data.scheduled_end ?? intData.scheduled_end ?? null,
+      };
+    });
+
+    return { success: true, data: results };
+  } catch (err) {
+    console.error("[getCalendarInterviews] Error:", err);
+    return { success: false, error: "Failed to fetch calendar data" };
   }
 }
 
