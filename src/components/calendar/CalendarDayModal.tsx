@@ -12,10 +12,13 @@ interface CalendarDayModalProps {
 }
 
 const statusColors: Record<string, string> = {
-  INVITED: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
-  IN_PROGRESS: "bg-blue-500/10 text-blue-500 border-blue-500/20",
-  SUBMITTED: "bg-green-500/10 text-green-500 border-green-500/20",
-  FLAGGED: "bg-red-500/10 text-red-500 border-red-500/20",
+  INVITED: "bg-[var(--color-warning)]/10 text-[var(--color-warning)] border-[var(--color-warning)]/20",
+  IN_PROGRESS: "bg-[var(--color-primary)]/10 text-[var(--color-primary)] border-[var(--color-primary)]/20",
+  ACTIVE: "bg-[var(--color-primary)]/10 text-[var(--color-primary)] border-[var(--color-primary)]/20",
+  SUBMITTED: "bg-[var(--color-success)]/10 text-[var(--color-success)] border-[var(--color-success)]/20",
+  COMPLETED: "bg-[var(--color-success)]/10 text-[var(--color-success)] border-[var(--color-success)]/20",
+  FLAGGED: "bg-[var(--color-danger)]/10 text-[var(--color-danger)] border-[var(--color-danger)]/20",
+  REJECTED: "bg-[var(--color-danger)]/10 text-[var(--color-danger)] border-[var(--color-danger)]/20",
 };
 
 export default function CalendarDayModal({
@@ -52,12 +55,12 @@ export default function CalendarDayModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
         ref={modalRef}
-        className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-3xl w-full max-w-2xl shadow-2xl animate-in flex flex-col max-h-[85vh] overflow-hidden"
+        className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-3xl w-full max-w-2xl shadow-2xl animate-in slide-in-from-bottom-4 duration-300 flex flex-col max-h-[85vh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -96,7 +99,7 @@ export default function CalendarDayModal({
               className="group p-5 bg-[var(--color-bg-tertiary)]/50 border border-[var(--color-border)] rounded-2xl hover:border-[var(--color-primary)]/40 transition-all duration-300"
             >
               <div className="flex flex-col gap-4">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 text-left">
                   <div className="space-y-1">
                     <h4 className="text-lg font-bold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition-colors">
                       {iv.interviewTitle}
@@ -115,7 +118,7 @@ export default function CalendarDayModal({
                   </div>
                   <span
                     className={`inline-flex px-3 py-1 rounded-full text-[10px] font-black border uppercase tracking-widest self-start ${
-                      statusColors[iv.status] ?? "bg-gray-500/10 text-gray-400 border-gray-500/20"
+                      statusColors[iv.status] ?? "bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
                     }`}
                   >
                     {iv.status.replace("_", " ")}
@@ -150,7 +153,7 @@ export default function CalendarDayModal({
                     </span>
                     {iv.scheduledEnd ? (
                       <div className="flex items-center gap-2">
-                        <HiOutlineClock className="w-4 h-4 text-orange-500" />
+                        <HiOutlineClock className="w-4 h-4 text-[var(--color-warning)]" />
                         <span className="text-sm font-semibold text-[var(--color-text)]">
                           {new Date(iv.scheduledEnd).toLocaleDateString("en-IN", {
                             day: "2-digit", month: "short"
