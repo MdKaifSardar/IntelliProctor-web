@@ -16,7 +16,7 @@ import {
   unassignManager,
 } from "@/lib/actions/job/actions";
 import { listOrgMembers } from "@/lib/actions/org/actions";
-import JobDetailSkeleton from "@/components/ui/Skeleton/JobDetailSkeleton";
+import ManagersSkeleton from "@/components/ui/Skeleton/ManagersSkeleton";
 
 interface OrgMember {
   uid: string;
@@ -103,7 +103,7 @@ export default function ManagersPage() {
   };
 
   if (isLoading) {
-    return <JobDetailSkeleton />;
+    return <ManagersSkeleton />;
   }
 
   return (

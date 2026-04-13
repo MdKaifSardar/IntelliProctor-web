@@ -620,13 +620,26 @@ export default function JobDetailPage() {
       </div>
 
       {/* Hiring Team Section */}
-      <div className="flex items-center gap-4 mb-8">
+      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6 transition-all hover:border-[var(--color-primary)]/20 shadow-sm">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-[var(--color-primary)]/10 flex items-center justify-center text-[var(--color-primary)] shrink-0">
+            <HiOutlineUsers className="w-6 h-6" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-0.5">
+              Hiring Team
+            </h2>
+            <p className="text-[var(--color-text)] text-sm font-medium">
+              Manage the hiring managers and team members assigned to this job.
+            </p>
+          </div>
+        </div>
         <button
           onClick={() => router.push(`/org/${orgId}/jobs/${jobId}/managers`)}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm font-semibold text-[var(--color-text)] hover:border-[var(--color-primary)]/40 transition shadow-sm group"
+          className="flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-sm font-bold text-[var(--color-text)] hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-bg-tertiary)] transition-all group shrink-0 shadow-sm"
         >
-          <HiOutlineUsers className="w-4 h-4 text-[var(--color-text-secondary)] group-hover:text-[var(--color-primary)] transition" />
-          Manage Hiring Team
+          <HiOutlineUserAdd className="w-4 h-4 text-[var(--color-text-secondary)] group-hover:text-[var(--color-primary)] transition" />
+          Hiring Team
         </button>
       </div>
 
@@ -1451,7 +1464,7 @@ export default function JobDetailPage() {
                             ["audio", "Audio Noise", "audio"],
                           ] as const
                         ).map(([key, label, module]) => {
-                          const isModuleActive = cfgActiveModules.includes(module);
+                          const isModuleActive = cfgActiveModules.includes(module) && (key !== "multiple_faces" || cfgDetectMultipleFaces);
                           return (
                             <div key={key} className={`transition-all ${!isModuleActive ? "opacity-30 grayscale pointer-events-none select-none" : ""}`}>
                               <div className="flex justify-between mb-1">
