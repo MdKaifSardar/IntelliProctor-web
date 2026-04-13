@@ -158,6 +158,7 @@ interface InterviewListItem {
   scheduledStart: string | null;
   scheduledEnd: string | null;
   candidateCount: number;
+  createdAt: string | null;
 }
 
 export async function listInterviews(
@@ -201,6 +202,7 @@ export async function listInterviews(
           scheduledStart: data.scheduled_start ?? null,
           scheduledEnd: data.scheduled_end ?? null,
           candidateCount: sessionsSnap.data().count,
+          createdAt: data.created_at?.toDate?.()?.toISOString() ?? null,
         });
       }),
     );
@@ -214,9 +216,14 @@ export async function listInterviews(
     const stageIdSet = new Set(stageIds);
     const standalone: InterviewListItem[] = [...interviewMap.values()]
       .filter((item) => !stageIdSet.has(item.id))
-      .sort((a, b) =>
-        (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? ""),
-      );
+      .sort((a, b) => {
+        const timeA = a.scheduledStart ? new Date(a.scheduledStart).getTime() : 0;
+        const timeB = b.scheduledStart ? new Date(b.scheduledStart).getTime() : 0;
+        if (timeA !== timeB) return timeA - timeB;
+        const createA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const createB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return createA - createB;
+      });
 
     return { success: true, data: { pipeline, standalone } };
   } catch (err) {
@@ -265,6 +272,7 @@ export async function getInterview(
         scheduledStart: data.scheduled_start ?? null,
         scheduledEnd: data.scheduled_end ?? null,
         candidateCount: sessionsSnap.data().count,
+        createdAt: data.created_at?.toDate?.()?.toISOString() ?? null,
         config: data.config,
         bufferMinutes: data.buffer_minutes ?? 5,
         createdBy: data.created_by,

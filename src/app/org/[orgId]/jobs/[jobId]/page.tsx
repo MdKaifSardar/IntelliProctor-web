@@ -19,6 +19,7 @@ import {
   HiOutlineTrash,
   HiOutlineShieldCheck,
   HiChevronDown,
+  HiChevronUp,
 } from "react-icons/hi";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useAppSelector } from "@/store/hooks";
@@ -59,6 +60,7 @@ interface Interview {
   scheduledStart: string | null;
   scheduledEnd: string | null;
   candidateCount: number;
+  createdAt: string | null;
 }
 
 interface OrgMember {
@@ -83,7 +85,8 @@ type ConfirmTarget =
   | { type: "statusJob"; newStatus: string }
   | { type: "statusInterview"; interviewId: string; newStatus: string }
   | { type: "deleteJob" }
-  | { type: "deleteInterview"; id: string; title: string };
+  | { type: "deleteInterview"; id: string; title: string }
+  | { type: "sortPipeline" };
 
 export default function JobDetailPage() {
   const params = useParams();
@@ -224,7 +227,13 @@ export default function JobDetailPage() {
     return [...interviews].sort((a, b) => {
       const dateA = a.scheduledStart ? new Date(a.scheduledStart).getTime() : 0;
       const dateB = b.scheduledStart ? new Date(b.scheduledStart).getTime() : 0;
-      return dateA - dateB;
+      
+      if (dateA !== dateB) return dateA - dateB;
+
+      // Tiebreaker: Sort by creation time if scheduled time is identical
+      const createA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const createB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return createA - createB;
     });
   };
 
@@ -295,6 +304,21 @@ export default function JobDetailPage() {
         toast.error(res.error ?? "Failed to update interview status");
       }
       setUpdatingInterviewId(null);
+    } else if (confirmTarget.type === "sortPipeline") {
+      const sorted = sortInterviews(pipelineInterviews);
+      setPipelineInterviews(sorted);
+      const newIds = sorted.map((iv) => iv.id);
+      setJob((prev) => (prev ? { ...prev, stageIds: newIds } : null));
+
+      setPipelineBusy(true);
+      const res = await updateJobPipeline(orgId, jobId, newIds);
+      if (res.success) {
+        toast.success("Pipeline sorted chronologically");
+      } else {
+        toast.error(res.error ?? "Failed to save sorted order");
+        loadData();
+      }
+      setPipelineBusy(false);
     }
 
     setConfirmBusy(false);
@@ -343,9 +367,7 @@ export default function JobDetailPage() {
     };
 
     if (isPipeline) {
-      const updatedPipeline = sortInterviews(
-        pipelineInterviews.map((iv) => (iv.id === interviewId ? updatedIv : iv))
-      );
+      const updatedPipeline = pipelineInterviews.map((iv) => (iv.id === interviewId ? updatedIv : iv));
       setPipelineInterviews(updatedPipeline);
       // Check if order changed for stage_ids
       const newIds = updatedPipeline.map((iv) => iv.id);
@@ -356,9 +378,7 @@ export default function JobDetailPage() {
       }
     } else {
       setStandaloneInterviews(
-        sortInterviews(
-          standaloneInterviews.map((iv) => (iv.id === interviewId ? updatedIv : iv))
-        )
+        standaloneInterviews.map((iv) => (iv.id === interviewId ? updatedIv : iv))
       );
     }
 
@@ -373,16 +393,7 @@ export default function JobDetailPage() {
     if (res.success) {
       toast.success("Interview updated");
       if (isPipeline) {
-        // Sync pipeline order if needed
-        const currentPipeline = isPipeline 
-          ? pipelineInterviews.map((iv) => (iv.id === interviewId ? updatedIv : iv))
-          : pipelineInterviews;
-        const sorted = sortInterviews(currentPipeline);
-        const newIds = sorted.map((iv) => iv.id);
-        const oldIds = job?.stageIds || [];
-        if (JSON.stringify(newIds) !== JSON.stringify(oldIds)) {
-          await updateJobPipeline(orgId, jobId, newIds);
-        }
+        // No auto-sync needed here as we want to preserve manual order
       }
     } else {
       toast.error(res.error ?? "Failed to update");
@@ -436,10 +447,11 @@ export default function JobDetailPage() {
         scheduledStart: newInterviewStart,
         scheduledEnd: newInterviewEnd,
         candidateCount: 0,
+        createdAt: new Date().toISOString(),
       };
 
       if (addToStage) {
-        const updatedPipeline = sortInterviews([...pipelineInterviews, newIv]);
+        const updatedPipeline = [...pipelineInterviews, newIv];
         setPipelineInterviews(updatedPipeline);
         setJob((prev) => prev ? { 
           ...prev, 
@@ -667,10 +679,22 @@ export default function JobDetailPage() {
           {/* ── Pipeline Section ── */}
           {pipelineInterviews.length > 0 && (
             <div>
-              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3 flex items-center gap-2">
-                <HiOutlineSwitchVertical className="w-3.5 h-3.5" />
-                Interview Pipeline
-              </p>
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider flex items-center gap-2">
+                  <HiOutlineSwitchVertical className="w-3.5 h-3.5" />
+                  Interview Pipeline
+                </p>
+                {isAdmin && pipelineInterviews.length > 1 && (
+                  <button
+                    onClick={() => setConfirmTarget({ type: "sortPipeline" })}
+                    className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 px-2 py-1 rounded-lg transition"
+                    title="Sort all pipeline stages by their start date"
+                  >
+                    <HiOutlineSwitchVertical className="w-3 h-3" />
+                    SORT BY DATE
+                  </button>
+                )}
+              </div>
               <div className="space-y-2">
                 {pipelineInterviews.map((iv, idx) => (
                   <div key={iv.id} className="relative flex items-stretch gap-2">
@@ -822,13 +846,29 @@ export default function JobDetailPage() {
                         {/* Desktop Side Panel */}
                         <div className="hidden sm:flex flex-col border-l border-[var(--color-border)] ml-1 pl-1 gap-1 shrink-0">
                           <div className="flex flex-col gap-1 items-center justify-center h-full">
-                            <button
-                              onClick={() => handleRemoveFromPipeline(iv.id)}
-                              className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 transition"
-                              title="Remove from Pipeline"
-                            >
-                              <HiOutlineX className="w-4 h-4" />
-                            </button>
+                             <button
+                               onClick={() => handleMoveStage(iv.id, "up")}
+                               disabled={idx === 0 || pipelineBusy}
+                               className="p-1 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 transition"
+                               title="Move up"
+                             >
+                               <HiChevronUp className="w-4 h-4" />
+                             </button>
+                             <button
+                               onClick={() => handleRemoveFromPipeline(iv.id)}
+                               className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 transition"
+                               title="Remove from Pipeline"
+                             >
+                               <HiOutlineX className="w-4 h-4" />
+                             </button>
+                             <button
+                               onClick={() => handleMoveStage(iv.id, "down")}
+                               disabled={idx === pipelineInterviews.length - 1 || pipelineBusy}
+                               className="p-1 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 transition"
+                               title="Move down"
+                             >
+                               <HiChevronDown className="w-4 h-4" />
+                             </button>
                             <button
                               onClick={() =>
                                 setConfirmTarget({
@@ -846,29 +886,43 @@ export default function JobDetailPage() {
                         </div>
 
                         {/* Mobile Overlay Actions */}
-                        <div className="sm:hidden absolute right-2 top-2 flex items-center gap-1.5 z-10">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleRemoveFromPipeline(iv.id); }}
-                            className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-red-400 shadow-sm"
-                            title="Remove from Pipeline"
-                          >
-                            <HiOutlineX className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setConfirmTarget({
-                                type: "deleteInterview",
-                                id: iv.id,
-                                title: iv.title,
-                              });
-                            }}
-                            className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-red-500 shadow-sm"
-                            title="Delete Interview"
-                          >
-                            <HiOutlineTrash className="w-4 h-4" />
-                          </button>
-                        </div>
+                         <div className="sm:hidden absolute right-2 top-2 flex items-center gap-1">
+                           <button
+                             onClick={(e) => { e.stopPropagation(); handleMoveStage(iv.id, "up"); }}
+                             disabled={idx === 0 || pipelineBusy}
+                             className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)] disabled:opacity-30"
+                           >
+                             <HiChevronUp className="w-4 h-4" />
+                           </button>
+                           <button
+                             onClick={(e) => { e.stopPropagation(); handleRemoveFromPipeline(iv.id); }}
+                             className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-red-400 shadow-sm"
+                             title="Remove from Pipeline"
+                           >
+                             <HiOutlineX className="w-4 h-4" />
+                           </button>
+                           <button
+                             onClick={(e) => { e.stopPropagation(); handleMoveStage(iv.id, "down"); }}
+                             disabled={idx === pipelineInterviews.length - 1 || pipelineBusy}
+                             className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)] disabled:opacity-30"
+                           >
+                             <HiChevronDown className="w-4 h-4" />
+                           </button>
+                           <button
+                             onClick={(e) => {
+                               e.stopPropagation();
+                               setConfirmTarget({
+                                 type: "deleteInterview",
+                                 id: iv.id,
+                                 title: iv.title,
+                               });
+                             }}
+                             className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-red-500 shadow-sm"
+                             title="Delete Interview"
+                           >
+                             <HiOutlineTrash className="w-4 h-4" />
+                           </button>
+                         </div>
                       </>
                     )}
                   </div>
@@ -1499,6 +1553,8 @@ export default function JobDetailPage() {
             ? `Delete ${confirmTarget.title}?`
             : confirmTarget?.type === "statusInterview"
             ? "Update Interview Status"
+            : confirmTarget?.type === "sortPipeline"
+            ? "Sort Pipeline Chronologically"
             : "Update Job Status"
         }
         message={
@@ -1510,6 +1566,8 @@ export default function JobDetailPage() {
             ? "This will permanently delete the interview and all candidate sessions associated with it. This action cannot be undone."
             : confirmTarget?.type === "statusInterview"
             ? `Are you sure you want to change the status of this interview to ${confirmTarget.newStatus}?`
+            : confirmTarget?.type === "sortPipeline"
+            ? "This will permanently reorder your interview pipeline stages to match their scheduled start dates. Are you sure?"
             : confirmTarget?.type === "statusJob" && confirmTarget.newStatus === "CLOSED"
             ? "Are you sure you want to close this job? Candidates will no longer be able to submit interviews."
             : confirmTarget?.type === "statusJob"
@@ -1522,11 +1580,14 @@ export default function JobDetailPage() {
             : confirmTarget?.type === "deleteJob" ||
               confirmTarget?.type === "deleteInterview"
             ? "Delete"
+            : confirmTarget?.type === "sortPipeline"
+            ? "Reorder Stages"
             : "Update Status"
         }
         variant={
           confirmTarget?.type === "unassign" ||
           confirmTarget?.type === "statusInterview" ||
+          confirmTarget?.type === "sortPipeline" ||
           (confirmTarget?.type === "statusJob" && confirmTarget.newStatus !== "CLOSED")
             ? "warning"
             : "danger"
