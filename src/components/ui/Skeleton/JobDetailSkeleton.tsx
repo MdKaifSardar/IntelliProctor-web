@@ -28,26 +28,16 @@ const JobDetailSkeleton: React.FC = () => {
         <Skeleton width="60%" height={14} />
       </div>
 
-      {/* ── Assigned Managers card ── */}
-      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8">
-        <div className="flex items-center justify-between mb-4">
-          <Skeleton width={160} height={12} />
-          <Skeleton width={72} height={28} className="rounded-lg" />
+      {/* ── Hiring Team card ── */}
+      <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <div className="flex items-center gap-4">
+          <Skeleton width={48} height={48} className="rounded-2xl" />
+          <div className="space-y-2">
+            <Skeleton width={100} height={12} />
+            <Skeleton width={260} height={14} />
+          </div>
         </div>
-        <div className="space-y-2">
-          {[1, 2].map((i) => (
-            <div
-              key={i}
-              className="flex items-center justify-between bg-[var(--color-bg)] rounded-xl px-4 py-3 border border-[var(--color-border)]"
-            >
-              <div className="space-y-1.5">
-                <Skeleton width={140} height={14} />
-                <Skeleton width={180} height={12} />
-              </div>
-              <Skeleton width={28} height={28} className="rounded-lg" />
-            </div>
-          ))}
-        </div>
+        <Skeleton width={130} height={40} className="rounded-xl shrink-0" />
       </div>
 
       {/* ── Interviews section header ── */}
