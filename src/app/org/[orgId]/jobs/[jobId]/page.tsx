@@ -25,8 +25,6 @@ import { useAppSelector } from "@/store/hooks";
 import {
   getJob,
   updateJobStatus,
-  assignManager,
-  unassignManager,
   updateJobPipeline,
   removeInterviewFromPipeline,
   deleteJob,
@@ -38,7 +36,7 @@ import {
   updateInterview,
   updateInterviewStatus,
 } from "@/lib/actions/interview/actions";
-import { listOrgMembers } from "@/lib/actions/org/actions";
+// No listOrgMembers import needed here anymore
 import JobDetailSkeleton from "@/components/ui/Skeleton/JobDetailSkeleton";
 
 interface JobDetail {
@@ -105,15 +103,16 @@ export default function JobDetailPage() {
   const [addToStage, setAddToStage] = useState(true);
   const [createBusy, setCreateBusy] = useState(false);
   const [pipelineBusy, setPipelineBusy] = useState(false);
-  const [orgMembers, setOrgMembers] = useState<OrgMember[]>([]);
-  const [showAssignDropdown, setShowAssignDropdown] = useState(false);
-  const [assignBusy, setAssignBusy] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(
     null,
   );
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [isRevalidating, setIsRevalidating] = useState(false);
   const [updatingInterviewId, setUpdatingInterviewId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editStart, setEditStart] = useState("");
+  const [editEnd, setEditEnd] = useState("");
 
   // Advanced config state
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -170,10 +169,9 @@ export default function JobDetailPage() {
     if (!silent) setIsLoading(true);
     else setIsRevalidating(true);
 
-    const [jobRes, intRes, membersRes] = await Promise.all([
+    const [jobRes, intRes] = await Promise.all([
       getJob(orgId, jobId),
       listInterviews(orgId, jobId),
-      listOrgMembers(orgId),
     ]);
     if (jobRes.success && jobRes.data) setJob(jobRes.data);
     else if (!silent) {
@@ -187,40 +185,47 @@ export default function JobDetailPage() {
       setPipelineInterviews(intRes.data.pipeline);
       setStandaloneInterviews(intRes.data.standalone);
     }
-    if (membersRes.success && membersRes.data) setOrgMembers(membersRes.data);
     
     setIsLoading(false);
     setIsRevalidating(false);
   };
 
-  // Available HMs = org members with HIRING_MANAGER role who are NOT already assigned
-  const availableManagers = orgMembers.filter(
-    (m) =>
-      m.role === "HIRING_MANAGER" && !job?.assignedManagers?.includes(m.uid),
-  );
+  const formatDateRange = (startStr: string | null, endStr: string | null) => {
+    if (!startStr) return "Not scheduled";
+    const start = new Date(startStr);
+    const end = endStr ? new Date(endStr) : null;
 
-  // Assigned HMs resolved to member info
-  const assignedManagerDetails = orgMembers.filter((m) =>
-    job?.assignedManagers?.includes(m.uid),
-  );
+    const dateOptions: Intl.DateTimeFormatOptions = {
+      day: "2-digit",
+      month: "2-digit",
+      year: "2-digit",
+    };
+    const timeOptions: Intl.DateTimeFormatOptions = {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    };
 
-  const handleAssign = async (managerUid: string) => {
-    setAssignBusy(true);
-    const res = await assignManager(orgId, jobId, managerUid);
-    if (res.success) {
-      toast.success("Manager assigned");
-      sessionStorage.setItem("jobsListStale", "true");
-      loadData();
-    } else {
-      toast.error(res.error ?? "Failed to assign");
+    const startDate = start.toLocaleDateString("en-IN", dateOptions);
+    const startTime = start.toLocaleTimeString("en-IN", timeOptions);
+
+    if (!end) return `${startDate}, ${startTime}`;
+
+    const endDate = end.toLocaleDateString("en-IN", dateOptions);
+    const endTime = end.toLocaleTimeString("en-IN", timeOptions);
+
+    if (startDate === endDate) {
+      return `${startDate}, ${startTime} - ${endTime}`;
     }
-    setAssignBusy(false);
-    setShowAssignDropdown(false);
+    return `${startDate}, ${startTime} - ${endDate}, ${endTime}`;
   };
 
-  // Destructive actions only set the confirm target — never call server actions directly
-  const requestUnassign = (uid: string, name: string) => {
-    setConfirmTarget({ type: "unassign", uid, name });
+  const sortInterviews = (interviews: Interview[]) => {
+    return [...interviews].sort((a, b) => {
+      const dateA = a.scheduledStart ? new Date(a.scheduledStart).getTime() : 0;
+      const dateB = b.scheduledStart ? new Date(b.scheduledStart).getTime() : 0;
+      return dateA - dateB;
+    });
   };
 
   useEffect(() => {
@@ -241,14 +246,7 @@ export default function JobDetailPage() {
     setConfirmBusy(true);
 
     if (confirmTarget.type === "unassign") {
-      const res = await unassignManager(orgId, jobId, confirmTarget.uid);
-      if (res.success) {
-        toast.success("Manager unassigned");
-        sessionStorage.setItem("jobsListStale", "true");
-        loadData();
-      } else {
-        toast.error(res.error ?? "Failed to unassign");
-      }
+      // Intentionally left empty as unassigned state is removed from this page
     } else if (confirmTarget.type === "statusJob") {
       const res = await updateJobStatus(orgId, jobId, confirmTarget.newStatus as any);
       if (res.success) {
@@ -269,12 +267,23 @@ export default function JobDetailPage() {
         toast.error(res.error ?? "Failed to delete job");
       }
     } else if (confirmTarget.type === "deleteInterview") {
+      // Optimistic delete
+      const deletedId = confirmTarget.id;
+      setPipelineInterviews((prev) => prev.filter((iv) => iv.id !== deletedId));
+      setStandaloneInterviews((prev) => prev.filter((iv) => iv.id !== deletedId));
+      setJob((prev) => prev ? { 
+        ...prev, 
+        stageIds: (prev.stageIds ?? []).filter((id) => id !== deletedId),
+        interviewCount: Math.max(0, (prev.interviewCount ?? 1) - 1)
+      } : null);
+
       const res = await deleteInterview(orgId, jobId, confirmTarget.id);
       if (res.success) {
         toast.success("Interview deleted");
-        loadData();
+        // No loadData() called; UI is already updated
       } else {
         toast.error(res.error ?? "Failed to delete interview");
+        loadData(); // Restore from server on failure
       }
     } else if (confirmTarget.type === "statusInterview") {
       setUpdatingInterviewId(confirmTarget.interviewId);
@@ -290,6 +299,97 @@ export default function JobDetailPage() {
 
     setConfirmBusy(false);
     setConfirmTarget(null);
+  };
+
+  const handleStartEdit = (iv: Interview) => {
+    setEditingId(iv.id);
+    setEditTitle(iv.title);
+    setEditStart(iv.scheduledStart || "");
+    setEditEnd(iv.scheduledEnd || "");
+  };
+
+  const handleCancelEdit = () => {
+    setEditingId(null);
+  };
+
+  const handleSaveEdit = async (interviewId: string) => {
+    if (!editTitle.trim()) {
+      toast.error("Title is required");
+      return;
+    }
+    if (!editStart || !editEnd) {
+      toast.error("Dates are required");
+      return;
+    }
+    const start = new Date(editStart);
+    const end = new Date(editEnd);
+    if (end <= start) {
+      toast.error("End date must be after start date");
+      return;
+    }
+
+    setUpdatingInterviewId(interviewId);
+    
+    // Find current interview to check if it's in pipeline
+    const isPipeline = pipelineInterviews.some((iv) => iv.id === interviewId);
+    const original = [...pipelineInterviews, ...standaloneInterviews].find((iv) => iv.id === interviewId);
+
+    // Optimistic Update
+    const updatedIv: Interview = {
+      ...original!,
+      title: editTitle.trim(),
+      scheduledStart: editStart,
+      scheduledEnd: editEnd,
+    };
+
+    if (isPipeline) {
+      const updatedPipeline = sortInterviews(
+        pipelineInterviews.map((iv) => (iv.id === interviewId ? updatedIv : iv))
+      );
+      setPipelineInterviews(updatedPipeline);
+      // Check if order changed for stage_ids
+      const newIds = updatedPipeline.map((iv) => iv.id);
+      const oldIds = pipelineInterviews.map((iv) => iv.id);
+      if (JSON.stringify(newIds) !== JSON.stringify(oldIds)) {
+        setJob((prev) => prev ? { ...prev, stageIds: newIds } : null);
+        // We'll call updateJobPipeline silently after updateInterview
+      }
+    } else {
+      setStandaloneInterviews(
+        sortInterviews(
+          standaloneInterviews.map((iv) => (iv.id === interviewId ? updatedIv : iv))
+        )
+      );
+    }
+
+    setEditingId(null);
+
+    const res = await updateInterview(orgId, jobId, interviewId, {
+      title: editTitle.trim(),
+      scheduled_start: editStart,
+      scheduled_end: editEnd,
+    });
+
+    if (res.success) {
+      toast.success("Interview updated");
+      if (isPipeline) {
+        // Sync pipeline order if needed
+        const currentPipeline = isPipeline 
+          ? pipelineInterviews.map((iv) => (iv.id === interviewId ? updatedIv : iv))
+          : pipelineInterviews;
+        const sorted = sortInterviews(currentPipeline);
+        const newIds = sorted.map((iv) => iv.id);
+        const oldIds = job?.stageIds || [];
+        if (JSON.stringify(newIds) !== JSON.stringify(oldIds)) {
+          await updateJobPipeline(orgId, jobId, newIds);
+        }
+      }
+    } else {
+      toast.error(res.error ?? "Failed to update");
+      loadData(); // Rollback
+    }
+
+    setUpdatingInterviewId(null);
   };
 
   const handleCreateInterview = async () => {
@@ -326,15 +426,45 @@ export default function JobDetailPage() {
         risk_weights: cfgWeights,
       },
     });
-    if (result.success) {
+
+    if (result.success && result.data) {
       toast.success("Interview created");
+      const newIv: Interview = {
+        id: result.data.interviewId,
+        title: newInterviewTitle.trim(),
+        status: "SCHEDULED",
+        scheduledStart: newInterviewStart,
+        scheduledEnd: newInterviewEnd,
+        candidateCount: 0,
+      };
+
+      if (addToStage) {
+        const updatedPipeline = sortInterviews([...pipelineInterviews, newIv]);
+        setPipelineInterviews(updatedPipeline);
+        setJob((prev) => prev ? { 
+          ...prev, 
+          stageIds: updatedPipeline.map(iv => iv.id),
+          interviewCount: (prev.interviewCount ?? 0) + 1
+        } : null);
+
+        // Sync pipeline order (server action createInterview already appends it, 
+        // but we might need to re-sort if the date places it elsewhere)
+        const newIds = updatedPipeline.map(iv => iv.id);
+        await updateJobPipeline(orgId, jobId, newIds);
+      } else {
+        setStandaloneInterviews((prev) => sortInterviews([...prev, newIv]));
+        setJob((prev) => prev ? { 
+          ...prev, 
+          interviewCount: (prev.interviewCount ?? 0) + 1
+        } : null);
+      }
+
       sessionStorage.setItem("jobsListStale", "true");
       setShowCreateInterview(false);
       setNewInterviewTitle("");
       setNewInterviewStart("");
       setNewInterviewEnd("");
       setShowAdvanced(false);
-      loadData();
     } else {
       toast.error(result.error ?? "Failed");
     }
@@ -431,7 +561,7 @@ export default function JobDetailPage() {
         Back to Jobs
       </button>
 
-      <div className="flex items-start justify-between mb-8">
+      <div className="flex items-start justify-between mb-2">
         <div>
           <h1 className="text-2xl font-bold text-[var(--color-text)]">
             {job.title}
@@ -477,6 +607,17 @@ export default function JobDetailPage() {
         </div>
       </div>
 
+      {/* Hiring Team Section */}
+      <div className="flex items-center gap-4 mb-8">
+        <button
+          onClick={() => router.push(`/org/${orgId}/jobs/${jobId}/managers`)}
+          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-sm font-semibold text-[var(--color-text)] hover:border-[var(--color-primary)]/40 transition shadow-sm group"
+        >
+          <HiOutlineUsers className="w-4 h-4 text-[var(--color-text-secondary)] group-hover:text-[var(--color-primary)] transition" />
+          Manage Hiring Team
+        </button>
+      </div>
+
       {/* Description */}
       {job.description && (
         <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8">
@@ -486,83 +627,6 @@ export default function JobDetailPage() {
           <p className="text-[var(--color-text)] whitespace-pre-wrap">
             {job.description}
           </p>
-        </div>
-      )}
-
-      {/* Assigned Managers Section (Admin only) */}
-      {isAdmin && (
-        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 mb-8">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
-              Assigned Hiring Managers
-            </h2>
-            <div className="relative">
-              <button
-                onClick={() => setShowAssignDropdown(!showAssignDropdown)}
-                disabled={availableManagers.length === 0}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--color-primary)] border border-[var(--color-primary)]/20 hover:bg-[var(--color-primary)]/10 disabled:opacity-40 disabled:cursor-not-allowed transition"
-              >
-                <HiOutlineUserAdd className="w-3.5 h-3.5" />
-                Assign
-              </button>
-              {/* Dropdown */}
-              {showAssignDropdown && availableManagers.length > 0 && (
-                <div className="absolute right-0 top-full mt-1 w-64 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl shadow-xl z-20 py-1 max-h-48 overflow-y-auto">
-                  {availableManagers.map((m) => (
-                    <button
-                      key={m.uid}
-                      onClick={() => handleAssign(m.uid)}
-                      disabled={assignBusy}
-                      className="w-full text-left px-4 py-2.5 hover:bg-[var(--color-bg-tertiary)] transition"
-                    >
-                      <p className="text-sm font-medium text-[var(--color-text)]">
-                        {m.displayName || m.email}
-                      </p>
-                      <p className="text-xs text-[var(--color-text-secondary)]">
-                        {m.email}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {assignedManagerDetails.length === 0 ? (
-            <p className="text-sm text-[var(--color-text-secondary)]">
-              No hiring managers assigned yet.
-              {availableManagers.length === 0
-                ? " Add members with the Hiring Manager role from the Members page first."
-                : " Click Assign to add one."}
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {assignedManagerDetails.map((m) => (
-                <div
-                  key={m.uid}
-                  className="flex items-center justify-between bg-[var(--color-bg)] rounded-xl px-4 py-3 border border-[var(--color-border)]"
-                >
-                  <div>
-                    <p className="text-sm font-medium text-[var(--color-text)]">
-                      {m.displayName || m.email}
-                    </p>
-                    <p className="text-xs text-[var(--color-text-secondary)]">
-                      {m.email}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() =>
-                      requestUnassign(m.uid, m.displayName || m.email)
-                    }
-                    className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 transition"
-                    title="Remove manager"
-                  >
-                    <HiOutlineX className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       )}
 
@@ -621,29 +685,95 @@ export default function JobDetailPage() {
                     </div>
                     {/* Card */}
                     <div
-                      className="flex-1 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 flex items-center justify-between hover:border-[var(--color-primary)]/40 transition group cursor-pointer"
+                      className={`flex-1 bg-[var(--color-bg-secondary)] border ${
+                        editingId === iv.id ? "border-[var(--color-primary)]" : "border-[var(--color-border)]"
+                      } rounded-2xl p-4 flex items-center justify-between hover:border-[var(--color-primary)]/40 transition group cursor-pointer`}
                       onClick={() =>
-                        router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
+                        editingId !== iv.id && router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
                       }
                     >
                       <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-1">
-                          <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
-                            {iv.title}
-                          </h3>
-                        </div>
-                        <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
-                          {iv.scheduledStart && (
-                            <span className="flex items-center gap-1">
-                              <HiOutlineCalendar className="w-3 h-3" />
-                              {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
-                            </span>
-                          )}
-                          <span className="flex items-center gap-1">
-                            <HiOutlineUsers className="w-3 h-3" />
-                            {iv.candidateCount} candidate{iv.candidateCount !== 1 ? "s" : ""}
-                          </span>
-                        </div>
+                        {editingId === iv.id ? (
+                          <div className="space-y-3 pr-4" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="text"
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              className="w-full px-3 py-1.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-sm font-semibold text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)]/50 focus:outline-none"
+                              placeholder="Interview Title"
+                              autoFocus
+                            />
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <div className="flex-1">
+                                <label className="block text-[10px] uppercase font-bold text-[var(--color-text-secondary)] mb-1">Start</label>
+                                <input
+                                  type="datetime-local"
+                                  value={editStart}
+                                  onChange={(e) => setEditStart(e.target.value)}
+                                  className="w-full px-2 py-1 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-xs text-[var(--color-text)] focus:outline-none"
+                                />
+                              </div>
+                              <div className="flex-1">
+                                <label className="block text-[10px] uppercase font-bold text-[var(--color-text-secondary)] mb-1">End</label>
+                                <input
+                                  type="datetime-local"
+                                  value={editEnd}
+                                  onChange={(e) => setEditEnd(e.target.value)}
+                                  className="w-full px-2 py-1 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-xs text-[var(--color-text)] focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                onClick={() => handleSaveEdit(iv.id)}
+                                disabled={updatingInterviewId === iv.id}
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-white text-xs font-bold hover:opacity-90 transition disabled:opacity-50"
+                              >
+                                {updatingInterviewId === iv.id ? "Saving..." : "Save"}
+                              </button>
+                              <button
+                                onClick={handleCancelEdit}
+                                className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-[var(--color-text-secondary)] text-xs font-bold hover:bg-[var(--color-bg-tertiary)] transition"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-2 mb-1">
+                              <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
+                                {iv.title}
+                              </h3>
+                              {isAdmin && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleStartEdit(iv);
+                                  }}
+                                  className="p-1 rounded-md text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 opacity-0 group-hover:opacity-100 transition"
+                                  title="Edit title and dates"
+                                >
+                                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                  </svg>
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
+                              {iv.scheduledStart && (
+                                <span className="flex items-center gap-1">
+                                  <HiOutlineCalendar className="w-3 h-3" />
+                                  {formatDateRange(iv.scheduledStart, iv.scheduledEnd)}
+                                </span>
+                              )}
+                              <span className="flex items-center gap-1">
+                                <HiOutlineUsers className="w-3 h-3" />
+                                {iv.candidateCount} candidate{iv.candidateCount !== 1 ? "s" : ""}
+                              </span>
+                            </div>
+                          </>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -691,26 +821,7 @@ export default function JobDetailPage() {
                       <>
                         {/* Desktop Side Panel */}
                         <div className="hidden sm:flex flex-col border-l border-[var(--color-border)] ml-1 pl-1 gap-1 shrink-0">
-                          <div className="flex flex-col gap-1">
-                            <button
-                              onClick={() => handleMoveStage(iv.id, "up")}
-                              disabled={idx === 0 || pipelineBusy}
-                              className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-20 transition"
-                              title="Move stage up"
-                            >
-                              <HiOutlineChevronUp className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => handleMoveStage(iv.id, "down")}
-                              disabled={idx === pipelineInterviews.length - 1 || pipelineBusy}
-                              className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-20 transition"
-                              title="Move stage down"
-                            >
-                              <HiOutlineChevronDown className="w-4 h-4" />
-                            </button>
-                          </div>
-                          
-                          <div className="border-t border-[var(--color-border)] pt-1 mt-1 flex flex-col gap-1">
+                          <div className="flex flex-col gap-1 items-center justify-center h-full">
                             <button
                               onClick={() => handleRemoveFromPipeline(iv.id)}
                               className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 transition"
@@ -758,24 +869,6 @@ export default function JobDetailPage() {
                             <HiOutlineTrash className="w-4 h-4" />
                           </button>
                         </div>
-                        <div className="sm:hidden absolute right-2 bottom-2 flex items-center gap-1.5 z-10">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleMoveStage(iv.id, "up"); }}
-                            disabled={idx === 0 || pipelineBusy}
-                            className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)] disabled:opacity-20 shadow-sm"
-                            title="Move up"
-                          >
-                            <HiOutlineChevronUp className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleMoveStage(iv.id, "down"); }}
-                            disabled={idx === pipelineInterviews.length - 1 || pipelineBusy}
-                            className="p-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)] disabled:opacity-20 shadow-sm"
-                            title="Move down"
-                          >
-                            <HiOutlineChevronDown className="w-4 h-4" />
-                          </button>
-                        </div>
                       </>
                     )}
                   </div>
@@ -794,29 +887,95 @@ export default function JobDetailPage() {
                 {standaloneInterviews.map((iv) => (
                   <div key={iv.id} className="relative group">
                     <div
-                      className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-4 flex items-center justify-between hover:border-[var(--color-primary)]/40 transition group cursor-pointer"
+                      className={`w-full bg-[var(--color-bg-secondary)] border ${
+                        editingId === iv.id ? "border-[var(--color-primary)]" : "border-[var(--color-border)]"
+                      } rounded-2xl p-4 flex items-center justify-between hover:border-[var(--color-primary)]/40 transition group cursor-pointer`}
                       onClick={() =>
-                        router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
+                        editingId !== iv.id && router.push(`/org/${orgId}/jobs/${jobId}/interviews/${iv.id}`)
                       }
                     >
                       <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-1">
-                          <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
-                            {iv.title}
-                          </h3>
-                        </div>
-                        <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
-                          {iv.scheduledStart && (
-                            <span className="flex items-center gap-1">
-                              <HiOutlineCalendar className="w-3 h-3" />
-                              {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
-                            </span>
-                          )}
-                          <span className="flex items-center gap-1">
-                            <HiOutlineUsers className="w-3 h-3" />
-                            {iv.candidateCount} candidate{iv.candidateCount !== 1 ? "s" : ""}
-                          </span>
-                        </div>
+                        {editingId === iv.id ? (
+                          <div className="space-y-3 pr-4" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="text"
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              className="w-full px-3 py-1.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-sm font-semibold text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)]/50 focus:outline-none"
+                              placeholder="Interview Title"
+                              autoFocus
+                            />
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <div className="flex-1">
+                                <label className="block text-[10px] uppercase font-bold text-[var(--color-text-secondary)] mb-1">Start</label>
+                                <input
+                                  type="datetime-local"
+                                  value={editStart}
+                                  onChange={(e) => setEditStart(e.target.value)}
+                                  className="w-full px-2 py-1 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-xs text-[var(--color-text)] focus:outline-none"
+                                />
+                              </div>
+                              <div className="flex-1">
+                                <label className="block text-[10px] uppercase font-bold text-[var(--color-text-secondary)] mb-1">End</label>
+                                <input
+                                  type="datetime-local"
+                                  value={editEnd}
+                                  onChange={(e) => setEditEnd(e.target.value)}
+                                  className="w-full px-2 py-1 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-xs text-[var(--color-text)] focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                onClick={() => handleSaveEdit(iv.id)}
+                                disabled={updatingInterviewId === iv.id}
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-white text-xs font-bold hover:opacity-90 transition disabled:opacity-50"
+                              >
+                                {updatingInterviewId === iv.id ? "Saving..." : "Save"}
+                              </button>
+                              <button
+                                onClick={handleCancelEdit}
+                                className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-[var(--color-text-secondary)] text-xs font-bold hover:bg-[var(--color-bg-tertiary)] transition"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-2 mb-1">
+                              <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
+                                {iv.title}
+                              </h3>
+                              {isAdmin && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleStartEdit(iv);
+                                  }}
+                                  className="p-1 rounded-md text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 opacity-0 group-hover:opacity-100 transition"
+                                  title="Edit title and dates"
+                                >
+                                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                  </svg>
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
+                              {iv.scheduledStart && (
+                                <span className="flex items-center gap-1">
+                                  <HiOutlineCalendar className="w-3 h-3" />
+                                  {formatDateRange(iv.scheduledStart, iv.scheduledEnd)}
+                                </span>
+                              )}
+                              <span className="flex items-center gap-1">
+                                <HiOutlineUsers className="w-3 h-3" />
+                                {iv.candidateCount} candidate{iv.candidateCount !== 1 ? "s" : ""}
+                              </span>
+                            </div>
+                          </>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
