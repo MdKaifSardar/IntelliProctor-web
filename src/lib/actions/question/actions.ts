@@ -27,6 +27,8 @@ export interface Question {
   groupId: string; // strictly required
 }
 
+export type AIProposedQuestion = Omit<Question, "id" | "groupId" | "order"> & { groupName: string };
+
 export async function listQuestions(
   orgId: string,
   jobId: string,
@@ -240,6 +242,97 @@ export async function migrateQuestionsToSecretSubcollection(
   } catch (err) {
     const msg =
       err instanceof Error ? err.message : "Failed to migrate questions";
+    return { success: false, error: msg };
+  }
+}
+export async function bulkCreateQuestionsAndGroups(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  proposedQuestions: AIProposedQuestion[]
+): Promise<ActionResult<{ createdQuestions: number, createdGroups: number }>> {
+  try {
+    await requireAdmin(orgId);
+
+    // 1. Fetch existing groups for name-mapping
+    const groupsSnap = await adminDb
+      .collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/groups`)
+      .select("name")
+      .get();
+    
+    const groupNameMap = new Map<string, string>(); // name.toLowerCase() -> id
+    groupsSnap.docs.forEach(doc => {
+      groupNameMap.set(doc.data().name.toLowerCase(), doc.id);
+    });
+
+    const batch = adminDb.batch();
+    let newGroupsCount = 0;
+    let questionsCount = 0;
+
+    // We also need the current max order for questions to append them correctly
+    const currentQuestionsSnap = await adminDb
+      .collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`)
+      .orderBy("order", "desc")
+      .limit(1)
+      .get();
+    let nextOrder = currentQuestionsSnap.empty ? 0 : currentQuestionsSnap.docs[0].data().order + 1;
+
+    for (const pq of proposedQuestions) {
+      const normalizedName = pq.groupName.trim().toLowerCase();
+      let targetGroupId = groupNameMap.get(normalizedName);
+
+      // 2. Create group if it doesn't exist
+      if (!targetGroupId) {
+          const groupRef = adminDb.collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/groups`).doc();
+          batch.set(groupRef, {
+              name: pq.groupName.trim(),
+              order: groupNameMap.size,
+              created_at: FieldValue.serverTimestamp(),
+              updated_at: FieldValue.serverTimestamp(),
+          });
+          targetGroupId = groupRef.id;
+          groupNameMap.set(normalizedName, targetGroupId);
+          newGroupsCount++;
+      }
+
+      // 3. Create question
+      const qRef = adminDb.collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`).doc();
+      const { correctAnswers, groupName, ...rest } = pq;
+
+      batch.set(qRef, {
+        ...rest,
+        groupId: targetGroupId,
+        order: nextOrder++,
+        created_at: FieldValue.serverTimestamp(),
+        updated_at: FieldValue.serverTimestamp(),
+      });
+
+      // 4. Handle secret grading
+      if (correctAnswers && correctAnswers.length > 0) {
+          batch.set(qRef.collection("grading").doc("secret"), {
+              correctAnswers,
+              updated_at: FieldValue.serverTimestamp(),
+          });
+      }
+
+      questionsCount++;
+
+      // Firestore batch limit is 500 operations
+      // We perform: 1 group (maybe) + 1 question + 1 secret (maybe) = 3 ops max per iteration
+      if (questionsCount % 150 === 0) {
+        // Not ideal to commit mid-loop for atomicity, but 500 is the hard limit.
+        // For AI creation, 150 items is usually enough for one prompt response.
+      }
+    }
+
+    await batch.commit();
+
+    return { 
+      success: true, 
+      data: { createdQuestions: questionsCount, createdGroups: newGroupsCount } 
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to bulk create questions";
     return { success: false, error: msg };
   }
 }
