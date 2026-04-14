@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useRef } from "react";
 import { toast } from "react-hot-toast";
-import { HiOutlineSparkles, HiOutlinePaperAirplane, HiOutlinePaperClip, HiOutlineX, HiOutlineCheck } from "react-icons/hi";
-import { generateAICoPilotResponse, getAIChatHistory } from "@/lib/actions/ai/actions";
+import { HiOutlineSparkles, HiOutlinePaperAirplane, HiOutlinePaperClip, HiOutlineX, HiOutlineCheck, HiOutlineTrash } from "react-icons/hi";
+import { generateAICoPilotResponse, getAIChatHistory, clearAIChatHistory } from "@/lib/actions/ai/actions";
 import MessageBubble from "./MessageBubble";
 import { Question } from "@/lib/actions/question/actions";
 
@@ -27,6 +27,7 @@ export default function CoPilotChat({
   const [messages, setMessages] = useState<any[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   
   // Referencing state
@@ -88,6 +89,22 @@ export default function CoPilotChat({
     setIsLoading(false);
   };
 
+  const handleClearChat = async () => {
+    if (isClearing || isLoading || isLocked) return;
+    if (!window.confirm("Are you sure you want to clear the AI's context? This will permanently delete the conversation history for this interview.")) return;
+
+    setIsClearing(true);
+    const res = await clearAIChatHistory(orgId, jobId, interviewId);
+    
+    if (res.success) {
+      setMessages([]);
+      toast.success("AI context reset successfully");
+    } else {
+      toast.error(res.error ?? "Failed to clear context");
+    }
+    setIsClearing(false);
+  };
+
   const toggleSelectAIQuestion = (q: any, isSelected: boolean) => {
     if (isSelected) {
       setSelectedAIQuestions(prev => [...prev, q]);
@@ -118,7 +135,23 @@ export default function CoPilotChat({
   }
 
   return (
-    <div className="flex flex-col h-[500px] bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] overflow-hidden">
+    <div className="flex flex-col h-[500px] bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] overflow-hidden relative">
+      {/* Header / Actions Bar */}
+      <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border)] bg-[var(--color-bg)]">
+        <div className="flex items-center gap-2">
+            <HiOutlineSparkles className="w-4 h-4 text-[var(--color-primary)]" />
+            <span className="text-[10px] uppercase font-black tracking-wider text-[var(--color-text-secondary)]">AI Co-Pilot</span>
+        </div>
+        <button 
+            disabled={messages.length === 0 || isLoading || isClearing || isLocked}
+            onClick={handleClearChat}
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md text-[10px] font-bold text-red-500 hover:bg-red-500/10 transition disabled:opacity-30"
+        >
+            <HiOutlineTrash className="w-3.5 h-3.5" />
+            {isClearing ? "Clearing..." : "Clear Context"}
+        </button>
+      </div>
+
       {/* Chat Area */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 custom-scrollbar">
         {messages.length === 0 && (

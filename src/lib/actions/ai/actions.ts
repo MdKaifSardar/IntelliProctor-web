@@ -185,10 +185,53 @@ export async function generateAICoPilotResponse(
     return { success: true, data: parsed };
   } catch (err) {
     console.error("AI Gen Error:", err);
+
+    let friendlyMessage = "AI generation failed. Please try again.";
+    
+    // Duck typing for Gemini SDK errors and status codes
+    const errorStr = String(err).toLowerCase();
+    const status = (err as any)?.status || (err as any)?.statusCode;
+
+    if (status === 503 || errorStr.includes("503") || errorStr.includes("overloaded") || errorStr.includes("high demand")) {
+      friendlyMessage = "Gemini is currently overloaded due to high demand. Please wait a few seconds and try again.";
+    } else if (status === 429 || errorStr.includes("429") || errorStr.includes("too many requests") || errorStr.includes("rate limit")) {
+      friendlyMessage = "Too many requests. Please slow down and wait a moment.";
+    } else if (status === 400 || errorStr.includes("400") || errorStr.includes("invalid argument")) {
+      friendlyMessage = "The request was too complex or contained invalid data. Try simplifying your prompt.";
+    }
+
     return {
       success: false,
-      error: err instanceof Error ? err.message : "AI generation failed",
+      error: friendlyMessage,
     };
+  }
+}
+
+export async function clearAIChatHistory(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    // Defense in depth: Verify role even if page is restricted
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+
+    const chatRef = adminDb.collection(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chats`,
+    );
+
+    // Fetch and delete messages (batch limited to 500 for safety)
+    const snap = await chatRef.limit(500).get();
+    if (snap.empty) return { success: true };
+
+    const batch = adminDb.batch();
+    snap.docs.forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+
+    return { success: true };
+  } catch (err) {
+    console.error("Clear AI Chat Error:", err);
+    return { success: false, error: "Failed to clear chat context." };
   }
 }
 
