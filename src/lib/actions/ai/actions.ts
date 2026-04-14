@@ -12,7 +12,7 @@ import {
 
 const SYSTEM_PROMPT = `
 You are an expert technical recruiter and interviewer co-pilot for the "IntelliProctor" platform.
-Your goal is to help recruiters create high-quality, structured interview question sets.
+Your goal is to help recruiters create high-quality, structured interview question sets tailored to the provided Job Description and Seniority level.
 
 CAPABILITIES:
 1. Generate a "Syllabus" (Topics) based on a Job Description or title.
@@ -113,6 +113,23 @@ export async function generateAICoPilotResponse(
     // Sanitization Safety Net: Ensure history starts with 'user'
     history = sanitizeHistory(history);
 
+    // 1.5 Fetch Job Context (JD + Seniority)
+    const jobSnap = await adminDb.doc(`organizations/${orgId}/jobs/${jobId}`).get();
+    let jobContextStr = "";
+    if (jobSnap.exists) {
+      const data = jobSnap.data() || {};
+      const title = data.title || "Unknown Position";
+      const seniority = data.seniority || "Not Specified";
+      let description = data.description || "No description provided.";
+      
+      // Safety: Truncate extremely long JDs to preserve context window (max ~1500 chars)
+      if (description.length > 1500) {
+        description = description.substring(0, 1500) + "... [truncated]";
+      }
+
+      jobContextStr = `\n\nJOB CONTEXT:\nPosition: ${title}\nSeniority: ${seniority}\nDescription:\n${description}`;
+    }
+
     // 2. Prepare Pointed Context (Referenced Questions)
     let contextStr = "";
     if (referencedQuestions && referencedQuestions.length > 0) {
@@ -140,7 +157,7 @@ export async function generateAICoPilotResponse(
     });
 
     const finalPrompt =
-      userPrompt + contextStr + "\n\nRemember: Response MUST be JSON.";
+      userPrompt + jobContextStr + contextStr + "\n\nRemember: Response MUST be JSON.";
 
     // Using generative model with system instruction (set above)
     // We send the current turn. History is handled by startChat or by manual injection.

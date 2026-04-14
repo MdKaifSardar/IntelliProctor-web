@@ -20,6 +20,7 @@ import {
   HiOutlineShieldCheck,
   HiChevronDown,
   HiChevronUp,
+  HiOutlinePencil,
 } from "react-icons/hi";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useAppSelector } from "@/store/hooks";
@@ -29,6 +30,7 @@ import {
   updateJobPipeline,
   removeInterviewFromPipeline,
   deleteJob,
+  updateJob,
 } from "@/lib/actions/job/actions";
 import {
   listInterviews,
@@ -50,8 +52,19 @@ interface JobDetail {
   status: string;
   assignedManagers: string[];
   interviewCount: number;
+  seniority: string;
   stageIds: string[];
 }
+
+const SENIORITY_LEVELS = [
+  "Entry-Level",
+  "Junior",
+  "Mid-Level",
+  "Senior",
+  "Lead",
+  "Staff",
+  "Principal",
+];
 
 interface Interview {
   id: string;
@@ -116,6 +129,16 @@ export default function JobDetailPage() {
   const [editTitle, setEditTitle] = useState("");
   const [editStart, setEditStart] = useState("");
   const [editEnd, setEditEnd] = useState("");
+
+  // Job Edit Modal state
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editJobTitle, setEditJobTitle] = useState("");
+  const [editJobDept, setEditJobDept] = useState("");
+  const [editJobLocation, setEditJobLocation] = useState("");
+  const [editJobDesc, setEditJobDesc] = useState("");
+  const [editJobSeniority, setEditJobSeniority] = useState("");
+  const [editJobRemote, setEditJobRemote] = useState(false);
+  const [jobEditBusy, setJobEditBusy] = useState(false);
 
   // Advanced config state
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -483,6 +506,44 @@ export default function JobDetailPage() {
     setCreateBusy(false);
   };
 
+  const handleStartEditJob = () => {
+    if (!job) return;
+    setEditJobTitle(job.title);
+    setEditJobDept(job.department || "");
+    setEditJobLocation(job.location || "");
+    setEditJobDesc(job.description || "");
+    setEditJobSeniority(job.seniority || "Mid-Level");
+    setEditJobRemote(job.remote);
+    setShowEditModal(true);
+  };
+
+  const handleSaveJobEdit = async () => {
+    if (!editJobTitle.trim() || !editJobDesc.trim()) {
+      toast.error("Title and Description are required");
+      return;
+    }
+    setJobEditBusy(true);
+    const result = await updateJob(orgId, jobId, {
+      title: editJobTitle.trim(),
+      description: editJobDesc.trim(),
+      seniority: editJobSeniority,
+      department: editJobDept.trim(),
+      location: editJobLocation.trim(),
+      remote: editJobRemote,
+    });
+
+    if (result.success && result.data) {
+      toast.success("Job updated");
+      setJob(result.data); // Reactive update
+      setShowEditModal(false);
+      // Sync list page cache if needed
+      sessionStorage.setItem("jobsListStale", "true");
+    } else {
+      toast.error(result.error ?? "Failed to update job");
+    }
+    setJobEditBusy(false);
+  };
+
   const handleMoveStage = async (interviewId: string, direction: "up" | "down") => {
     const currentIds = pipelineInterviews.map((iv) => iv.id);
     const idx = currentIds.indexOf(interviewId);
@@ -578,43 +639,62 @@ export default function JobDetailPage() {
           <h1 className="text-2xl font-bold text-[var(--color-text)]">
             {job.title}
           </h1>
-          <p className="text-[var(--color-text-secondary)] mt-1">
-            {[job.department, job.location, job.remote && "Remote"]
-              .filter(Boolean)
-              .join(" · ") || "No details"}
-          </p>
+          <div className="flex items-center gap-2 mt-1 flex-wrap">
+            <span className="px-2 py-0.5 rounded-lg bg-[var(--color-bg-tertiary)] text-[var(--color-text)] text-[10px] font-bold uppercase tracking-wider border border-[var(--color-border)]">
+              {job.seniority}
+            </span>
+            <p className="text-[var(--color-text-secondary)]">
+              {[job.department, job.location, job.remote && "Remote"]
+                .filter(Boolean)
+                .join(" · ") || "No details"}
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          {/* Status Badge (Public/Static) */}
           <span
-            className={`px-3 py-1 rounded-full text-xs font-medium ${
+            className={`px-3 py-1.5 rounded-xl text-[10px] font-bold tracking-wider uppercase border border-transparent ${
               statusColors[job.status] ?? statusColors.DRAFT
             }`}
           >
             {job.status}
           </span>
+          
           {isAdmin && (
-            <div className="relative inline-block group/jobstatus">
-              <select
-                value={job.status}
-                onChange={(e) => handleStatusChange(e.target.value)}
-                className={`appearance-none py-1.5 pl-3 pr-8 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg-secondary)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 min-w-[100px] text-left`}
+            <div className="flex items-center gap-2">
+              {/* Status Select */}
+              <div className="relative inline-block group/jobstatus">
+                <select
+                  value={job.status}
+                  onChange={(e) => handleStatusChange(e.target.value)}
+                  className="appearance-none h-[38px] py-1.5 pl-3 pr-8 rounded-xl text-xs font-bold border border-[var(--color-border)] cursor-pointer focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all bg-[var(--color-bg-secondary)] text-[var(--color-text)] hover:border-[var(--color-primary)]/40 min-w-[105px] text-left"
+                >
+                  <option value="DRAFT">Draft</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="PAUSED">Paused</option>
+                  <option value="CLOSED">Closed</option>
+                </select>
+                <HiChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-secondary)] pointer-events-none group-hover/jobstatus:text-[var(--color-text)] transition-colors" />
+              </div>
+
+              {/* Edit Button */}
+              <button
+                onClick={handleStartEditJob}
+                className="flex items-center justify-center w-[38px] h-[38px] rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:border-[var(--color-primary)]/30 transition shadow-sm"
+                title="Edit Job Details"
               >
-                <option value="DRAFT">Draft</option>
-                <option value="ACTIVE">Active</option>
-                <option value="PAUSED">Paused</option>
-                <option value="CLOSED">Closed</option>
-              </select>
-              <HiChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-secondary)] pointer-events-none group-hover/jobstatus:text-[var(--color-text)] transition-colors" />
+                <HiOutlinePencil className="w-5 h-5" />
+              </button>
+
+              {/* Delete Button */}
+              <button
+                onClick={() => setConfirmTarget({ type: "deleteJob" })}
+                className="flex items-center justify-center w-[38px] h-[38px] rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-red-400 hover:text-red-500 hover:bg-red-500/10 hover:border-red-500/30 transition shadow-sm"
+                title="Delete Job"
+              >
+                <HiOutlineTrash className="w-5 h-5" />
+              </button>
             </div>
-          )}
-          {isAdmin && (
-            <button
-              onClick={() => setConfirmTarget({ type: "deleteJob" })}
-              className="p-2 rounded-lg text-red-500 hover:bg-red-500/10 transition"
-              title="Delete Job"
-            >
-              <HiOutlineTrash className="w-5 h-5" />
-            </button>
           )}
         </div>
       </div>
@@ -1609,6 +1689,115 @@ export default function JobDetailPage() {
         onConfirm={executeConfirmedAction}
         onCancel={() => !confirmBusy && setConfirmTarget(null)}
       />
+      {/* Job Edit Modal */}
+      {showEditModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 w-full max-w-2xl shadow-xl max-h-[90vh] overflow-y-auto">
+            <h3 className="text-lg font-semibold text-[var(--color-text)] mb-5">
+              Edit Job Details
+            </h3>
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                    Job Title *
+                  </label>
+                  <input
+                    type="text"
+                    value={editJobTitle}
+                    onChange={(e) => setEditJobTitle(e.target.value)}
+                    placeholder="e.g. Software Engineer"
+                    className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                    Seniority *
+                  </label>
+                  <div className="relative">
+                    <select
+                      value={editJobSeniority}
+                      onChange={(e) => setEditJobSeniority(e.target.value)}
+                      className="w-full appearance-none px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition cursor-pointer"
+                    >
+                      {SENIORITY_LEVELS.map(lvl => (
+                        <option key={lvl} value={lvl}>{lvl}</option>
+                      ))}
+                    </select>
+                    <HiChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-secondary)] pointer-events-none" />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                  Job Description *
+                </label>
+                <textarea
+                  value={editJobDesc}
+                  onChange={(e) => setEditJobDesc(e.target.value)}
+                  placeholder="Paste the full job description here..."
+                  rows={8}
+                  className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition resize-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                    Department
+                  </label>
+                  <input
+                    type="text"
+                    value={editJobDept}
+                    onChange={(e) => setEditJobDept(e.target.value)}
+                    placeholder="e.g. Engineering"
+                    className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                    Location
+                  </label>
+                  <input
+                    type="text"
+                    value={editJobLocation}
+                    onChange={(e) => setEditJobLocation(e.target.value)}
+                    placeholder="e.g. Remote"
+                    className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-sm text-[var(--color-text)]">
+                <input
+                  type="checkbox"
+                  checked={editJobRemote}
+                  onChange={(e) => setEditJobRemote(e.target.checked)}
+                  className="w-4 h-4 rounded border-[var(--color-border)] accent-[var(--color-primary)]"
+                />
+                Remote position
+              </label>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={() => setShowEditModal(false)}
+                  className="flex-1 py-2.5 rounded-xl border border-[var(--color-border)] text-[var(--color-text)] font-medium hover:bg-[var(--color-bg-tertiary)] transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSaveJobEdit}
+                  disabled={jobEditBusy}
+                  className="flex-1 py-2.5 rounded-xl bg-[var(--color-primary)] text-white font-semibold hover:opacity-90 disabled:opacity-50 transition"
+                >
+                  {jobEditBusy ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

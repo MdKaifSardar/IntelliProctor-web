@@ -14,7 +14,8 @@ interface ActionResult<T = null> {
 
 interface CreateJobInput {
   title: string;
-  description?: string;
+  description: string;
+  seniority: string;
   department?: string;
   location?: string;
   remote?: boolean;
@@ -30,7 +31,8 @@ export async function createJob(
     const jobRef = adminDb.collection(`organizations/${orgId}/jobs`).doc();
     await jobRef.set({
       title: input.title,
-      description: input.description ?? "",
+      description: input.description,
+      seniority: input.seniority,
       department: input.department ?? "",
       location: input.location ?? "",
       remote: input.remote ?? false,
@@ -59,6 +61,7 @@ interface JobListItem {
   department: string;
   location: string;
   remote: boolean;
+  seniority: string;
   status: string;
   assignedManagers: string[];
   interviewCount: number;
@@ -97,6 +100,7 @@ export async function listJobs(
         "department",
         "location",
         "remote",
+        "seniority",
         "status",
         "assigned_managers",
         "stage_ids",
@@ -121,10 +125,11 @@ export async function listJobs(
         department: data.department ?? "",
         location: data.location ?? "",
         remote: data.remote ?? false,
+        seniority: data.seniority ?? "Not Specified",
         status: data.status,
         assignedManagers: data.assigned_managers ?? [],
         stageIds: data.stage_ids ?? [],
-        created_at: data.created_at?.toDate?.()?.toISOString?.() ?? null,
+        createdAt: data.created_at?.toDate?.()?.toISOString?.() ?? null,
       });
     }
 
@@ -185,6 +190,7 @@ export async function listJobs(
           department: jobDoc.department,
           location: jobDoc.location,
           remote: jobDoc.remote,
+          seniority: jobDoc.seniority,
           status: jobDoc.status,
           assignedManagers: jobDoc.assignedManagers,
           interviewCount: interviewsSnap.data().count,
@@ -213,6 +219,7 @@ export async function listJobs(
 
 interface JobDetail extends JobListItem {
   description: string;
+  seniority: string;
   createdBy: string;
 }
 
@@ -251,6 +258,7 @@ export async function getJob(
         id: jobId,
         title: data.title,
         description: data.description ?? "",
+        seniority: data.seniority ?? "Not Specified",
         department: data.department ?? "",
         location: data.location ?? "",
         remote: data.remote ?? false,
@@ -264,6 +272,38 @@ export async function getJob(
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to get job";
+    return { success: false, error: msg };
+  }
+}
+
+// ─── Update Job (Full) ──────────────────────────────
+
+export async function updateJob(
+  orgId: string,
+  jobId: string,
+  input: CreateJobInput,
+): Promise<ActionResult<JobDetail>> {
+  try {
+    await requireAdmin(orgId);
+
+    const jobRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}`);
+    const updates = {
+      title: input.title,
+      description: input.description,
+      seniority: input.seniority,
+      department: input.department ?? "",
+      location: input.location ?? "",
+      remote: input.remote ?? false,
+      updated_at: FieldValue.serverTimestamp(),
+    };
+
+    await jobRef.update(updates);
+
+    // Return fresh data for reactive UI update
+    const res = await getJob(orgId, jobId);
+    return res;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to update job";
     return { success: false, error: msg };
   }
 }

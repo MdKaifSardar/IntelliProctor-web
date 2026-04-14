@@ -63,11 +63,20 @@ export default function CoPilotChat({
     const currentInput = input;
     const currentRefs = existingQuestions.filter(q => referencedQuestionIds.has(q.id));
     
+    // 1. Optimistic Update: Add user message instantly
+    const now = Date.now();
+    setMessages(prev => [
+      ...prev, 
+      { role: "user", content: currentInput, timestamp: { seconds: Math.floor(now/1000), nanoseconds: (now % 1000) * 1e6 } }
+    ]);
+
+    // Clear inputs immediately for better UX
     setInput("");
     setIsLoading(true);
     setReferencedQuestionIds(new Set());
     setShowRefSelector(false);
 
+    // 2. Server Call
     const res = await generateAICoPilotResponse(
       orgId, 
       jobId, 
@@ -76,12 +85,17 @@ export default function CoPilotChat({
       currentRefs
     );
 
+    // 3. Update with AI response
     if (res.success && res.data) {
-      const now = Date.now();
+      const responseNow = Date.now();
       setMessages(prev => [
           ...prev, 
-          { role: "user", content: currentInput, timestamp: { seconds: Math.floor(now/1000), nanoseconds: (now % 1000) * 1e6 } },
-          { role: "model", content: JSON.stringify(res.data), parsed: res.data, timestamp: { seconds: Math.floor((now + 50)/1000), nanoseconds: ((now + 50) % 1000) * 1e6 } }
+          { 
+            role: "model", 
+            content: JSON.stringify(res.data), 
+            parsed: res.data, 
+            timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 } 
+          }
       ]);
     } else {
       toast.error(res.error ?? "Failed to get AI response");

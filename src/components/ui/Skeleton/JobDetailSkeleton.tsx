@@ -12,11 +12,16 @@ const JobDetailSkeleton: React.FC = () => {
       <div className="flex items-start justify-between mb-8">
         <div className="space-y-2.5">
           <Skeleton width={280} height={30} />
-          <Skeleton width={200} height={16} />
+          <div className="flex items-center gap-2">
+            <Skeleton width={80} height={20} className="rounded-lg" />
+            <Skeleton width={180} height={16} />
+          </div>
         </div>
-        <div className="flex items-center gap-3">
-          <Skeleton width={72} height={26} className="rounded-full" />
-          <Skeleton width={110} height={36} className="rounded-lg" />
+        <div className="flex items-center gap-2">
+          <Skeleton width={72} height={38} className="rounded-xl" />
+          <Skeleton width={110} height={38} className="rounded-xl" />
+          <Skeleton width={38} height={38} className="rounded-xl" />
+          <Skeleton width={38} height={38} className="rounded-xl" />
         </div>
       </div>
 
