@@ -60,6 +60,13 @@ interface AICoPilotResponse {
   intent: "SYLLABUS" | "QUESTIONS" | "CHAT";
 }
 
+export interface AIChatSession {
+  id: string;
+  title: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
 /**
  * Sanitizes chat history to meet Gemini API requirements:
  * 1. Must start with a 'user' message.
@@ -88,16 +95,16 @@ export async function generateAICoPilotResponse(
   orgId: string,
   jobId: string,
   interviewId: string,
+  sessionId: string,
   userPrompt: string,
   referencedQuestions?: Question[],
-): Promise<{ success: boolean; data?: AICoPilotResponse; error?: string }> {
+): Promise<{ success: boolean; data?: AICoPilotResponse; error?: string; newSessionId?: string }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     // 1. Fetch short-term history (Sliding Window: last 10 messages)
-    // Optimization: Only select content, role and timestamp to minimize data waste
     const chatRef = adminDb.collection(
-      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chats`,
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}/messages`,
     );
     const historySnap = await chatRef
       .select("role", "content")
@@ -182,11 +189,12 @@ export async function generateAICoPilotResponse(
     const batch = adminDb.batch();
     const userMsgRef = chatRef.doc();
     const now = Date.now();
+    const nowDate = new Date(now);
 
     batch.set(userMsgRef, {
       role: "user",
       content: userPrompt,
-      timestamp: new Date(now), // Explicit date for predictable sorting
+      timestamp: nowDate,
     });
 
     const assistantMsgRef = chatRef.doc();
@@ -194,8 +202,31 @@ export async function generateAICoPilotResponse(
       role: "model",
       content: responseText, 
       intent: parsed.intent,
-      timestamp: new Date(now + 50), // Guaranteed to be strictly AFTER user prompt
+      timestamp: new Date(now + 50),
     });
+
+    // Update session timestamp
+    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    batch.update(sessionRef, { updatedAt: nowDate });
+
+    // 5. Auto-Titling (Optimization: only on first 2 turns if title is "New Chat")
+    const sessionSnap = await sessionRef.get();
+    if (sessionSnap.exists && sessionSnap.data()?.title === "New Chat") {
+       // We'll generate a title based on the user's first prompt
+       const titlePrompt = `Summarize this user request into a very short (2-4 words) title for a chat thread.
+       Request: ${userPrompt}
+       Response Title (NO quotes, NO period):`;
+       
+       try {
+          const titleResult = await model.generateContent(titlePrompt);
+          const rawTitle = titleResult.response.text().trim().replace(/["']/g, "");
+          if (rawTitle && rawTitle.length < 50) {
+             batch.update(sessionRef, { title: rawTitle });
+          }
+       } catch (titleErr) {
+          console.error("Auto-titling failed:", titleErr);
+       }
+    }
 
     await batch.commit();
 
@@ -228,13 +259,13 @@ export async function clearAIChatHistory(
   orgId: string,
   jobId: string,
   interviewId: string,
+  sessionId: string,
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    // Defense in depth: Verify role even if page is restricted
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     const chatRef = adminDb.collection(
-      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chats`,
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}/messages`,
     );
 
     // Fetch and delete messages (batch limited to 500 for safety)
@@ -256,13 +287,14 @@ export async function getAIChatHistory(
   orgId: string,
   jobId: string,
   interviewId: string,
+  sessionId: string,
 ): Promise<{ success: boolean; data?: any[]; error?: string }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     const snap = await adminDb
       .collection(
-        `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chats`,
+        `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}/messages`,
       )
       .select("role", "content", "timestamp", "intent")
       .orderBy("timestamp", "asc")
@@ -292,5 +324,103 @@ export async function getAIChatHistory(
     return { success: true, data: messages };
   } catch (err) {
     return { success: false, error: "Failed to load chat history" };
+  }
+}
+// ─── Session Management ─────────────────────────────
+
+export async function createAIChatSession(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+): Promise<{ success: boolean; data?: { id: string }; error?: string }> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+
+    const sessionRef = adminDb
+      .collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions`)
+      .doc();
+
+    const now = new Date();
+    await sessionRef.set({
+      title: "New Chat",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return { success: true, data: { id: sessionRef.id } };
+  } catch (err) {
+    return { success: false, error: "Failed to create session" };
+  }
+}
+
+export async function listAIChatSessions(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+): Promise<{ success: boolean; data?: AIChatSession[]; error?: string }> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+
+    const snap = await adminDb
+      .collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions`)
+      .orderBy("updatedAt", "desc")
+      .limit(50)
+      .get();
+
+    const sessions = snap.docs.map(doc => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        title: data.title,
+        createdAt: data.createdAt?.toDate?.()?.toISOString?.() ?? null,
+        updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() ?? null,
+      };
+    });
+
+    return { success: true, data: sessions };
+  } catch (err) {
+    return { success: false, error: "Failed to list sessions" };
+  }
+}
+
+export async function deleteAIChatSession(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  sessionId: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+
+    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    const messagesRef = sessionRef.collection("messages");
+
+    // Cascading delete for messages (batch limited to 500)
+    const messagesSnap = await messagesRef.limit(500).get();
+    const batch = adminDb.batch();
+    messagesSnap.docs.forEach(doc => batch.delete(doc.ref));
+    batch.delete(sessionRef);
+
+    await batch.commit();
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: "Failed to delete session" };
+  }
+}
+
+export async function renameAIChatSession(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  sessionId: string,
+  newTitle: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    await sessionRef.update({ title: newTitle.trim() });
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: "Failed to rename session" };
   }
 }
