@@ -11,7 +11,8 @@ import {
   HiOutlineCode,
   HiOutlineCheck,
   HiOutlineX,
-  HiOutlineCollection
+  HiOutlineCollection,
+  HiOutlineSparkles
 } from "react-icons/hi";
 import QuestionsSkeleton from "./ui/Skeleton/QuestionsSkeleton";
 import {
@@ -29,6 +30,9 @@ import {
   BlueprintRule,
 } from "@/lib/actions/interview/actions";
 import ConfirmModal from "@/components/ConfirmModal";
+import CoPilotChat from "./ai-copilot/CoPilotChat";
+import ReviewOverlay from "./ai-copilot/ReviewOverlay";
+import { bulkCreateQuestionsAndGroups } from "@/lib/actions/question/actions";
 
 const EMPTY_QUESTIONS: Question[] = [];
 const EMPTY_GROUPS: QuestionGroup[] = [];
@@ -96,6 +100,10 @@ export default function QuestionManager({
   const [blueprint, setBlueprint] = useState<BlueprintRule[]>([]);
   const [shuffleOptions, setShuffleOptions] = useState(false);
   const [isSavingBlueprint, setIsSavingBlueprint] = useState(false);
+  
+  // AI Co-Pilot State
+  const [proposedAIQuestions, setProposedAIQuestions] = useState<any[]>([]);
+  const [showReviewOverlay, setShowReviewOverlay] = useState(false);
 
   // Confirmation state
   const [confirmDeleteQId, setConfirmDeleteQId] = useState<string | null>(null);
@@ -353,6 +361,28 @@ export default function QuestionManager({
     }
   };
 
+  // AI Commit Handlers
+  const handleAICommit = async (proposed: any[]) => {
+    setProposedAIQuestions(proposed);
+    setShowReviewOverlay(true);
+  };
+
+  const handleConfirmSync = async () => {
+    setIsUpdating(true);
+    const res = await bulkCreateQuestionsAndGroups(orgId, jobId, interviewId, proposedAIQuestions);
+    
+    if (res.success) {
+        toast.success(`Successfully imported ${res.data?.createdQuestions} questions!`);
+        setShowReviewOverlay(false);
+        setProposedAIQuestions([]);
+        // Reload questions to reflect changes in the UI
+        loadData();
+    } else {
+        toast.error(res.error ?? "Failed to sync questions");
+    }
+    setIsUpdating(false);
+  };
+
   const removeOption = (idx: number) => {
     const val = options[idx];
     const newOpts = options.filter((_, i) => i !== idx);
@@ -566,7 +596,33 @@ export default function QuestionManager({
             <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--color-primary)]" />
           )}
         </button>
+        <button
+          onClick={() => setActiveTab("ai-copilot" as any)}
+          className={`flex-shrink-0 px-4 py-2 text-sm font-medium transition-colors relative ${
+            (activeTab as any) === "ai-copilot"
+              ? "text-[var(--color-primary)]"
+              : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+          }`}
+        >
+          <div className="flex items-center gap-1.5">
+            <HiOutlineSparkles className="w-4 h-4" />
+            AI Co-Pilot
+          </div>
+          {(activeTab as any) === "ai-copilot" && (
+            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--color-primary)]" />
+          )}
+        </button>
       </div>
+
+      {showReviewOverlay && (
+        <ReviewOverlay 
+            proposedQuestions={proposedAIQuestions}
+            existingGroups={groups}
+            onConfirm={handleConfirmSync}
+            onCancel={() => setShowReviewOverlay(false)}
+            isUpdating={isUpdating}
+        />
+      )}
 
       {activeTab === "questions" ? (
         <>
@@ -770,6 +826,15 @@ export default function QuestionManager({
             </div>
           )}
         </>
+      ) : (activeTab as any) === "ai-copilot" ? (
+         <CoPilotChat 
+            orgId={orgId}
+            jobId={jobId}
+            interviewId={interviewId}
+            existingQuestions={questions}
+            onCommit={handleAICommit}
+            isLocked={isLocked}
+         />
       ) : (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
