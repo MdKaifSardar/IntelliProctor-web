@@ -33,7 +33,8 @@ import {
   HiOutlineTag,
   HiOutlineMenuAlt2,
   HiOutlineChevronDown,
-  HiOutlineRefresh
+  HiOutlineRefresh,
+  HiOutlineCode
 } from "react-icons/hi";
 
 
@@ -65,21 +66,25 @@ export default function CoPilotChat({
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [hasMoreSessions, setHasMoreSessions] = useState(false);
   
-  // Responsive / Toggle States
-  const [isHistoryOpen, setIsHistoryOpen] = useState(true);
-  const [isTerminalOpen, setIsTerminalOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+   // Responsive / Toggle States
+   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
+   const [isMobile, setIsMobile] = useState(false);
+   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+ 
+   // Modal States
+   const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; sessionId: string | null }>({
+     isOpen: false,
+     sessionId: null
+   });
+   const [clearModalOpen, setClearModalOpen] = useState(false);
+   const [isUpdatingModel, setIsUpdatingModel] = useState(false);
+ 
+   const [taggedGroupIds, setTaggedGroupIds] = useState<Set<string>>(new Set());
+   const [taggedQuestionIds, setTaggedQuestionIds] = useState<Set<string>>(new Set());
+  const [groups, setGroups] = useState<any[]>([]);
+  const [questions, setQuestions] = useState<Question[]>([]);
 
-  // Modal States
-  const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; sessionId: string | null }>({
-    isOpen: false,
-    sessionId: null
-  });
-  const [clearModalOpen, setClearModalOpen] = useState(false);
-  const [isUpdatingModel, setIsUpdatingModel] = useState(false);
-
-  const [taggedGroupIds, setTaggedGroupIds] = useState<Set<string>>(new Set());
-  const [taggedQuestionIds, setTaggedQuestionIds] = useState<Set<string>>(new Set());
 
   // Selection state for AI-suggested questions
   const [selectedAIQuestions, setSelectedAIQuestions] = useState<any[]>([]);
@@ -105,30 +110,39 @@ export default function CoPilotChat({
   const activeSession = sessions.find(s => s.id === activeSessionId);
 
 
-  // 1. Initial Load: Sessions
+  // 1. Initial Load: Sessions & Context Lookups
   useEffect(() => {
     async function initCoPilot() {
       setIsSidebarLoading(true);
-      const res = await listAIChatSessions(orgId, jobId, interviewId);
+      const [sRes, gRes, qRes] = await Promise.all([
+        listAIChatSessions(orgId, jobId, interviewId),
+        import("@/lib/actions/questionGroup/actions").then(m => m.listGroups(orgId, jobId, interviewId)),
+        import("@/lib/actions/question/actions").then(m => m.listQuestions(orgId, jobId, interviewId))
+      ]);
       
-      if (res.success && res.data) {
-        setSessions(res.data);
-        setHasMoreSessions(res.data.length === 10);
+      if (sRes.success && sRes.data) {
+        setSessions(sRes.data);
+        setHasMoreSessions(sRes.data.length === 10);
         
         const lastSessionId = localStorage.getItem(`last_ai_session_${interviewId}`);
-        const sessionExists = res.data.find(s => s.id === lastSessionId);
+        const sessionExists = sRes.data.find(s => s.id === lastSessionId);
         
         if (sessionExists) {
           setActiveSessionId(lastSessionId);
-        } else if (res.data.length > 0) {
-          setActiveSessionId(res.data[0].id);
+        } else if (sRes.data.length > 0) {
+          setActiveSessionId(sRes.data[0].id);
         }
       }
+
+      if (gRes.success && gRes.data) setGroups(gRes.data);
+      if (qRes.success && qRes.data) setQuestions(qRes.data);
+
       setIsSidebarLoading(false);
       setIsInitialLoading(false);
     }
     initCoPilot();
   }, [orgId, jobId, interviewId]);
+
 
   // 2. Load Messages
   useEffect(() => {
@@ -138,6 +152,7 @@ export default function CoPilotChat({
     }
 
     async function loadMessages() {
+      setMessages([]); // Immediately clear to prevent ghost bubbles
       setIsLoading(true);
       const res = await getAIChatHistory(orgId, jobId, interviewId, activeSessionId!);
       if (res.success && res.data) {
@@ -150,6 +165,7 @@ export default function CoPilotChat({
     }
     loadMessages();
   }, [activeSessionId, orgId, jobId, interviewId]);
+
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -171,6 +187,7 @@ export default function CoPilotChat({
 
   const handleCreateNewSession = async () => {
     if (isLoading || isLocked) return;
+    setMessages([]); // Clear old context immediately
     setIsLoading(true);
     const res = await createAIChatSession(orgId, jobId, interviewId);
     if (res.success && res.data) {
@@ -187,9 +204,10 @@ export default function CoPilotChat({
        setActiveSessionId(newSession.id);
     } else {
        toast.error(res.error ?? "Failed to start new chat");
+       setIsLoading(false);
     }
-    setIsLoading(false);
   };
+
 
   const handleDeleteSession = async (sid: string) => {
     setDeleteModal({ isOpen: true, sessionId: sid });
@@ -359,26 +377,31 @@ export default function CoPilotChat({
   return (
     <div className="flex h-[600px] bg-[var(--color-bg-tertiary)] rounded-2xl border border-[var(--color-border)] overflow-hidden shadow-sm relative group/chat-layout">
       
-      {/* 1. Session History Overlay (Left Sidebar) */}
+      {/* 1. Integrated Session History (Left Sidebar) */}
       <div className={`
-        fixed inset-0 z-[100] transition-all duration-500
-        ${isHistoryOpen ? "visible" : "invisible"}
+        ${isMobile ? "fixed inset-0 z-[100] transition-all duration-500" : "relative border-r border-[var(--color-border)] bg-[var(--color-bg)] transition-all duration-500 overflow-hidden"}
+        ${isMobile && !isHistoryOpen ? "invisible pointer-events-none" : "visible"}
+        ${!isMobile && isHistoryOpen ? "w-[280px]" : !isMobile ? "w-0 border-none" : "w-full"}
       `}
       >
-        {/* Backdrop */}
-        <div 
-          className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-500 ${isHistoryOpen ? "opacity-100" : "opacity-0"}`}
-          onClick={() => setIsHistoryOpen(false)}
-        />
+        {/* Mobile Backdrop */}
+        {isMobile && (
+          <div 
+            className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-500 ${isHistoryOpen ? "opacity-100" : "opacity-0"}`}
+            onClick={() => setIsHistoryOpen(false)}
+          />
+        )}
+
         <div className={`
-          absolute top-4 bottom-4 left-4 bg-[var(--color-bg)] rounded-3xl transition-all duration-500 shadow-2xl border border-[var(--color-border)] flex flex-col overflow-hidden
-          ${isHistoryOpen ? "translate-x-0 opacity-100 w-64 md:w-72" : "-translate-x-full opacity-0 w-64 md:w-72"}
+          h-full bg-[var(--color-bg)] flex flex-col transition-all duration-500
+          ${isMobile ? "absolute left-0 top-0 bottom-0 w-72 shadow-2xl z-[101]" : "w-full"}
+          ${isMobile && !isHistoryOpen ? "-translate-x-full" : "translate-x-0"}
         `}
         >
           <div className="p-4 flex items-center justify-between border-b border-[var(--color-border)]">
-              <h4 className="text-xs font-black uppercase tracking-tighter text-[var(--color-text-secondary)]">Recruitment Threads</h4>
-              <button onClick={() => setIsHistoryOpen(false)} className="p-2 rounded-xl hover:bg-[var(--color-bg-tertiary)] transition">
-                <HiOutlineX className="w-5 h-5" />
+              <h4 className="text-[10px] font-black uppercase tracking-widest text-[var(--color-text-secondary)] opacity-60">Recruitment Threads</h4>
+              <button onClick={() => setIsHistoryOpen(false)} className="p-2 rounded-xl hover:bg-[var(--color-bg-tertiary)] transition cursor-pointer">
+                <HiOutlineX className="w-5 h-5 text-[var(--color-text-secondary)]" />
               </button>
           </div>
           <div className="flex-1 overflow-y-auto custom-scrollbar">
@@ -387,7 +410,7 @@ export default function CoPilotChat({
               activeId={activeSessionId}
               onSelect={(id) => {
                 setActiveSessionId(id);
-                setIsHistoryOpen(false);
+                if (isMobile) setIsHistoryOpen(false);
               }}
               onCreate={handleCreateNewSession}
               onDelete={handleDeleteSession}
@@ -400,6 +423,7 @@ export default function CoPilotChat({
       </div>
 
 
+
       {/* 2. Main Chat Area */}
       <div className="flex-1 flex flex-col bg-[var(--color-bg-secondary)] relative overflow-hidden min-w-0">
         {/* Header */}
@@ -407,10 +431,11 @@ export default function CoPilotChat({
           <div className="flex items-center gap-2 min-w-0">
               <button 
                 onClick={() => setIsHistoryOpen(prev => !prev)}
-                className="p-2 -ml-2 rounded-lg hover:bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] transition-colors"
+                className="p-2 -ml-2 rounded-lg hover:bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] transition-colors cursor-pointer"
               >
                 <HiOutlineMenuAlt2 className="w-5 h-5" />
               </button>
+
               <HiOutlineSparkles className="w-4 h-4 text-indigo-500 shrink-0 hidden sm:block" />
               <div className="min-w-0">
                 <p className="text-[9px] uppercase font-black tracking-widest text-indigo-500/80 leading-none truncate">AI Co-Pilot</p>
@@ -475,59 +500,97 @@ export default function CoPilotChat({
              {/* Model Switcher & Selection Tags Row */}
              <div className="flex items-center justify-between gap-4">
                 {/* Model Selector Pill */}
-                <div className="relative group/model">
+                <div className="relative">
                   <button 
+                    onClick={() => setIsModelMenuOpen(prev => !prev)}
                     disabled={!activeSessionId || isUpdatingModel}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] hover:bg-[var(--color-border)] transition-all disabled:opacity-50 text-[10px] font-bold ${isUpdatingModel ? 'animate-pulse' : ''}`}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] hover:bg-[var(--color-border)] transition-all disabled:opacity-50 text-[10px] font-bold cursor-pointer ${isUpdatingModel ? 'animate-pulse' : ''}`}
                   >
                     <HiOutlineSparkles className="w-3.5 h-3.5 text-indigo-500" />
                     <span>{SUPPORTED_MODELS.find(m => m.id === (activeSession?.modelId || DEFAULT_MODEL_ID))?.name}</span>
-                    {isUpdatingModel ? <HiOutlineRefresh className="w-3 h-3 animate-spin text-indigo-500"/> : <HiOutlineChevronDown className="w-3 h-3 opacity-50" />}
+                    {isUpdatingModel ? <HiOutlineRefresh className="w-3 h-3 animate-spin text-indigo-500"/> : <HiOutlineChevronDown className={`w-3 h-3 opacity-50 transition-transform ${isModelMenuOpen ? 'rotate-180' : ''}`} />}
                   </button>
                   
-                  <div className="absolute left-0 bottom-full mb-2 w-56 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-2xl shadow-2xl p-1.5 opacity-0 scale-95 pointer-events-none group-hover/model:opacity-100 group-hover/model:scale-100 group-hover/model:pointer-events-auto transition-all z-[80] origin-bottom-left backdrop-blur-md">
-                    <p className="px-2.5 py-1.5 text-[9px] font-black uppercase text-[var(--color-text-secondary)] border-b border-[var(--color-border)] mb-1">Select Engine</p>
-                    <div className="max-h-48 overflow-y-auto custom-scrollbar">
-                      {SUPPORTED_MODELS.map(model => (
-                        <button
-                          key={model.id}
-                          onClick={() => handleModelChange(model.id)}
-                          className={`w-full text-left px-2.5 py-2.5 rounded-xl flex flex-col gap-0.5 transition-all ${activeSession?.modelId === model.id ? 'bg-indigo-500 text-white shadow-lg' : 'hover:bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]'}`}
-                        >
-                          <span className="text-[11px] font-bold">{model.name}</span>
-                          <span className={`text-[8px] line-clamp-1 ${activeSession?.modelId === model.id ? 'text-white/60' : 'opacity-60'}`}>{model.description}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  {isModelMenuOpen && (
+                    <>
+                      <div className="fixed inset-0 z-[75]" onClick={() => setIsModelMenuOpen(false)} />
+                      <div className="absolute left-0 bottom-full mb-2 w-56 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-2xl shadow-2xl p-1.5 animate-in slide-in-from-bottom-2 duration-200 z-[80] backdrop-blur-md">
+                        <p className="px-2.5 py-1.5 text-[9px] font-black uppercase text-[var(--color-text-secondary)] border-b border-[var(--color-border)] mb-1">Select Engine</p>
+                        <div className="max-h-48 overflow-y-auto custom-scrollbar">
+                          {SUPPORTED_MODELS.map(model => (
+                            <button
+                              key={model.id}
+                              onClick={() => {
+                                handleModelChange(model.id);
+                                setIsModelMenuOpen(false);
+                              }}
+                              className={`w-full text-left px-2.5 py-2.5 rounded-xl flex flex-col gap-0.5 transition-all cursor-pointer ${activeSession?.modelId === model.id ? 'bg-indigo-500 text-white shadow-lg' : 'hover:bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]'}`}
+                            >
+                              <span className="text-[11px] font-bold">{model.name}</span>
+                              <span className={`text-[8px] line-clamp-1 ${activeSession?.modelId === model.id ? 'text-white/60' : 'opacity-60'}`}>{model.description}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
+
 
                 {/* Selected/Commit Status */}
                 {selectedAIQuestions.length > 0 && (
                    <button 
                     onClick={handleCommit}
-                    className="flex items-center gap-2 px-3 py-1.5 bg-indigo-500 text-white rounded-full text-[10px] font-black hover:scale-105 transition-transform shadow-lg shadow-indigo-500/20 active:scale-95"
+                    className="flex items-center gap-2 px-3 py-1.5 bg-indigo-500 text-white rounded-full text-[10px] font-black hover:scale-105 transition-transform shadow-lg shadow-indigo-500/20 active:scale-95 cursor-pointer"
                    >
                      <HiOutlineCheck className="w-3.5 h-3.5" />
                      ADD {selectedAIQuestions.length} TO BANK
                    </button>
                 )}
+
              </div>
 
              <div className="relative flex items-end gap-3 translate-z-0">
                 <div className="relative flex-1 group ring-1 ring-[var(--color-border)] hover:ring-indigo-500/30 rounded-2xl transition-all overflow-hidden bg-[var(--color-bg-secondary)] focus-within:ring-indigo-500/50 focus-within:shadow-xl focus-within:shadow-indigo-500/5">
                    {/* Context Indicators in Search */}
                    {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0) && (
-                     <div className="flex flex-wrap gap-1.5 px-3 pt-3">
-                        <div className="px-2 py-1 rounded-lg bg-indigo-500 text-white text-[9px] font-bold flex items-center gap-1.5 shadow-sm">
-                           <HiOutlineTag className="w-3 h-3" />
-                           {taggedGroupIds.size + taggedQuestionIds.size} Context Refs
-                           <button onClick={() => { setTaggedGroupIds(new Set()); setTaggedQuestionIds(new Set()); }}>
-                             <HiOutlineX className="w-3 h-3 hover:scale-110 transition" />
-                           </button>
-                        </div>
+                     <div className="flex flex-wrap gap-1.5 px-3 pt-3 overflow-y-auto max-h-24 custom-scrollbar">
+                        {Array.from(taggedGroupIds).map(gid => (
+                          <div key={gid} className="px-2 py-1 rounded-lg bg-indigo-500 text-white text-[9px] font-bold flex items-center gap-1.5 shadow-sm">
+                             <HiOutlineTag className="w-3 h-3" />
+                             {groups.find(g => g.id === gid)?.name || "Target Group"}
+                             <button onClick={() => {
+                               setTaggedGroupIds(prev => {
+                                 const next = new Set(prev);
+                                 next.delete(gid);
+                                 return next;
+                               });
+                             }} className="cursor-pointer">
+                               <HiOutlineX className="w-3 h-3 hover:scale-110 transition" />
+                             </button>
+                          </div>
+                        ))}
+                        {Array.from(taggedQuestionIds).filter(qid => {
+                          const q = questions.find(item => item.id === qid);
+                          return !taggedGroupIds.has(q?.groupId || "");
+                        }).map(qid => (
+                          <div key={qid} className="px-2 py-1 rounded-lg bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] text-[9px] font-bold flex items-center gap-1.5 shadow-sm">
+                             <HiOutlineCode className="w-3 h-3" />
+                             {questions.find(q => q.id === qid)?.text || "Target Question"}
+                             <button onClick={() => {
+                               setTaggedQuestionIds(prev => {
+                                 const next = new Set(prev);
+                                 next.delete(qid);
+                                 return next;
+                               });
+                             }} className="cursor-pointer">
+                               <HiOutlineX className="w-3 h-3 hover:scale-110 transition" />
+                             </button>
+                          </div>
+                        ))}
                      </div>
                    )}
+
 
                    <textarea 
                      value={input}
@@ -545,20 +608,22 @@ export default function CoPilotChat({
                    <div className="absolute right-3 bottom-3 flex items-center gap-2">
                       <button 
                         onClick={() => setIsTerminalOpen(prev => !prev)}
-                        className={`p-2 rounded-xl transition-all ${isTerminalOpen ? 'bg-indigo-500 text-white shadow-lg' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-indigo-500'}`}
+                        className={`p-2 rounded-xl transition-all cursor-pointer ${isTerminalOpen ? 'bg-indigo-500 text-white shadow-lg' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-indigo-500'}`}
                         title="Attach Context from Question Bank"
                       >
                         <HiOutlinePaperClip className="w-4 h-4" />
                       </button>
                    </div>
+
                 </div>
                 <button 
                   onClick={handleSendMessage}
                   disabled={!input.trim() || isLoading || isLocked}
-                  className="h-[56px] w-[56px] flex items-center justify-center text-white bg-indigo-500 rounded-2xl hover:opacity-90 transition shadow-lg shadow-indigo-500/20 disabled:opacity-50 disabled:shadow-none shrink-0 group/send"
+                  className="h-[56px] w-[56px] flex items-center justify-center text-white bg-indigo-500 rounded-2xl hover:opacity-90 transition shadow-lg shadow-indigo-500/20 disabled:opacity-50 disabled:shadow-none shrink-0 group/send cursor-pointer"
                 >
                   <HiOutlinePaperAirplane className="w-5 h-5 rotate-90 group-hover:scale-110 group-active:scale-95 transition-transform" />
                 </button>
+
              </div>
              
              <div className="flex items-center justify-between px-2">
@@ -574,11 +639,12 @@ export default function CoPilotChat({
                {activeSessionId && (
                  <button 
                    onClick={handleClearHistoryInSession}
-                   className="text-[9px] font-bold text-red-400 hover:text-red-500 hover:underline uppercase tracking-tight transition"
+                   className="text-[9px] font-bold text-red-400 hover:text-red-500 hover:underline uppercase tracking-tight transition cursor-pointer"
                  >
                    Clear History
                  </button>
                )}
+
              </div>
           </div>
         </div>
@@ -604,9 +670,10 @@ export default function CoPilotChat({
               <h4 className="text-sm font-bold flex items-center gap-2">
                  <HiOutlineTag className="text-indigo-500" /> Reference Bank
               </h4>
-              <button onClick={() => setIsTerminalOpen(false)} className="p-2 rounded-xl hover:bg-[var(--color-bg-tertiary)] transition">
+              <button onClick={() => setIsTerminalOpen(false)} className="p-2 rounded-xl hover:bg-[var(--color-bg-tertiary)] transition cursor-pointer">
                 <HiOutlineX className="w-5 h-5 text-[var(--color-text-secondary)]" />
               </button>
+
           </div>
           <div className="flex-1 overflow-hidden relative">
             <QuestionTerminal
@@ -636,10 +703,11 @@ export default function CoPilotChat({
           <div className="p-4 bg-[var(--color-bg-secondary)] border-t border-[var(--color-border)]">
              <button 
                onClick={() => setIsTerminalOpen(false)}
-               className="w-full py-2.5 bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-500/20"
+               className="w-full py-2.5 bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-500/20 cursor-pointer"
              >
                Apply References
              </button>
+
           </div>
         </div>
       </div>

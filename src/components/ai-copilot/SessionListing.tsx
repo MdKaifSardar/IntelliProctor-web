@@ -34,11 +34,12 @@ export default function SessionListing({
         <button
           onClick={onCreate}
           disabled={isLoading}
-          className="w-full h-10 flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] text-white text-xs font-bold hover:opacity-90 transition shadow-sm disabled:opacity-50"
+          className="w-full h-10 flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] text-white text-xs font-bold hover:opacity-90 transition shadow-sm disabled:opacity-50 cursor-pointer"
         >
           <HiOutlinePlus className="w-4 h-4" />
           New Chat
         </button>
+
       </div>
 
       {/* Session List */}
@@ -62,7 +63,7 @@ export default function SessionListing({
               <div key={session.id} className="group relative">
                 <button
                   onClick={() => onSelect(session.id)}
-                  className={`w-full text-left px-3 py-2.5 rounded-xl transition-all duration-200 flex items-start gap-2.5 ${
+                  className={`w-full text-left px-3 py-2.5 rounded-xl transition-all duration-200 flex items-start gap-2.5 cursor-pointer ${
                     activeId === session.id 
                     ? "bg-indigo-500/10 text-indigo-500 ring-1 ring-indigo-500/20" 
                     : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)]"
@@ -78,6 +79,7 @@ export default function SessionListing({
                      </p>
                   </div>
                 </button>
+
                 
                 {/* Delete Button (Visible on hover) */}
                 <button
@@ -85,10 +87,11 @@ export default function SessionListing({
                     e.stopPropagation();
                     onDelete(session.id);
                   }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-red-400 hover:text-red-600 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 transition-all duration-200"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-red-400 hover:text-red-600 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 transition-all duration-200 cursor-pointer"
                 >
                   <HiOutlineTrash className="w-3.5 h-3.5" />
                 </button>
+
               </div>
             ))}
             
@@ -96,10 +99,11 @@ export default function SessionListing({
               <button 
                 onClick={onLoadMore}
                 disabled={isLoading}
-                className="w-full py-2 text-[10px] font-bold text-indigo-500 hover:bg-indigo-500/5 rounded-lg transition disabled:opacity-30"
+                className="w-full py-2 text-[10px] font-bold text-indigo-500 hover:bg-indigo-500/5 rounded-lg transition disabled:opacity-30 cursor-pointer"
               >
                 {isLoading ? "Loading..." : "Load Older Chats"}
               </button>
+
             )}
           </div>
         )}
