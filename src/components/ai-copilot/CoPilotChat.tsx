@@ -359,43 +359,46 @@ export default function CoPilotChat({
   return (
     <div className="flex h-[600px] bg-[var(--color-bg-tertiary)] rounded-2xl border border-[var(--color-border)] overflow-hidden shadow-sm relative group/chat-layout">
       
-      {/* 1. Session History Sidebar (Responsive Drawer) */}
+      {/* 1. Session History Overlay (Left Sidebar) */}
       <div className={`
-        ${isMobile ? "fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm transition-opacity" : "relative border-r border-[var(--color-border)] transition-all duration-300"}
-        ${isMobile && !isHistoryOpen ? "opacity-0 pointer-events-none" : "opacity-100"}
+        fixed inset-0 z-[100] transition-all duration-500
+        ${isHistoryOpen ? "visible" : "invisible"}
       `}
-      onClick={() => isMobile && setIsHistoryOpen(false)}
       >
+        {/* Backdrop */}
+        <div 
+          className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-500 ${isHistoryOpen ? "opacity-100" : "opacity-0"}`}
+          onClick={() => setIsHistoryOpen(false)}
+        />
         <div className={`
-          h-full bg-[var(--color-bg)] transition-transform duration-300 flex flex-col
-          ${isMobile ? "w-64 shadow-2xl" : "w-[220px]"}
-          ${!isHistoryOpen && isMobile ? "-translate-x-full" : "translate-x-0"}
-          ${!isHistoryOpen && !isMobile ? "w-0 -translate-x-full" : ""}
+          absolute top-4 bottom-4 left-4 bg-[var(--color-bg)] rounded-3xl transition-all duration-500 shadow-2xl border border-[var(--color-border)] flex flex-col overflow-hidden
+          ${isHistoryOpen ? "translate-x-0 opacity-100 w-64 md:w-72" : "-translate-x-full opacity-0 w-64 md:w-72"}
         `}
-        onClick={e => e.stopPropagation()}
         >
-          {isMobile && (
-            <div className="p-3 flex justify-end lg:hidden">
-              <button onClick={() => setIsHistoryOpen(false)} className="p-2 rounded-lg hover:bg-[var(--color-bg-tertiary)]">
-                <HiOutlineX className="w-5 h-5 text-[var(--color-text-secondary)]" />
+          <div className="p-4 flex items-center justify-between border-b border-[var(--color-border)]">
+              <h4 className="text-xs font-black uppercase tracking-tighter text-[var(--color-text-secondary)]">Recruitment Threads</h4>
+              <button onClick={() => setIsHistoryOpen(false)} className="p-2 rounded-xl hover:bg-[var(--color-bg-tertiary)] transition">
+                <HiOutlineX className="w-5 h-5" />
               </button>
-            </div>
-          )}
-          <SessionListing 
-            sessions={sessions}
-            activeId={activeSessionId}
-            onSelect={(id) => {
-              setActiveSessionId(id);
-              if (isMobile) setIsHistoryOpen(false);
-            }}
-            onCreate={handleCreateNewSession}
-            onDelete={handleDeleteSession}
-            isLoading={isSidebarLoading}
-            onLoadMore={handleLoadMoreSessions}
-            hasMore={hasMoreSessions}
-          />
+          </div>
+          <div className="flex-1 overflow-y-auto custom-scrollbar">
+            <SessionListing 
+              sessions={sessions}
+              activeId={activeSessionId}
+              onSelect={(id) => {
+                setActiveSessionId(id);
+                setIsHistoryOpen(false);
+              }}
+              onCreate={handleCreateNewSession}
+              onDelete={handleDeleteSession}
+              isLoading={isSidebarLoading}
+              onLoadMore={handleLoadMoreSessions}
+              hasMore={hasMoreSessions}
+            />
+          </div>
         </div>
       </div>
+
 
       {/* 2. Main Chat Area */}
       <div className="flex-1 flex flex-col bg-[var(--color-bg-secondary)] relative overflow-hidden min-w-0">
@@ -420,55 +423,16 @@ export default function CoPilotChat({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Model Switcher */}
-            <div className="relative group/model">
-              <button 
-                disabled={!activeSessionId || isUpdatingModel}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] hover:bg-[var(--color-bg-tertiary)] transition-all disabled:opacity-50 ${isUpdatingModel ? 'animate-pulse' : ''}`}
-              >
-                <div className="hidden sm:block">
-                  <p className="text-[8px] uppercase font-bold text-[var(--color-text-secondary)] leading-none text-left">Current Model</p>
-                  <p className="text-[10px] font-bold text-[var(--color-text)] mt-0.5">
-                    {SUPPORTED_MODELS.find(m => m.id === (activeSession?.modelId || DEFAULT_MODEL_ID))?.name.split(' ').pop()}
-                  </p>
-                </div>
-                {isUpdatingModel ? <HiOutlineRefresh className="w-3 h-3 animate-spin"/> : <HiOutlineChevronDown className="w-3.5 h-3.5 opacity-50" />}
-              </button>
-              
-              {/* Dropdown Meta */}
-              <div className="absolute right-0 top-full mt-1 w-52 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl shadow-xl p-1 opacity-0 pointer-events-none group-hover/model:opacity-100 group-hover/model:pointer-events-auto transition-all z-[70] origin-top-right">
-                <p className="px-2 py-1.5 text-[9px] font-black uppercase text-[var(--color-text-secondary)] border-b border-[var(--color-border)] mb-1">Select Model</p>
-                {SUPPORTED_MODELS.map(model => (
-                  <button
-                    key={model.id}
-                    onClick={() => handleModelChange(model.id)}
-                    className={`w-full text-left px-2.5 py-2 rounded-lg flex flex-col gap-0.5 transition ${activeSession?.modelId === model.id ? 'bg-indigo-500/5 text-indigo-500' : 'hover:bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]'}`}
-                  >
-                    <span className="text-xs font-bold">{model.name}</span>
-                    <span className="text-[9px] opacity-60 line-clamp-1">{model.description}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button 
-              onClick={() => setIsTerminalOpen(prev => !prev)}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${isTerminalOpen ? 'bg-indigo-500 text-white shadow-lg' : 'bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-border)]'}`}
-            >
-              <HiOutlineTag className="w-4 h-4" />
-              <span className="hidden sm:inline">Context</span>
-              {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0) && (
-                <span className={`w-2 h-2 rounded-full ${isTerminalOpen ? 'bg-white' : 'bg-indigo-500'} animate-pulse`} />
-              )}
-            </button>
+            {/* Minimal Header Actions if any */}
           </div>
         </div>
 
         {/* Messages */}
         <div 
           ref={scrollRef}
-          className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar bg-[var(--color-bg-secondary)]"
+          className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar bg-[var(--color-bg-secondary)]"
         >
+
           {!activeSessionId ? (
             <div className="flex flex-col items-center justify-center h-full text-center space-y-4 opacity-50">
               <HiOutlineSparkles className="w-12 h-12 text-indigo-500 opacity-20" />
@@ -507,33 +471,64 @@ export default function CoPilotChat({
 
         {/* Input Area */}
         <div className="p-4 bg-[var(--color-bg)] border-t border-[var(--color-border)]">
-          <div className="max-w-4xl mx-auto space-y-3">
-             {/* Selected/Commit UI */}
-             {selectedAIQuestions.length > 0 && (
-               <div className="flex items-center justify-between p-2.5 bg-indigo-500/10 rounded-xl border border-indigo-500/20 animate-in slide-in-from-bottom-4">
-                  <p className="text-[10px] font-bold text-indigo-600 px-2">
-                    {selectedAIQuestions.length} suggested questions selected
-                  </p>
-                  <div className="flex gap-2">
-                    <button 
-                      onClick={() => { setSelectedAIQuestions([]); setSelectedSTexts(new Set()); }}
-                      className="p-1.5 rounded-lg hover:bg-white/50 text-indigo-600"
-                    >
-                      <HiOutlineX className="w-4 h-4" />
-                    </button>
-                    <button 
-                      onClick={handleCommit}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500 text-white rounded-lg text-[10px] font-black hover:opacity-90 shadow-lg"
-                    >
-                      <HiOutlineCheck className="w-3.5 h-3.5" />
-                      ADD TO INTERVIEW
-                    </button>
+          <div className="max-w-4xl mx-auto space-y-4">
+             {/* Model Switcher & Selection Tags Row */}
+             <div className="flex items-center justify-between gap-4">
+                {/* Model Selector Pill */}
+                <div className="relative group/model">
+                  <button 
+                    disabled={!activeSessionId || isUpdatingModel}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] hover:bg-[var(--color-border)] transition-all disabled:opacity-50 text-[10px] font-bold ${isUpdatingModel ? 'animate-pulse' : ''}`}
+                  >
+                    <HiOutlineSparkles className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>{SUPPORTED_MODELS.find(m => m.id === (activeSession?.modelId || DEFAULT_MODEL_ID))?.name}</span>
+                    {isUpdatingModel ? <HiOutlineRefresh className="w-3 h-3 animate-spin text-indigo-500"/> : <HiOutlineChevronDown className="w-3 h-3 opacity-50" />}
+                  </button>
+                  
+                  <div className="absolute left-0 bottom-full mb-2 w-56 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-2xl shadow-2xl p-1.5 opacity-0 scale-95 pointer-events-none group-hover/model:opacity-100 group-hover/model:scale-100 group-hover/model:pointer-events-auto transition-all z-[80] origin-bottom-left backdrop-blur-md">
+                    <p className="px-2.5 py-1.5 text-[9px] font-black uppercase text-[var(--color-text-secondary)] border-b border-[var(--color-border)] mb-1">Select Engine</p>
+                    <div className="max-h-48 overflow-y-auto custom-scrollbar">
+                      {SUPPORTED_MODELS.map(model => (
+                        <button
+                          key={model.id}
+                          onClick={() => handleModelChange(model.id)}
+                          className={`w-full text-left px-2.5 py-2.5 rounded-xl flex flex-col gap-0.5 transition-all ${activeSession?.modelId === model.id ? 'bg-indigo-500 text-white shadow-lg' : 'hover:bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]'}`}
+                        >
+                          <span className="text-[11px] font-bold">{model.name}</span>
+                          <span className={`text-[8px] line-clamp-1 ${activeSession?.modelId === model.id ? 'text-white/60' : 'opacity-60'}`}>{model.description}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-               </div>
-             )}
+                </div>
 
-             <div className="relative flex items-end gap-3">
-                <div className="relative flex-1 group">
+                {/* Selected/Commit Status */}
+                {selectedAIQuestions.length > 0 && (
+                   <button 
+                    onClick={handleCommit}
+                    className="flex items-center gap-2 px-3 py-1.5 bg-indigo-500 text-white rounded-full text-[10px] font-black hover:scale-105 transition-transform shadow-lg shadow-indigo-500/20 active:scale-95"
+                   >
+                     <HiOutlineCheck className="w-3.5 h-3.5" />
+                     ADD {selectedAIQuestions.length} TO BANK
+                   </button>
+                )}
+             </div>
+
+             <div className="relative flex items-end gap-3 translate-z-0">
+                <div className="relative flex-1 group ring-1 ring-[var(--color-border)] hover:ring-indigo-500/30 rounded-2xl transition-all overflow-hidden bg-[var(--color-bg-secondary)] focus-within:ring-indigo-500/50 focus-within:shadow-xl focus-within:shadow-indigo-500/5">
+                   {/* Context Indicators in Search */}
+                   {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0) && (
+                     <div className="flex flex-wrap gap-1.5 px-3 pt-3">
+                        <div className="px-2 py-1 rounded-lg bg-indigo-500 text-white text-[9px] font-bold flex items-center gap-1.5 shadow-sm">
+                           <HiOutlineTag className="w-3 h-3" />
+                           {taggedGroupIds.size + taggedQuestionIds.size} Context Refs
+                           <button onClick={() => { setTaggedGroupIds(new Set()); setTaggedQuestionIds(new Set()); }}>
+                             <HiOutlineX className="w-3 h-3 hover:scale-110 transition" />
+                           </button>
+                        </div>
+                     </div>
+                   )}
+
                    <textarea 
                      value={input}
                      onChange={(e) => setInput(e.target.value)}
@@ -543,14 +538,15 @@ export default function CoPilotChat({
                          handleSendMessage();
                        }
                      }}
-                     placeholder={activeSessionId ? "Ask the Co-Pilot to generate, edit or explain..." : "Type your first message to start..."}
-                     className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl px-4 py-3.5 pr-12 text-xs text-[var(--color-text)] focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-500/50 resize-none min-h-[50px] max-h-[150px] transition-all"
+                     placeholder={activeSessionId ? "Ask the Co-Pilot to generate, edit or explain..." : "Start your recruitment session..."}
+                     className="w-full bg-transparent border-none rounded-2xl px-4 py-4 pr-12 text-xs text-[var(--color-text)] focus:outline-none resize-none min-h-[56px] max-h-[200px] transition-all"
                      rows={1}
                    />
                    <div className="absolute right-3 bottom-3 flex items-center gap-2">
                       <button 
-                        disabled={isLoading || isLocked}
-                        className="p-1.5 rounded-xl text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] transition disabled:opacity-30"
+                        onClick={() => setIsTerminalOpen(prev => !prev)}
+                        className={`p-2 rounded-xl transition-all ${isTerminalOpen ? 'bg-indigo-500 text-white shadow-lg' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-indigo-500'}`}
+                        title="Attach Context from Question Bank"
                       >
                         <HiOutlinePaperClip className="w-4 h-4" />
                       </button>
@@ -559,21 +555,26 @@ export default function CoPilotChat({
                 <button 
                   onClick={handleSendMessage}
                   disabled={!input.trim() || isLoading || isLocked}
-                  className="h-[48px] px-6 text-white bg-indigo-500 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:opacity-90 transition shadow-lg shadow-indigo-500/20 disabled:opacity-50 disabled:shadow-none shrink-0 flex items-center gap-2"
+                  className="h-[56px] w-[56px] flex items-center justify-center text-white bg-indigo-500 rounded-2xl hover:opacity-90 transition shadow-lg shadow-indigo-500/20 disabled:opacity-50 disabled:shadow-none shrink-0 group/send"
                 >
-                  <span className="hidden sm:inline">Send</span>
-                  <HiOutlinePaperAirplane className="w-3.5 h-3.5 rotate-90" />
+                  <HiOutlinePaperAirplane className="w-5 h-5 rotate-90 group-hover:scale-110 group-active:scale-95 transition-transform" />
                 </button>
              </div>
              
-             <div className="flex items-center justify-between px-1">
-               <p className="text-[9px] text-[var(--color-text-secondary)] opacity-40">
-                 Shift + Enter for newline • AI may generate inaccurate info
-               </p>
+             <div className="flex items-center justify-between px-2">
+               <div className="flex items-center gap-3">
+                  <p className="text-[9px] text-[var(--color-text-secondary)] opacity-40">
+                    Shift + Enter for newline
+                  </p>
+                  <p className="text-[9px] text-[var(--color-text-secondary)] opacity-40">•</p>
+                  <p className="text-[9px] text-[var(--color-text-secondary)] opacity-40">
+                    AI can make mistakes
+                  </p>
+               </div>
                {activeSessionId && (
                  <button 
                    onClick={handleClearHistoryInSession}
-                   className="text-[9px] font-bold text-red-500 hover:underline uppercase tracking-tighter opacity-70 hover:opacity-100 transition"
+                   className="text-[9px] font-bold text-red-400 hover:text-red-500 hover:underline uppercase tracking-tight transition"
                  >
                    Clear History
                  </button>
@@ -583,58 +584,65 @@ export default function CoPilotChat({
         </div>
       </div>
 
-      {/* 3. Question Terminal Sidebar (Responsive Drawer) */}
+      {/* 3. Question Terminal Overlay (Right Sidebar) */}
       <div className={`
-        ${isMobile ? "fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm transition-opacity" : "relative border-l border-[var(--color-border)] transition-all duration-300"}
-        ${isMobile && !isTerminalOpen ? "opacity-0 pointer-events-none" : "opacity-100"}
+        fixed inset-0 z-[100] transition-all duration-500
+        ${isTerminalOpen ? "visible" : "invisible"}
       `}
-      onClick={() => isMobile && setIsTerminalOpen(false)}
       >
+        {/* Backdrop */}
+        <div 
+          className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-500 ${isTerminalOpen ? "opacity-100" : "opacity-0"}`}
+          onClick={() => setIsTerminalOpen(false)}
+        />
         <div className={`
-          h-full bg-[var(--color-bg)] transition-transform duration-300
-          ${isMobile ? "w-80 ml-auto shadow-2xl" : "w-[280px]"}
-          ${!isTerminalOpen && isMobile ? "translate-x-full" : "translate-x-0"}
-          ${!isTerminalOpen && !isMobile ? "w-0 translate-x-full" : ""}
+          absolute top-4 bottom-4 right-4 bg-[var(--color-bg)] rounded-3xl transition-all duration-500 shadow-2xl border border-[var(--color-border)] flex flex-col overflow-hidden
+          ${isTerminalOpen ? "translate-x-0 opacity-100 w-80 md:w-96" : "translate-x-full opacity-0 w-80 md:w-96"}
         `}
-        onClick={e => e.stopPropagation()}
         >
-          {isMobile && (
-            <div className="p-3 flex justify-start lg:hidden border-b border-[var(--color-border)]">
-              <button onClick={() => setIsTerminalOpen(false)} className="p-2 rounded-lg hover:bg-[var(--color-bg-tertiary)]">
+          <div className="p-4 flex items-center justify-between border-b border-[var(--color-border)]">
+              <h4 className="text-sm font-bold flex items-center gap-2">
+                 <HiOutlineTag className="text-indigo-500" /> Reference Bank
+              </h4>
+              <button onClick={() => setIsTerminalOpen(false)} className="p-2 rounded-xl hover:bg-[var(--color-bg-tertiary)] transition">
                 <HiOutlineX className="w-5 h-5 text-[var(--color-text-secondary)]" />
               </button>
-              <h4 className="ml-2 text-sm font-bold flex items-center gap-2">
-                 <HiOutlineTag className="text-indigo-500" /> Referable Context
-              </h4>
-            </div>
-          )}
-          <QuestionTerminal
-            orgId={orgId}
-            jobId={jobId}
-            interviewId={interviewId}
-            taggedGroupIds={taggedGroupIds}
-            taggedQuestionIds={taggedQuestionIds}
-            onTagGroup={(gid: string) => {
-              setTaggedGroupIds(prev => {
-                const next = new Set(prev);
-                if (next.has(gid)) next.delete(gid);
-                else next.add(gid);
-                return next;
-              });
-            }}
-            onTagQuestion={(qid: string) => {
-              setTaggedQuestionIds(prev => {
-                const next = new Set(prev);
-                if (next.has(qid)) next.delete(qid);
-                else next.add(qid);
-                return next;
-              });
-            }}
-          />
-
+          </div>
+          <div className="flex-1 overflow-hidden relative">
+            <QuestionTerminal
+              orgId={orgId}
+              jobId={jobId}
+              interviewId={interviewId}
+              taggedGroupIds={taggedGroupIds}
+              taggedQuestionIds={taggedQuestionIds}
+              onTagGroup={(gid: string) => {
+                setTaggedGroupIds(prev => {
+                  const next = new Set(prev);
+                  if (next.has(gid)) next.delete(gid);
+                  else next.add(gid);
+                  return next;
+                });
+              }}
+              onTagQuestion={(qid: string) => {
+                setTaggedQuestionIds(prev => {
+                  const next = new Set(prev);
+                  if (next.has(qid)) next.delete(qid);
+                  else next.add(qid);
+                  return next;
+                });
+              }}
+            />
+          </div>
+          <div className="p-4 bg-[var(--color-bg-secondary)] border-t border-[var(--color-border)]">
+             <button 
+               onClick={() => setIsTerminalOpen(false)}
+               className="w-full py-2.5 bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-500/20"
+             >
+               Apply References
+             </button>
+          </div>
         </div>
       </div>
-
       {/* 4. Persistence Modals */}
       <ConfirmModal 
         isOpen={deleteModal.isOpen}
