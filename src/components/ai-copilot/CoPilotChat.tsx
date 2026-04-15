@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef } from "react";
 import { toast } from "react-hot-toast";
-import { HiOutlineSparkles, HiOutlinePaperAirplane, HiOutlinePaperClip, HiOutlineX, HiOutlineCheck, HiOutlineTrash } from "react-icons/hi";
 import { 
   generateAICoPilotResponse, 
   getAIChatHistory, 
@@ -15,6 +14,17 @@ import {
 import MessageBubble from "./MessageBubble";
 import SessionListing from "./SessionListing";
 import { Question } from "@/lib/actions/question/actions";
+import QuestionTerminal from "./QuestionTerminal";
+import { 
+  HiOutlineSparkles, 
+  HiOutlinePaperAirplane, 
+  HiOutlinePaperClip, 
+  HiOutlineX, 
+  HiOutlineCheck, 
+  HiOutlineTrash, 
+  HiOutlineViewGrid,
+  HiOutlineTag
+} from "react-icons/hi";
 
 interface CoPilotChatProps {
   orgId: string;
@@ -42,19 +52,19 @@ export default function CoPilotChat({
   const [isLoading, setIsLoading] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [hasMoreSessions, setHasMoreSessions] = useState(false);
   
-  // Referencing state
-  const [showRefSelector, setShowRefSelector] = useState(false);
-  const [referencedQuestionIds, setReferencedQuestionIds] = useState<Set<string>>(new Set());
+  const [isTerminalOpen, setIsTerminalOpen] = useState(false);
+  const [taggedGroupIds, setTaggedGroupIds] = useState<Set<string>>(new Set());
+  const [taggedQuestionIds, setTaggedQuestionIds] = useState<Set<string>>(new Set());
 
   // Selection state for AI-suggested questions
   const [selectedAIQuestions, setSelectedAIQuestions] = useState<any[]>([]);
   const [selectedSTexts, setSelectedSTexts] = useState<Set<string>>(new Set());
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const sidebarToggleRef = useRef<boolean>(true); // For future collapsible logic if needed
 
-  // 1. Initial Load: Sessions & Persistence
+  // 1. Initial Load: Sessions
   useEffect(() => {
     async function initCoPilot() {
       setIsSidebarLoading(true);
@@ -62,15 +72,14 @@ export default function CoPilotChat({
       
       if (res.success && res.data) {
         setSessions(res.data);
+        setHasMoreSessions(res.data.length === 10);
         
-        // Check persistence: Last active session for this interview
         const lastSessionId = localStorage.getItem(`last_ai_session_${interviewId}`);
         const sessionExists = res.data.find(s => s.id === lastSessionId);
         
         if (sessionExists) {
           setActiveSessionId(lastSessionId);
         } else if (res.data.length > 0) {
-          // Default to most recent if no persistence match
           setActiveSessionId(res.data[0].id);
         }
       }
@@ -80,7 +89,7 @@ export default function CoPilotChat({
     initCoPilot();
   }, [orgId, jobId, interviewId]);
 
-  // 2. Load Messages when Active Session changes
+  // 2. Load Messages
   useEffect(() => {
     if (!activeSessionId) {
       setMessages([]);
@@ -96,8 +105,6 @@ export default function CoPilotChat({
         setMessages([]);
       }
       setIsLoading(false);
-      
-      // Persist active session selection
       localStorage.setItem(`last_ai_session_${interviewId}`, activeSessionId!);
     }
     loadMessages();
@@ -109,15 +116,27 @@ export default function CoPilotChat({
     }
   }, [messages]);
 
+  const handleLoadMoreSessions = async () => {
+    if (isSidebarLoading || !hasMoreSessions) return;
+    setIsSidebarLoading(true);
+    const lastSession = sessions[sessions.length - 1];
+    const res = await listAIChatSessions(orgId, jobId, interviewId, lastSession.updatedAt || undefined);
+    if (res.success && res.data) {
+      setSessions(prev => [...prev, ...res.data!]);
+      setHasMoreSessions(res.data.length === 10);
+    }
+    setIsSidebarLoading(false);
+  };
+
   const handleCreateNewSession = async () => {
     if (isLoading || isLocked) return;
-    
     setIsLoading(true);
     const res = await createAIChatSession(orgId, jobId, interviewId);
     if (res.success && res.data) {
        const newSession: AIChatSession = {
          id: res.data.id,
          title: "New Chat",
+         namingStatus: "PENDING",
          createdAt: new Date().toISOString(),
          updatedAt: new Date().toISOString()
        };
@@ -131,7 +150,6 @@ export default function CoPilotChat({
 
   const handleDeleteSession = async (sid: string) => {
     if (!window.confirm("Delete this conversation thread permanently?")) return;
-
     const res = await deleteAIChatSession(orgId, jobId, interviewId, sid);
     if (res.success) {
       setSessions(prev => prev.filter(s => s.id !== sid));
@@ -148,7 +166,6 @@ export default function CoPilotChat({
   const handleSendMessage = async () => {
     if (!input.trim() || isLoading || isLocked) return;
 
-    // Ensure we have an active session, otherwise create one on the fly
     let sid = activeSessionId;
     if (!sid) {
        const sessionRes = await createAIChatSession(orgId, jobId, interviewId);
@@ -160,6 +177,7 @@ export default function CoPilotChat({
        const newSession: AIChatSession = {
          id: sid,
          title: "New Chat",
+         namingStatus: "PENDING",
          createdAt: new Date().toISOString(),
          updatedAt: new Date().toISOString()
        };
@@ -168,9 +186,10 @@ export default function CoPilotChat({
     }
 
     const currentInput = input;
-    const currentRefs = existingQuestions.filter(q => referencedQuestionIds.has(q.id));
+    const currentGroupRefs = Array.from(taggedGroupIds);
+    const currentQuestionRefs = Array.from(taggedQuestionIds);
     
-    // 1. Optimistic Update
+    // Optimistic Update
     const now = Date.now();
     setMessages(prev => [
       ...prev, 
@@ -179,20 +198,19 @@ export default function CoPilotChat({
 
     setInput("");
     setIsLoading(true);
-    setReferencedQuestionIds(new Set());
-    setShowRefSelector(false);
+    setTaggedGroupIds(new Set());
+    setTaggedQuestionIds(new Set());
 
-    // 2. Server Call
     const res = await generateAICoPilotResponse(
       orgId, 
       jobId, 
       interviewId,
       sid!,
       currentInput, 
-      currentRefs
+      currentGroupRefs,
+      currentQuestionRefs
     );
 
-    // 3. Update with AI response
     if (res.success && res.data) {
       const responseNow = Date.now();
       setMessages(prev => [
@@ -205,7 +223,6 @@ export default function CoPilotChat({
           }
       ]);
 
-      // Refresh sessions list to show new title/timestamp
       const sessionsRes = await listAIChatSessions(orgId, jobId, interviewId);
       if (sessionsRes.success && sessionsRes.data) {
         setSessions(sessionsRes.data);
@@ -222,7 +239,6 @@ export default function CoPilotChat({
 
     setIsClearing(true);
     const res = await clearAIChatHistory(orgId, jobId, interviewId, activeSessionId);
-    
     if (res.success) {
       setMessages([]);
       toast.success("History cleared");
@@ -262,8 +278,7 @@ export default function CoPilotChat({
   }
 
   return (
-    <div className="flex h-[600px] bg-[var(--color-bg-tertiary)] rounded-2xl border border-[var(--color-border)] overflow-hidden shadow-sm">
-      {/* Session History Sidebar */}
+    <div className="flex h-[600px] bg-[var(--color-bg-tertiary)] rounded-2xl border border-[var(--color-border)] overflow-hidden shadow-sm relative">
       <SessionListing 
         sessions={sessions}
         activeId={activeSessionId}
@@ -271,11 +286,12 @@ export default function CoPilotChat({
         onCreate={handleCreateNewSession}
         onDelete={handleDeleteSession}
         isLoading={isSidebarLoading}
+        onLoadMore={handleLoadMoreSessions}
+        hasMore={hasMoreSessions}
       />
 
-      {/* Main Chat Area */}
-      <div className="flex-1 flex flex-col bg-[var(--color-bg-secondary)] relative">
-        {/* Header / Actions Bar */}
+      <div className="flex-1 flex flex-col bg-[var(--color-bg-secondary)] relative overflow-hidden">
+        {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)] bg-[var(--color-bg)]">
           <div className="flex items-center gap-3">
               <HiOutlineSparkles className="w-5 h-5 text-indigo-500" />
@@ -287,6 +303,13 @@ export default function CoPilotChat({
               </div>
           </div>
           <div className="flex items-center gap-2">
+            <button 
+                onClick={() => setIsTerminalOpen(!isTerminalOpen)}
+                className={`p-2 rounded-lg transition ${isTerminalOpen ? "bg-indigo-500/10 text-indigo-500" : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)]"}`}
+                title="Toggle Question Terminal"
+            >
+                <HiOutlineViewGrid className="w-5 h-5" />
+            </button>
             <button 
                 disabled={!activeSessionId || messages.length === 0 || isLoading || isClearing || isLocked}
                 onClick={handleClearHistoryInSession}
@@ -337,7 +360,6 @@ export default function CoPilotChat({
               ))}
             </>
           )}
-          
           {isLoading && (
             <div className="flex justify-start mb-4">
               <div className="bg-[var(--color-bg)] border border-[var(--color-border)] p-4 rounded-2xl rounded-tl-none shadow-sm">
@@ -353,18 +375,31 @@ export default function CoPilotChat({
 
         {/* Input Area */}
         <div className="p-4 bg-[var(--color-bg)] border-t border-[var(--color-border)]">
-          {/* References Chips */}
-          {referencedQuestionIds.size > 0 && (
+          {/* Tags Chips */}
+          {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0) && (
             <div className="flex flex-wrap gap-2 mb-3">
-              {existingQuestions.filter(q => referencedQuestionIds.has(q.id)).map(q => (
-                <div key={q.id} className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-indigo-500/10 text-indigo-500 text-[10px] font-bold border border-indigo-500/20">
-                  <HiOutlinePaperClip className="shrink-0" />
-                  <span className="truncate max-w-[120px]">{q.text}</span>
-                  <button onClick={() => setReferencedQuestionIds(prev => {
+              {Array.from(taggedGroupIds).map(gid => (
+                <div key={gid} className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-indigo-500 text-white text-[10px] font-bold">
+                  <HiOutlineTag className="shrink-0" />
+                  <span>Group Ref</span>
+                  <button onClick={() => setTaggedGroupIds(prev => {
                     const next = new Set(prev);
-                    next.delete(q.id);
+                    next.delete(gid);
                     return next;
-                  })} className="hover:text-red-500">
+                  })}>
+                    <HiOutlineX className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+              {Array.from(taggedQuestionIds).map(qid => (
+                <div key={qid} className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-indigo-500/10 text-indigo-500 text-[10px] font-bold border border-indigo-500/20">
+                  <HiOutlinePaperClip className="shrink-0" />
+                  <span>Question Ref</span>
+                  <button onClick={() => setTaggedQuestionIds(prev => {
+                    const next = new Set(prev);
+                    next.delete(qid);
+                    return next;
+                  })}>
                     <HiOutlineX className="w-3 h-3" />
                   </button>
                 </div>
@@ -374,14 +409,13 @@ export default function CoPilotChat({
 
           <div className="flex items-end gap-3">
             <button 
-              disabled={existingQuestions.length === 0 || !activeSessionId}
-              onClick={() => setShowRefSelector(!showRefSelector)}
-              className={`p-2.5 rounded-xl transition ${showRefSelector ? "bg-indigo-500/10 text-indigo-500" : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)]"}`}
-              title="Attach questions from bank"
+              disabled={!activeSessionId}
+              onClick={() => setIsTerminalOpen(!isTerminalOpen)}
+              className={`p-2.5 rounded-xl transition ${isTerminalOpen ? "bg-indigo-500/10 text-indigo-500" : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)]"}`}
+              title="Attach context from bank"
             >
               <HiOutlinePaperClip className="w-5 h-5" />
             </button>
-            
             <div className="flex-1 relative">
               <textarea
                 value={input}
@@ -406,36 +440,6 @@ export default function CoPilotChat({
               </button>
             </div>
           </div>
-          
-          {/* Reference Selector Portal */}
-          {showRefSelector && activeSessionId && (
-            <div className="mt-3 p-3 bg-[var(--color-bg-secondary)] rounded-2xl border border-[var(--color-border)] shadow-inner max-h-48 overflow-y-auto custom-scrollbar animate-in slide-in-from-bottom-2">
-              <p className="text-[10px] uppercase font-black text-[var(--color-text-secondary)] mb-2 px-1">Choose Context References</p>
-              <div className="grid grid-cols-1 gap-1">
-                {existingQuestions.map(q => (
-                  <div 
-                    key={q.id} 
-                    onClick={() => setReferencedQuestionIds(prev => {
-                        const next = new Set(prev);
-                        if (next.has(q.id)) next.delete(q.id);
-                        else next.add(q.id);
-                        return next;
-                    })}
-                    className={`flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-all duration-200 text-xs ${
-                        referencedQuestionIds.has(q.id) ? "bg-indigo-500/10 text-indigo-500 ring-1 ring-indigo-500/20" : "hover:bg-[var(--color-bg)]"
-                    }`}
-                  >
-                    <div className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-colors ${
-                        referencedQuestionIds.has(q.id) ? "bg-indigo-500 border-indigo-500 text-white" : "border-gray-300"
-                    }`}>
-                        {referencedQuestionIds.has(q.id) && <HiOutlineCheck className="w-3 w-3" />}
-                    </div>
-                    <span className="truncate flex-1">{q.text}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Pending Changes Sticky Bar */}
@@ -467,7 +471,40 @@ export default function CoPilotChat({
           </div>
         )}
       </div>
+
+      {/* Terminal Sidebar */}
+      <div 
+        className={`w-72 border-l border-[var(--color-border)] transform transition-transform duration-300 ease-in-out absolute lg:relative inset-y-0 right-0 z-20 bg-[var(--color-bg)] ${
+          isTerminalOpen ? "translate-x-0" : "translate-x-full lg:hidden"
+        }`}
+      >
+        <div className="h-full flex flex-col">
+          <div className="lg:hidden p-4 border-b border-[var(--color-border)] flex justify-end">
+            <button onClick={() => setIsTerminalOpen(false)}>
+              <HiOutlineX className="w-5 h-5" />
+            </button>
+          </div>
+          <QuestionTerminal 
+            orgId={orgId}
+            jobId={jobId}
+            interviewId={interviewId}
+            taggedGroupIds={taggedGroupIds}
+            taggedQuestionIds={taggedQuestionIds}
+            onTagGroup={(gid) => setTaggedGroupIds(prev => {
+              const next = new Set(prev);
+              if (next.has(gid)) next.delete(gid);
+              else next.add(gid);
+              return next;
+            })}
+            onTagQuestion={(qid) => setTaggedQuestionIds(prev => {
+              const next = new Set(prev);
+              if (next.has(qid)) next.delete(qid);
+              else next.add(qid);
+              return next;
+            })}
+          />
+        </div>
+      </div>
     </div>
   );
-
 }
