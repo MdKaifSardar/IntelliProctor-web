@@ -10,7 +10,10 @@ interface SessionListingProps {
   onCreate: () => void;
   onDelete: (id: string) => void;
   isLoading: boolean;
+  onLoadMore?: () => void;
+  hasMore?: boolean;
 }
+
 
 export default function SessionListing({
   sessions,
@@ -18,10 +21,13 @@ export default function SessionListing({
   onSelect,
   onCreate,
   onDelete,
-  isLoading
+  isLoading,
+  onLoadMore,
+  hasMore
 }: SessionListingProps) {
   return (
     <div className="w-[220px] shrink-0 bg-[var(--color-bg)] border-r border-[var(--color-border)] flex flex-col h-full animate-in slide-in-from-left duration-500">
+
       {/* Sidebar Header */}
       <div className="p-3">
         <button
@@ -84,9 +90,20 @@ export default function SessionListing({
                 </button>
               </div>
             ))}
+            
+            {hasMore && (
+              <button 
+                onClick={onLoadMore}
+                disabled={isLoading}
+                className="w-full py-2 text-[10px] font-bold text-indigo-500 hover:bg-indigo-500/5 rounded-lg transition disabled:opacity-30"
+              >
+                {isLoading ? "Loading..." : "Load Older Chats"}
+              </button>
+            )}
           </div>
         )}
       </div>
+
     </div>
   );
 }

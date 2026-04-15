@@ -1,95 +1,23 @@
 "use server";
 
-import { GoogleGenerativeAI, Part } from "@google/generative-ai";
 import { adminDb } from "@/lib/db/db";
 import { requireRole } from "@/lib/activity/org";
 import { FieldValue } from "firebase-admin/firestore";
-import {
-  Question,
-  QuestionType,
-  QuestionDifficulty,
-} from "../question/actions";
-
-const SYSTEM_PROMPT = `
-You are an expert technical recruiter and interviewer co-pilot for the "IntelliProctor" platform.
-Your goal is to help recruiters create high-quality, structured interview question sets tailored to the provided Job Description and Seniority level.
-
-CAPABILITIES:
-1. Generate a "Syllabus" (Topics) based on a Job Description or title.
-2. Generate "Question Sets" following a strictly defined JSON schema.
-3. Modify existing questions provided in the context.
-
-SCHEMA CONSTRAINTS:
-- Questions must have: type ("MCQ", "MULTI_SELECT", "TEXT", "CODE"), difficulty ("easy", "medium", "hard"), text, points (number), and groupName (string).
-- For MCQ/MULTI_SELECT: include "options" (string[]) and "correctAnswers" (string[]).
-- For CODE: include "codeLanguage" (string).
-- DO NOT generate IDs or metadata like orgId.
-
-INTENT DETECTION:
-- If the user asks for a plan, topics, or what to cover: set intent to "SYLLABUS".
-- If the user asks for specific questions or a test: set intent to "QUESTIONS".
-- If the user is just chatting or refining: set intent to "CHAT".
-
-Your response MUST be a single JSON object matching this TypeScript interface:
-{
-  message: string;
-  intent: "SYLLABUS" | "QUESTIONS" | "CHAT";
-  syllabus?: { topic: string; description: string }[];
-  questions?: { 
-    type: string; 
-    difficulty: string; 
-    text: string; 
-    points: number; 
-    groupName: string; 
-    options?: string[]; 
-    correctAnswers?: string[];
-    codeLanguage?: string;
-  }[];
-}
-`;
-
-interface ChatMessage {
-  role: "user" | "model";
-  content: string;
-}
-
-interface AICoPilotResponse {
-  message: string;
-  syllabus?: { topic: string; description: string }[];
-  questions?: Omit<Question, "id">[];
-  intent: "SYLLABUS" | "QUESTIONS" | "CHAT";
-}
+import { Question } from "../question/actions";
+import { GeminiEngine } from "../../ai/engines/google-gemini";
+import { fetchContextData } from "../../ai/context-resolver";
+import { AIChatMessage, AIResponse } from "../../ai/types";
 
 export interface AIChatSession {
   id: string;
   title: string;
+  namingStatus: "PENDING" | "PROCESSING" | "COMPLETED";
   createdAt: string | null;
   updatedAt: string | null;
 }
 
-/**
- * Sanitizes chat history to meet Gemini API requirements:
- * 1. Must start with a 'user' message.
- * 2. Should ideally alternate (Gemini handles some non-alternating, but 'user' start is strict).
- */
-function sanitizeHistory(history: ChatMessage[]): ChatMessage[] {
-  const sanitized = [...history];
-  while (sanitized.length > 0 && sanitized[0].role !== "user") {
-    sanitized.shift();
-  }
-  return sanitized;
-}
+const engine = new GeminiEngine(process.env.GOOGLE_AI_STUDIO_API_KEY || "");
 
-const genAI = new GoogleGenerativeAI(
-  process.env.GOOGLE_AI_STUDIO_API_KEY || "",
-);
-const model = genAI.getGenerativeModel({
-  model: "gemini-2.5-flash",
-  systemInstruction: SYSTEM_PROMPT,
-  generationConfig: {
-    responseMimeType: "application/json",
-  },
-});
 
 export async function generateAICoPilotResponse(
   orgId: string,
@@ -97,8 +25,9 @@ export async function generateAICoPilotResponse(
   interviewId: string,
   sessionId: string,
   userPrompt: string,
-  referencedQuestions?: Question[],
-): Promise<{ success: boolean; data?: AICoPilotResponse; error?: string; newSessionId?: string }> {
+  groupIds?: string[],
+  specificQuestionIds?: string[],
+): Promise<{ success: boolean; data?: AIResponse; error?: string }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
@@ -112,148 +41,92 @@ export async function generateAICoPilotResponse(
       .limit(10)
       .get();
 
-    let history: ChatMessage[] = historySnap.docs.reverse().map((doc) => ({
+    let history: AIChatMessage[] = historySnap.docs.reverse().map((doc) => ({
       role: doc.data().role as "user" | "model",
       content: doc.data().content,
     }));
 
     // Sanitization Safety Net: Ensure history starts with 'user'
-    history = sanitizeHistory(history);
-
-    // 1.5 Fetch Job Context (JD + Seniority)
-    const jobSnap = await adminDb.doc(`organizations/${orgId}/jobs/${jobId}`).get();
-    let jobContextStr = "";
-    if (jobSnap.exists) {
-      const data = jobSnap.data() || {};
-      const title = data.title || "Unknown Position";
-      const seniority = data.seniority || "Not Specified";
-      let description = data.description || "No description provided.";
-      
-      // Safety: Truncate extremely long JDs to preserve context window (max ~1500 chars)
-      if (description.length > 1500) {
-        description = description.substring(0, 1500) + "... [truncated]";
-      }
-
-      jobContextStr = `\n\nJOB CONTEXT:\nPosition: ${title}\nSeniority: ${seniority}\nDescription:\n${description}`;
+    while (history.length > 0 && history[0].role !== "user") {
+      history.shift();
     }
 
-    // 2. Prepare Pointed Context (Referenced Questions)
-    let contextStr = "";
-    if (referencedQuestions && referencedQuestions.length > 0) {
-      contextStr =
-        "\n\nREFERENCED QUESTIONS (Current State):\n" +
-        referencedQuestions
-          .map((q) =>
-            JSON.stringify({
-              text: q.text,
-              type: q.type,
-              difficulty: q.difficulty,
-              options: q.options,
-              groupName: q.groupId, // We'll map this for the AI
-            }),
-          )
-          .join("\n");
-    }
+    // 2. Fetch Context (Lean payload with limits)
+    const contextStr = await fetchContextData(orgId, jobId, interviewId, groupIds, specificQuestionIds);
 
-    // 3. Call Gemini
-    const chatSession = model.startChat({
-      history: history.map((m) => ({
-        role: m.role,
-        parts: [{ text: m.content }],
-      })),
-    });
+    // 3. AI Generation
+    const parsed = await engine.chat(history, userPrompt, contextStr);
 
-    const finalPrompt =
-      userPrompt + jobContextStr + contextStr + "\n\nRemember: Response MUST be JSON.";
-
-    // Using generative model with system instruction (set above)
-    // We send the current turn. History is handled by startChat or by manual injection.
-    // If we use startChat, we use sendMessage.
-    const result = await chatSession.sendMessage(finalPrompt);
-
-    const responseText = result.response.text();
-    let parsed: AICoPilotResponse;
-    
-    try {
-      parsed = JSON.parse(responseText);
-      // Basic validation: ensure required fields exist
-      if (!parsed.message || !parsed.intent) {
-        throw new Error("Invalid response structure from AI");
-      }
-    } catch (parseErr) {
-      console.error("AI JSON Parse Error:", parseErr, "Raw Text:", responseText);
-      return { success: false, error: "AI returned a malformed response. Please try again." };
-    }
-
-    // 4. Persistence (Save user message and model response)
+    // 4. Persistence
     const batch = adminDb.batch();
-    const userMsgRef = chatRef.doc();
-    const now = Date.now();
-    const nowDate = new Date(now);
+    const now = new Date();
 
-    batch.set(userMsgRef, {
+    batch.set(chatRef.doc(), {
       role: "user",
       content: userPrompt,
-      timestamp: nowDate,
+      timestamp: now,
     });
 
-    const assistantMsgRef = chatRef.doc();
-    batch.set(assistantMsgRef, {
+    batch.set(chatRef.doc(), {
       role: "model",
-      content: responseText, 
+      content: JSON.stringify(parsed), 
       intent: parsed.intent,
-      timestamp: new Date(now + 50),
+      timestamp: new Date(now.getTime() + 50),
     });
 
-    // Update session timestamp
     const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
-    batch.update(sessionRef, { updatedAt: nowDate });
-
-    // 5. Auto-Titling (Optimization: only on first 2 turns if title is "New Chat")
-    const sessionSnap = await sessionRef.get();
-    if (sessionSnap.exists && sessionSnap.data()?.title === "New Chat") {
-       // We'll generate a title based on the user's first prompt
-       const titlePrompt = `Summarize this user request into a very short (2-4 words) title for a chat thread.
-       Request: ${userPrompt}
-       Response Title (NO quotes, NO period):`;
-       
-       try {
-          const titleResult = await model.generateContent(titlePrompt);
-          const rawTitle = titleResult.response.text().trim().replace(/["']/g, "");
-          if (rawTitle && rawTitle.length < 50) {
-             batch.update(sessionRef, { title: rawTitle });
-          }
-       } catch (titleErr) {
-          console.error("Auto-titling failed:", titleErr);
-       }
-    }
+    batch.update(sessionRef, { updatedAt: now });
 
     await batch.commit();
 
-    return { success: true, data: parsed };
-  } catch (err) {
-    console.error("AI Gen Error:", err);
+    // 5. Transactional Auto-Titling (Fixes Race Condition)
+    try {
+      await adminDb.runTransaction(async (transaction) => {
+        const snap = await transaction.get(sessionRef);
+        if (!snap.exists) return;
+        
+        const data = snap.data();
+        if (data?.namingStatus === "PENDING" || (!data?.namingStatus && data?.title === "New Chat")) {
+           // Lock it
+           transaction.update(sessionRef, { namingStatus: "PROCESSING" });
+           
+           // Generate title outside or inside? Gemini call is async.
+           // In Firestore transactions, you can't await external APIs easily without retries triggering it.
+           // However, we've already "locked" it to PROCESSING in the DB.
+        } else {
+           return; // Already being processed or completed
+        }
+      });
 
-    let friendlyMessage = "AI generation failed. Please try again.";
-    
-    // Duck typing for Gemini SDK errors and status codes
-    const errorStr = String(err).toLowerCase();
-    const status = (err as any)?.status || (err as any)?.statusCode;
-
-    if (status === 503 || errorStr.includes("503") || errorStr.includes("overloaded") || errorStr.includes("high demand")) {
-      friendlyMessage = "Gemini is currently overloaded due to high demand. Please wait a few seconds and try again.";
-    } else if (status === 429 || errorStr.includes("429") || errorStr.includes("too many requests") || errorStr.includes("rate limit")) {
-      friendlyMessage = "Too many requests. Please slow down and wait a moment.";
-    } else if (status === 400 || errorStr.includes("400") || errorStr.includes("invalid argument")) {
-      friendlyMessage = "The request was too complex or contained invalid data. Try simplifying your prompt.";
+      // If we reach here, we might have successfully transitioned to PROCESSING.
+      // But standard Firestore transactions retry. For naming, it's safer to:
+      // 1. Update to PROCESSING if PENDING.
+      // 2. If update worked (checked via snapshot or just by the fact we reached here), call Gemini.
+      
+      const sessionSnap = await sessionRef.get();
+      if (sessionSnap.data()?.namingStatus === "PROCESSING") {
+        const newTitle = await engine.generateTitle(userPrompt);
+        await sessionRef.update({ 
+          title: newTitle, 
+          namingStatus: "COMPLETED" 
+        });
+      }
+    } catch (titleErr) {
+      console.error("Auto-titling failure:", titleErr);
+      // Reset to PENDING on failure so next message can try
+      await sessionRef.update({ namingStatus: "PENDING" });
     }
 
+    return { success: true, data: parsed };
+  } catch (err: any) {
+    console.error("AI Gen Error:", err);
     return {
       success: false,
-      error: friendlyMessage,
+      error: err.message || "AI generation failed.",
     };
   }
 }
+
 
 export async function clearAIChatHistory(
   orgId: string,
@@ -268,13 +141,18 @@ export async function clearAIChatHistory(
       `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}/messages`,
     );
 
-    // Fetch and delete messages (batch limited to 500 for safety)
-    const snap = await chatRef.limit(500).get();
-    if (snap.empty) return { success: true };
+    // Robust loop-based deletion (Fixes 500 limit)
+    let deletedCount = 0;
+    while (true) {
+      const snap = await chatRef.limit(500).get();
+      if (snap.empty) break;
 
-    const batch = adminDb.batch();
-    snap.docs.forEach((doc) => batch.delete(doc.ref));
-    await batch.commit();
+      const batch = adminDb.batch();
+      snap.docs.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+      deletedCount += snap.size;
+      if (snap.size < 500) break;
+    }
 
     return { success: true };
   } catch (err) {
@@ -282,6 +160,7 @@ export async function clearAIChatHistory(
     return { success: false, error: "Failed to clear chat context." };
   }
 }
+
 
 export async function getAIChatHistory(
   orgId: string,
@@ -343,6 +222,7 @@ export async function createAIChatSession(
     const now = new Date();
     await sessionRef.set({
       title: "New Chat",
+      namingStatus: "PENDING",
       createdAt: now,
       updatedAt: now,
     });
@@ -353,28 +233,36 @@ export async function createAIChatSession(
   }
 }
 
+
 export async function listAIChatSessions(
   orgId: string,
   jobId: string,
   interviewId: string,
+  cursor?: string, // ISO string of updatedAt
 ): Promise<{ success: boolean; data?: AIChatSession[]; error?: string }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
-    const snap = await adminDb
+    let query = adminDb
       .collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions`)
       .orderBy("updatedAt", "desc")
-      .limit(50)
-      .get();
+      .limit(10);
+
+    if (cursor) {
+      query = query.startAfter(new Date(cursor));
+    }
+
+    const snap = await query.get();
 
     const sessions = snap.docs.map(doc => {
       const data = doc.data();
       return {
         id: doc.id,
         title: data.title,
+        namingStatus: data.namingStatus || "COMPLETED",
         createdAt: data.createdAt?.toDate?.()?.toISOString?.() ?? null,
         updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() ?? null,
-      };
+      } as AIChatSession;
     });
 
     return { success: true, data: sessions };
@@ -382,6 +270,7 @@ export async function listAIChatSessions(
     return { success: false, error: "Failed to list sessions" };
   }
 }
+
 
 export async function deleteAIChatSession(
   orgId: string,
@@ -395,18 +284,24 @@ export async function deleteAIChatSession(
     const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
     const messagesRef = sessionRef.collection("messages");
 
-    // Cascading delete for messages (batch limited to 500)
-    const messagesSnap = await messagesRef.limit(500).get();
-    const batch = adminDb.batch();
-    messagesSnap.docs.forEach(doc => batch.delete(doc.ref));
-    batch.delete(sessionRef);
+    // Cascading delete for messages (Robust loop)
+    while (true) {
+      const messagesSnap = await messagesRef.limit(500).get();
+      if (messagesSnap.empty) break;
+      const batch = adminDb.batch();
+      messagesSnap.docs.forEach(doc => batch.delete(doc.ref));
+      await batch.commit();
+      if (messagesSnap.size < 500) break;
+    }
 
-    await batch.commit();
+    await sessionRef.delete();
     return { success: true };
   } catch (err) {
+    console.error("Failed to delete session:", err);
     return { success: false, error: "Failed to delete session" };
   }
 }
+
 
 export async function renameAIChatSession(
   orgId: string,

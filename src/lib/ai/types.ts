@@ -1,0 +1,39 @@
+import { Question } from "../actions/question/actions";
+
+export type AIIntent = "SYLLABUS" | "QUESTIONS" | "CHAT";
+
+export interface AIChatMessage {
+  role: "user" | "model";
+  content: string;
+  intent?: AIIntent;
+}
+
+export interface AIResponse {
+  message: string;
+  intent: AIIntent;
+  syllabus?: { topic: string; description: string }[];
+  questions?: Omit<Question, "id">[];
+}
+
+export type AIErrorCode =
+  | "RATE_LIMIT"
+  | "SAFETY_BLOCK"
+  | "OVERLOAD"
+  | "INVALID_PROMPT"
+  | "UNKNOWN";
+
+export interface AIError {
+  code: AIErrorCode;
+  message: string;
+  raw?: any;
+}
+
+export interface AIEngine {
+  chat(
+    history: AIChatMessage[],
+    userPrompt: string,
+    context?: string,
+  ): Promise<AIResponse>;
+
+  generateTitle(firstPrompt: string): Promise<string>;
+}
