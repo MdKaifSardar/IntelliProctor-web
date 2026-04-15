@@ -2,22 +2,21 @@
 
 import { adminDb } from "@/lib/db/db";
 import { requireRole } from "@/lib/activity/org";
-import { FieldValue } from "firebase-admin/firestore";
 import { Question } from "../question/actions";
-import { GeminiEngine } from "../../ai/engines/google-gemini";
+import { getAIEngine } from "../../ai/engine-factory";
+
 import { fetchContextData } from "../../ai/context-resolver";
 import { AIChatMessage, AIResponse } from "../../ai/types";
+import { DEFAULT_MODEL_ID } from "../../ai/models";
 
 export interface AIChatSession {
   id: string;
   title: string;
+  modelId: string;
   namingStatus: "PENDING" | "PROCESSING" | "COMPLETED";
   createdAt: string | null;
   updatedAt: string | null;
 }
-
-const engine = new GeminiEngine(process.env.GOOGLE_AI_STUDIO_API_KEY || "");
-
 
 export async function generateAICoPilotResponse(
   orgId: string,
@@ -31,33 +30,40 @@ export async function generateAICoPilotResponse(
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
-    // 1. Fetch short-term history (Sliding Window: last 10 messages)
-    const chatRef = adminDb.collection(
-      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}/messages`,
-    );
+    // 1. Fetch the session to get the modelId
+    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    const sessionSnap = await sessionRef.get();
+    const sessionData = sessionSnap.data();
+    const modelId = sessionData?.modelId || DEFAULT_MODEL_ID;
+    
+    // 2. Initialize the correct engine
+    const engine = getAIEngine(modelId);
+
+    // 3. Fetch short-term history (Sliding Window: last 10 messages)
+    const chatRef = sessionRef.collection("messages");
     const historySnap = await chatRef
       .select("role", "content")
       .orderBy("timestamp", "desc")
       .limit(10)
       .get();
-
+    
+    // ... rest of history logic ...
     let history: AIChatMessage[] = historySnap.docs.reverse().map((doc) => ({
       role: doc.data().role as "user" | "model",
       content: doc.data().content,
     }));
 
-    // Sanitization Safety Net: Ensure history starts with 'user'
     while (history.length > 0 && history[0].role !== "user") {
       history.shift();
     }
 
-    // 2. Fetch Context (Lean payload with limits)
+    // 4. Fetch Context
     const contextStr = await fetchContextData(orgId, jobId, interviewId, groupIds, specificQuestionIds);
 
-    // 3. AI Generation
+    // 5. AI Generation
     const parsed = await engine.chat(history, userPrompt, contextStr);
 
-    // 4. Persistence
+    // 6. Persistence
     const batch = adminDb.batch();
     const now = new Date();
 
@@ -74,37 +80,24 @@ export async function generateAICoPilotResponse(
       timestamp: new Date(now.getTime() + 50),
     });
 
-    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
     batch.update(sessionRef, { updatedAt: now });
-
     await batch.commit();
 
-    // 5. Transactional Auto-Titling (Fixes Race Condition)
+    // 7. Transactional Auto-Titling
     try {
+      let shouldGenerate = false;
       await adminDb.runTransaction(async (transaction) => {
         const snap = await transaction.get(sessionRef);
         if (!snap.exists) return;
         
         const data = snap.data();
         if (data?.namingStatus === "PENDING" || (!data?.namingStatus && data?.title === "New Chat")) {
-           // Lock it
            transaction.update(sessionRef, { namingStatus: "PROCESSING" });
-           
-           // Generate title outside or inside? Gemini call is async.
-           // In Firestore transactions, you can't await external APIs easily without retries triggering it.
-           // However, we've already "locked" it to PROCESSING in the DB.
-        } else {
-           return; // Already being processed or completed
+           shouldGenerate = true;
         }
       });
 
-      // If we reach here, we might have successfully transitioned to PROCESSING.
-      // But standard Firestore transactions retry. For naming, it's safer to:
-      // 1. Update to PROCESSING if PENDING.
-      // 2. If update worked (checked via snapshot or just by the fact we reached here), call Gemini.
-      
-      const sessionSnap = await sessionRef.get();
-      if (sessionSnap.data()?.namingStatus === "PROCESSING") {
+      if (shouldGenerate) {
         const newTitle = await engine.generateTitle(userPrompt);
         await sessionRef.update({ 
           title: newTitle, 
@@ -113,11 +106,11 @@ export async function generateAICoPilotResponse(
       }
     } catch (titleErr) {
       console.error("Auto-titling failure:", titleErr);
-      // Reset to PENDING on failure so next message can try
       await sessionRef.update({ namingStatus: "PENDING" });
     }
 
     return { success: true, data: parsed };
+
   } catch (err: any) {
     console.error("AI Gen Error:", err);
     return {
@@ -211,6 +204,7 @@ export async function createAIChatSession(
   orgId: string,
   jobId: string,
   interviewId: string,
+  modelId: string = DEFAULT_MODEL_ID,
 ): Promise<{ success: boolean; data?: { id: string }; error?: string }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
@@ -222,6 +216,7 @@ export async function createAIChatSession(
     const now = new Date();
     await sessionRef.set({
       title: "New Chat",
+      modelId,
       namingStatus: "PENDING",
       createdAt: now,
       updatedAt: now,
@@ -232,6 +227,24 @@ export async function createAIChatSession(
     return { success: false, error: "Failed to create session" };
   }
 }
+
+export async function updateAIChatSessionModel(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  sessionId: string,
+  modelId: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    await sessionRef.update({ modelId });
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: "Failed to update model choice" };
+  }
+}
+
 
 
 export async function listAIChatSessions(
@@ -259,11 +272,13 @@ export async function listAIChatSessions(
       return {
         id: doc.id,
         title: data.title,
+        modelId: data.modelId || DEFAULT_MODEL_ID,
         namingStatus: data.namingStatus || "COMPLETED",
         createdAt: data.createdAt?.toDate?.()?.toISOString?.() ?? null,
         updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() ?? null,
       } as AIChatSession;
     });
+
 
     return { success: true, data: sessions };
   } catch (err) {
