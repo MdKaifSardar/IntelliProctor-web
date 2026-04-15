@@ -26,7 +26,8 @@ export default function SessionListing({
   hasMore
 }: SessionListingProps) {
   return (
-    <div className="w-[220px] shrink-0 bg-[var(--color-bg)] border-r border-[var(--color-border)] flex flex-col h-full animate-in slide-in-from-left duration-500">
+    <div className="flex-1 bg-[var(--color-bg)] flex flex-col h-full min-w-0">
+
 
       {/* Sidebar Header */}
       <div className="p-3">

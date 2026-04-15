@@ -32,16 +32,17 @@ export class GeminiEngine implements AIEngine {
   private genAI: GoogleGenerativeAI;
   private model: any;
 
-  constructor(apiKey: string) {
+  constructor(apiKey: string, modelId: string = "gemini-2.0-flash") {
     this.genAI = new GoogleGenerativeAI(apiKey);
     this.model = this.genAI.getGenerativeModel({
-      model: "gemini-2.0-flash", // Upgrading to 2.0 as it's the current stable high-perf model
+      model: modelId,
       systemInstruction: SYSTEM_PROMPT,
       generationConfig: {
         responseMimeType: "application/json",
       },
     });
   }
+
 
   async chat(
     history: AIChatMessage[],
