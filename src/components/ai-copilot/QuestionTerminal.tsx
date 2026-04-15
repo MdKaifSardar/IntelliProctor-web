@@ -82,24 +82,24 @@ export default function QuestionTerminal({
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
-        {groups.map((group) => {
+          {groups.map((group) => {
           const groupQuestions = getQuestionsForGroup(group.id);
           const isExpanded = expandedGroups.has(group.id);
-          const isTagged = taggedGroupIds.has(group.id);
+          const isGroupTagged = taggedGroupIds.has(group.id);
 
           return (
             <div key={group.id} className="mb-2">
               {/* Group Row */}
               <div
                 className={`flex items-center gap-2 p-2 rounded-xl transition cursor-pointer ${
-                  isTagged
+                  isGroupTagged
                     ? "bg-indigo-500/10 ring-1 ring-indigo-500/30"
                     : "hover:bg-[var(--color-bg-secondary)]"
                 }`}
               >
                 <button
                   onClick={() => toggleGroup(group.id)}
-                  className="p-1 hover:bg-[var(--color-bg-tertiary)] rounded"
+                  className="p-1 hover:bg-[var(--color-bg-tertiary)] rounded cursor-pointer"
                 >
                   {isExpanded ? (
                     <HiOutlineChevronDown className="w-3 h-3" />
@@ -108,19 +108,19 @@ export default function QuestionTerminal({
                   )}
                 </button>
 
-                <div className="flex-1 min-width-0" onClick={() => toggleGroup(group.id)}>
+                <div className="flex-1 min-width-0 cursor-pointer" onClick={() => toggleGroup(group.id)}>
                   <p className="text-xs font-bold truncate">{group.name}</p>
                   <p className="text-[9px] opacity-50">{groupQuestions.length} questions</p>
                 </div>
 
                 <button
                   onClick={() => onTagGroup(group.id)}
-                  className={`p-1.5 rounded-lg transition-all ${
-                    isTagged
+                  className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                    isGroupTagged
                       ? "bg-indigo-500 text-white shadow-lg shadow-indigo-500/20"
                       : "bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:bg-indigo-500/10 hover:text-indigo-500"
                   }`}
-                  title={isTagged ? "Untag Group as Context" : "Tag Entire Group as Context"}
+                  title={isGroupTagged ? "Untag Group as Context" : "Tag Entire Group as Context"}
                 >
                   <HiOutlineTag className="w-4 h-4" />
                 </button>
@@ -130,11 +130,12 @@ export default function QuestionTerminal({
               {isExpanded && (
                 <div className="ml-6 mt-1 space-y-1 border-l-2 border-[var(--color-border)] pl-1">
                   {groupQuestions.map((q) => {
-                    const isQTagged = taggedQuestionIds.has(q.id);
+                    const isQTagged = taggedQuestionIds.has(q.id) || isGroupTagged;
                     return (
                       <div
                         key={q.id}
-                        className={`flex items-center gap-2 p-2 rounded-lg transition-all group ${
+                        onClick={() => onTagQuestion(q.id)}
+                        className={`flex items-center gap-2 p-2 rounded-lg transition-all group cursor-pointer ${
                           isQTagged ? "bg-indigo-500/5 text-indigo-500" : "hover:bg-[var(--color-bg-secondary)]/50"
                         }`}
                       >
@@ -144,14 +145,13 @@ export default function QuestionTerminal({
                           <HiOutlineDocumentText className="w-3 h-3 opacity-50 shrink-0" />
                         )}
                         <span className="text-[11px] truncate flex-1">{q.text}</span>
-                        <button
-                          onClick={() => onTagQuestion(q.id)}
-                          className={`opacity-0 group-hover:opacity-100 transition-opacity ${
-                            isQTagged ? "opacity-100 text-indigo-500" : "text-[var(--color-text-secondary)]"
+                        <div
+                          className={`transition-opacity ${
+                            isQTagged ? "opacity-100 text-indigo-500" : "opacity-0 group-hover:opacity-100 text-[var(--color-text-secondary)]"
                           }`}
                         >
                           <HiOutlineCheckCircle className="w-4 h-4" />
-                        </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -163,6 +163,7 @@ export default function QuestionTerminal({
             </div>
           );
         })}
+
       </div>
     </div>
   );

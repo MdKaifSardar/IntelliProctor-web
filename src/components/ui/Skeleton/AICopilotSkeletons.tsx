@@ -25,33 +25,40 @@ export const SessionListingSkeleton = () => {
  */
 export const AIChatMessageSkeleton = () => {
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 animate-in fade-in duration-500">
       {[1, 2, 3].map((i) => (
-        <React.Fragment key={i}>
+        <div key={i} className="space-y-6">
           {/* User Message Skeleton */}
-          <div className="flex justify-end pr-4 pl-12">
-            <div className="space-y-2 w-full max-w-[80%] flex flex-col items-end">
-              <Skeleton width="100%" height={40} className="rounded-2xl rounded-tr-sm" />
-              <Skeleton width="100px" height={8} />
+          <div className="flex justify-end pr-2 pl-12">
+            <div className="space-y-2 w-full max-w-[70%] flex flex-col items-end">
+              <Skeleton width={`${Math.max(40, 100 - i * 15)}%`} height={42} className="rounded-2xl rounded-tr-sm" />
+              <Skeleton width="60px" height={6} className="opacity-30" />
             </div>
           </div>
 
           {/* Assistant Message Skeleton */}
-          <div className="flex justify-start pl-4 pr-12">
-            <div className="flex gap-3 w-full max-w-[85%]">
-              <Skeleton circle width={32} height={32} className="shrink-0" />
-              <div className="flex-1 space-y-3">
-                <Skeleton width="100%" height={80} className="rounded-2xl rounded-tl-sm" />
-                <div className="flex gap-2">
-                  <Skeleton width={100} height={30} className="rounded-lg" />
-                  <Skeleton width={100} height={30} className="rounded-lg" />
+          <div className="flex justify-start pl-2 pr-12">
+            <div className="flex gap-4 w-full max-w-[90%]">
+              <div className="shrink-0 mt-1">
+                <Skeleton circle width={36} height={36} className="ring-2 ring-[var(--color-bg-tertiary)]" />
+              </div>
+              <div className="flex-1 space-y-4">
+                <div className="space-y-2">
+                  <Skeleton width="100%" height={100} className="rounded-2xl rounded-tl-sm shadow-sm" />
+                  <Skeleton width="85%" height={12} className="opacity-40" />
+                  <Skeleton width="40%" height={12} className="opacity-30" />
                 </div>
-                <Skeleton width="120px" height={8} />
+                
+                <div className="flex gap-3 mt-4">
+                  <Skeleton width={120} height={36} className="rounded-xl" />
+                  <Skeleton width={90} height={36} className="rounded-xl opacity-60" />
+                </div>
               </div>
             </div>
           </div>
-        </React.Fragment>
+        </div>
       ))}
     </div>
   );
 };
+
