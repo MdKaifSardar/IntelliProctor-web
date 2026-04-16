@@ -1,6 +1,4 @@
-"use client";
-
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { toast } from "react-hot-toast";
 import { 
   generateAICoPilotResponse, 
@@ -17,6 +15,7 @@ import SessionListing from "./SessionListing";
 import { Question } from "@/lib/actions/question/actions";
 import QuestionTerminal from "./QuestionTerminal";
 import ConfirmModal from "../ConfirmModal";
+import { getQuestionSignature } from "@/lib/ai/utils/normalization";
 import { 
   AIChatMessageSkeleton, 
   SessionListingSkeleton 
@@ -58,6 +57,11 @@ export default function CoPilotChat({
   const [sessions, setSessions] = useState<AIChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [isSidebarLoading, setIsSidebarLoading] = useState(true);
+
+  // Memoize existing question signatures for efficient duplicate matching
+  const existingSignatures = useMemo(() => {
+    return new Set(existingQuestions.map(q => getQuestionSignature(q.text)));
+  }, [existingQuestions]);
   
   const [messages, setMessages] = useState<any[]>([]);
   const [input, setInput] = useState("");
@@ -478,6 +482,7 @@ export default function CoPilotChat({
                   parsed={m.parsed}
                   onSelectQuestion={toggleSelectAIQuestion}
                   selectedQuestionTexts={selectedSTexts}
+                  existingSignatures={existingSignatures}
                 />
 
               ))}

@@ -15,7 +15,7 @@ export const SUPPORTED_MODELS: AIModel[] = [
     provider: "Google"
   },
   {
-    id: "gemini-3.1-flash-lite",
+    id: "gemini-3.1-flash-lite-preview",
     name: "Gemini 3.1 Flash Lite",
     description: "Ultra-fast and cost-efficient lightweight model.",
     tier: "Lite",

@@ -3,6 +3,7 @@
 import { adminDb } from "@/lib/db/db";
 import { requireAdmin, requireRole } from "@/lib/activity/org";
 import { FieldValue } from "firebase-admin/firestore";
+import { getQuestionSignature, validateAIQuestion } from "@/lib/ai/utils/normalization";
 
 interface ActionResult<T = null> {
   success: boolean;
@@ -265,11 +266,18 @@ export async function bulkCreateQuestionsAndGroups(
       groupNameMap.set(doc.data().name.toLowerCase(), doc.id);
     });
 
+    // 2. Fetch existing questions for duplicate prevention
+    const questionsSnap = await adminDb
+      .collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`)
+      .select("text")
+      .get();
+    
+    const existingSignatures = new Set(questionsSnap.docs.map(doc => getQuestionSignature(doc.data().text)));
+
     const batch = adminDb.batch();
     let newGroupsCount = 0;
     let questionsCount = 0;
 
-    // We also need the current max order for questions to append them correctly
     const currentQuestionsSnap = await adminDb
       .collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`)
       .orderBy("order", "desc")
@@ -277,7 +285,14 @@ export async function bulkCreateQuestionsAndGroups(
       .get();
     let nextOrder = currentQuestionsSnap.empty ? 0 : currentQuestionsSnap.docs[0].data().order + 1;
 
-    for (const pq of proposedQuestions) {
+    for (const rawPq of proposedQuestions) {
+      // 3. Robust Validation & Normalization
+      const pq = validateAIQuestion(rawPq);
+      const signature = getQuestionSignature(pq.text);
+
+      // 4. Skip if already exists in bank
+      if (existingSignatures.has(signature)) continue;
+
       const normalizedName = pq.groupName.trim().toLowerCase();
       let targetGroupId = groupNameMap.get(normalizedName);
 
