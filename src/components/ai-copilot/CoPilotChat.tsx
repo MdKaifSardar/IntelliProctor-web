@@ -104,6 +104,8 @@ export default function CoPilotChat({
       if (mobile) {
         setIsHistoryOpen(false);
         setIsTerminalOpen(false);
+      } else {
+        setIsHistoryOpen(true);
       }
     };
     checkMobile();
@@ -303,13 +305,13 @@ export default function CoPilotChat({
     if (res.success && res.data) {
       const responseNow = Date.now();
       setMessages(prev => [
-          ...prev, 
-          { 
-            role: "model", 
-            content: JSON.stringify(res.data), 
-            parsed: res.data, 
-            timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 } 
-          }
+        ...prev, 
+        { 
+          role: "model", 
+          content: JSON.stringify(res.data), 
+          parsed: res.data, 
+          timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 } 
+        }
       ]);
 
       const sessionsRes = await listAIChatSessions(orgId, jobId, interviewId);
@@ -363,19 +365,6 @@ export default function CoPilotChat({
     setSelectedSTexts(new Set());
   };
 
-  if (isInitialLoading) {
-    return (
-      <div className="flex h-[600px] bg-[var(--color-bg-tertiary)] rounded-2xl border border-[var(--color-border)] overflow-hidden">
-        <div className="w-[220px] border-r border-[var(--color-border)] p-4">
-           <div className="h-10 bg-[var(--color-bg-tertiary)] rounded-xl mb-6 animate-pulse" />
-           <SessionListingSkeleton />
-        </div>
-        <div className="flex-1 p-6">
-           <AIChatMessageSkeleton />
-        </div>
-      </div>
-    );
-  }
 
 
   return (
@@ -397,31 +386,55 @@ export default function CoPilotChat({
         )}
 
         <div className={`
-          h-full bg-[var(--color-bg)] flex flex-col transition-all duration-500
-          ${isMobile ? "absolute left-0 top-0 bottom-0 w-72 shadow-2xl z-[101]" : "w-full"}
-          ${isMobile && !isHistoryOpen ? "-translate-x-full" : "translate-x-0"}
+          bg-[var(--color-bg)] flex flex-col transition-all duration-500
+          ${isMobile 
+            ? "absolute top-4 bottom-4 left-4 w-80 max-w-[calc(100%-2rem)] shadow-2xl z-[150] rounded-3xl border border-[var(--color-border)] overflow-hidden h-auto" 
+            : "w-full h-full"
+          }
+          ${isMobile && !isHistoryOpen ? "-translate-x-[110%] opacity-0" : "translate-x-0 opacity-100"}
         `}
         >
           <div className="p-4 flex items-center justify-between border-b border-[var(--color-border)]">
               <h4 className="text-[10px] font-black uppercase tracking-widest text-[var(--color-text-secondary)] opacity-60">Recruitment Threads</h4>
-              <button onClick={() => setIsHistoryOpen(false)} className="p-2 rounded-xl hover:bg-[var(--color-bg-tertiary)] transition cursor-pointer">
-                <HiOutlineX className="w-5 h-5 text-[var(--color-text-secondary)]" />
-              </button>
+              {isMobile && (
+                <button onClick={() => setIsHistoryOpen(false)} className="p-2 rounded-xl hover:bg-[var(--color-bg-tertiary)] transition cursor-pointer">
+                  <HiOutlineX className="w-5 h-5 text-[var(--color-text-secondary)]" />
+                </button>
+              )}
           </div>
           <div className="flex-1 overflow-y-auto custom-scrollbar">
-            <SessionListing 
-              sessions={sessions}
-              activeId={activeSessionId}
-              onSelect={(id) => {
-                setActiveSessionId(id);
-                if (isMobile) setIsHistoryOpen(false);
-              }}
-              onCreate={handleCreateNewSession}
-              onDelete={handleDeleteSession}
-              isLoading={isSidebarLoading}
-              onLoadMore={handleLoadMoreSessions}
-              hasMore={hasMoreSessions}
-            />
+            {isSidebarLoading && sessions.length === 0 ? (
+               <div className="py-4">
+                 <div className="h-8 bg-[var(--color-bg-tertiary)] rounded-xl mx-4 mb-4 animate-pulse" />
+                 <SessionListingSkeleton />
+               </div>
+            ) : (
+              <SessionListing 
+                sessions={sessions}
+                activeId={activeSessionId}
+                onSelect={(id) => {
+                  setActiveSessionId(id);
+                  if (isMobile) setIsHistoryOpen(false);
+                }}
+                onCreate={handleCreateNewSession}
+                onDelete={handleDeleteSession}
+                onClearHistory={async (id) => {
+                  if (activeSessionId === id) {
+                     setClearModalOpen(true);
+                  } else {
+                     // For background sessions, clear immediately without modal to avoid UX jumping
+                     setIsClearing(true);
+                     const res = await clearAIChatHistory(orgId, jobId, interviewId, id);
+                     if (res.success) toast.success("History cleared");
+                     else toast.error(res.error ?? "Failed to clear");
+                     setIsClearing(false);
+                  }
+                }}
+                isLoading={isSidebarLoading}
+                onLoadMore={handleLoadMoreSessions}
+                hasMore={hasMoreSessions}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -437,7 +450,7 @@ export default function CoPilotChat({
                 onClick={() => setIsHistoryOpen(prev => !prev)}
                 className="p-2 -ml-2 rounded-lg hover:bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] transition-colors cursor-pointer"
               >
-                <HiOutlineMenuAlt2 className="w-5 h-5" />
+                {(isHistoryOpen && !isMobile) ? <HiOutlineX className="w-5 h-5" /> : <HiOutlineMenuAlt2 className="w-5 h-5" />}
               </button>
 
               <HiOutlineSparkles className="w-4 h-4 text-indigo-500 shrink-0 hidden sm:block" />
@@ -470,7 +483,7 @@ export default function CoPilotChat({
                 <p className="text-[10px] text-[var(--color-text-secondary)] mt-1">Start a new thread to generate questions or syllabus.</p>
               </div>
             </div>
-          ) : isLoading && messages.length === 0 ? (
+          ) : (isLoading || isInitialLoading) && messages.length === 0 ? (
             <AIChatMessageSkeleton />
           ) : (
             <>
@@ -556,7 +569,7 @@ export default function CoPilotChat({
              </div>
 
              <div className="relative flex items-end gap-3 translate-z-0">
-                <div className="relative flex-1 group ring-1 ring-[var(--color-border)] hover:ring-indigo-500/30 rounded-2xl transition-all overflow-hidden bg-[var(--color-bg-secondary)] focus-within:ring-indigo-500/50 focus-within:shadow-xl focus-within:shadow-indigo-500/5">
+                <div className="relative flex-1 group ring-1 ring-[var(--color-border)] hover:ring-indigo-500/30 rounded-2xl transition-all overflow-hidden bg-[var(--color-bg-secondary)] focus-within:ring-indigo-500/50 focus-within:shadow-xl focus-within:shadow-indigo-500/5 min-h-[56px] flex flex-col justify-center">
                    {/* Context Indicators in Search */}
                    {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0) && (
                      <div className="flex flex-wrap gap-1.5 px-3 pt-3 overflow-y-auto max-h-24 custom-scrollbar">
@@ -607,7 +620,7 @@ export default function CoPilotChat({
                        }
                      }}
                      placeholder={activeSessionId ? "Ask the Co-Pilot to generate, edit or explain..." : "Start your recruitment session..."}
-                     className="w-full bg-transparent border-none rounded-2xl px-4 py-4 pr-12 text-xs text-[var(--color-text)] focus:outline-none resize-none min-h-[56px] max-h-[200px] transition-all"
+                     className="w-full bg-transparent border-none rounded-2xl px-4 py-4 pr-12 text-xs text-[var(--color-text)] focus:outline-none resize-none min-h-[40px] max-h-[200px] transition-all"
                      rows={1}
                    />
                    <div className="absolute right-3 bottom-3 flex items-center gap-2">
@@ -631,26 +644,17 @@ export default function CoPilotChat({
 
              </div>
              
-             <div className="flex items-center justify-between px-2">
-               <div className="flex items-center gap-3">
-                  <p className="text-[9px] text-[var(--color-text-secondary)] opacity-40">
-                    Shift + Enter for newline
-                  </p>
-                  <p className="text-[9px] text-[var(--color-text-secondary)] opacity-40">•</p>
-                  <p className="text-[9px] text-[var(--color-text-secondary)] opacity-40">
-                    AI can make mistakes
-                  </p>
-               </div>
-               {activeSessionId && (
-                 <button 
-                   onClick={handleClearHistoryInSession}
-                   className="text-[9px] font-bold text-red-400 hover:text-red-500 hover:underline uppercase tracking-tight transition cursor-pointer"
-                 >
-                   Clear History
-                 </button>
-               )}
-
-             </div>
+              <div className="flex items-center justify-center sm:justify-between px-2 py-2 opacity-40">
+                <div className="flex items-center gap-1.5">
+                   <p className="text-[9px] text-[var(--color-text-secondary)] hidden sm:block">
+                     Shift + Enter for newline
+                   </p>
+                   <p className="text-[9px] text-[var(--color-text-secondary)] hidden sm:block">•</p>
+                   <p className="text-[9px] text-[var(--color-text-secondary)]">
+                     AI can make mistakes
+                   </p>
+                </div>
+              </div>
           </div>
         </div>
       </div>

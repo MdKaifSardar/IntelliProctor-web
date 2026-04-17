@@ -1,6 +1,5 @@
-"use client";
-
-import { HiOutlinePlus, HiOutlineChatAlt2, HiOutlineTrash, HiOutlineDotsVertical } from "react-icons/hi";
+import { useState, useEffect, useRef } from "react";
+import { HiOutlinePlus, HiOutlineChatAlt2, HiOutlineTrash, HiOutlineDotsVertical, HiOutlineRefresh } from "react-icons/hi";
 import { AIChatSession } from "@/lib/actions/question-ai/actions";
 
 interface SessionListingProps {
@@ -9,6 +8,7 @@ interface SessionListingProps {
   onSelect: (id: string) => void;
   onCreate: () => void;
   onDelete: (id: string) => void;
+  onClearHistory: (id: string) => void;
   isLoading: boolean;
   onLoadMore?: () => void;
   hasMore?: boolean;
@@ -21,10 +21,24 @@ export default function SessionListing({
   onSelect,
   onCreate,
   onDelete,
+  onClearHistory,
   isLoading,
   onLoadMore,
   hasMore
 }: SessionListingProps) {
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Close menu on click outside
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpenId(null);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
   return (
     <div className="flex-1 bg-[var(--color-bg)] flex flex-col h-full min-w-0">
 
@@ -58,40 +72,77 @@ export default function SessionListing({
             <p className="text-[10px] text-[var(--color-text-secondary)] font-medium">No previous chats</p>
           </div>
         ) : (
-          <div className="space-y-1">
+          <div className="space-y-1.5 px-1">
             {sessions.map((session) => (
               <div key={session.id} className="group relative">
                 <button
                   onClick={() => onSelect(session.id)}
                   className={`w-full text-left px-3 py-2.5 rounded-xl transition-all duration-200 flex items-start gap-2.5 cursor-pointer ${
                     activeId === session.id 
-                    ? "bg-indigo-500/10 text-indigo-500 ring-1 ring-indigo-500/20" 
+                    ? "bg-indigo-500/5 text-indigo-500 ring-1 ring-indigo-500/20 shadow-sm" 
                     : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)]"
                   }`}
                 >
-                  <HiOutlineChatAlt2 className={`w-4 h-4 mt-0.5 shrink-0 ${activeId === session.id ? "text-indigo-500" : "text-[var(--color-text-secondary)]"}`} />
-                  <div className="min-w-0 pr-6">
-                     <p className="text-xs font-semibold truncate leading-tight">
+                  <HiOutlineChatAlt2 className={`w-4 h-4 mt-0.5 shrink-0 transition-colors ${activeId === session.id ? "text-indigo-500" : "text-[var(--color-text-secondary)] group-hover:text-indigo-400"}`} />
+                  <div className="min-w-0 pr-8">
+                     <p className={`text-[11px] font-bold truncate leading-tight transition-colors ${activeId === session.id ? "text-indigo-600" : ""}`}>
                        {session.title || "New Chat"}
                      </p>
-                     <p className="text-[9px] opacity-60 mt-1 font-medium">
+                     <p className="text-[8px] opacity-40 mt-1 font-black uppercase tracking-tighter">
                        {session.updatedAt ? new Date(session.updatedAt).toLocaleDateString() : "Just now"}
                      </p>
                   </div>
                 </button>
 
-                
-                {/* Delete Button (Visible on hover) */}
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(session.id);
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-red-400 hover:text-red-600 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 transition-all duration-200 cursor-pointer"
-                >
-                  <HiOutlineTrash className="w-3.5 h-3.5" />
-                </button>
+                {/* Dropdown Menu Trigger */}
+                <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuOpenId(menuOpenId === session.id ? null : session.id);
+                    }}
+                    className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                      menuOpenId === session.id 
+                        ? "bg-indigo-500 text-white shadow-lg" 
+                        : "text-[var(--color-text-secondary)] hover:bg-indigo-500/10 hover:text-indigo-500 opacity-0 group-hover:opacity-100"
+                    }`}
+                  >
+                    <HiOutlineDotsVertical className="w-3.5 h-3.5" />
+                  </button>
 
+                  {/* Dropdown Menu Overlay */}
+                  {menuOpenId === session.id && (
+                    <div 
+                      ref={menuRef}
+                      className="absolute right-0 top-full mt-1 w-36 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl shadow-2xl z-[150] overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+                    >
+                      <div className="py-1">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onClearHistory(session.id);
+                            setMenuOpenId(null);
+                          }}
+                          className="w-full text-left px-3 py-2 text-[10px] font-bold flex items-center gap-2 hover:bg-[var(--color-bg-secondary)] text-[var(--color-text)] transition"
+                        >
+                          <HiOutlineRefresh className="w-3.5 h-3.5 text-indigo-500" />
+                          Clear History
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDelete(session.id);
+                            setMenuOpenId(null);
+                          }}
+                          className="w-full text-left px-3 py-2 text-[10px] font-bold flex items-center gap-2 hover:bg-red-500/5 text-red-500 transition"
+                        >
+                          <HiOutlineTrash className="w-3.5 h-3.5" />
+                          Delete Thread
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             ))}
             
