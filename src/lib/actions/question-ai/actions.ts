@@ -2,7 +2,7 @@
 
 import { adminDb } from "@/lib/db/db";
 import { requireRole } from "@/lib/activity/org";
-import { Question } from "../question/actions";
+import { Question } from "../../models/question";
 import { getAIEngine } from "../../ai/engine-factory";
 
 import { fetchContextData } from "../../ai/context-resolver";
@@ -48,20 +48,38 @@ export async function generateAICoPilotResponse(
       .get();
     
     // ... rest of history logic ...
-    let history: AIChatMessage[] = historySnap.docs.reverse().map((doc) => ({
-      role: doc.data().role as "user" | "model",
-      content: doc.data().content,
-    }));
+    let history: AIChatMessage[] = historySnap.docs.reverse().map((doc) => {
+      const d = doc.data();
+      let text = d.content;
+      if (d.role === "user" && d.references && Array.isArray(d.references) && d.references.length > 0) {
+        const labels = d.references.map((r: any) => r.label).join(", ");
+        text += `\n(Attached Context: ${labels})`;
+      }
+      return {
+        role: d.role as "user" | "model",
+        content: text,
+      };
+    });
 
     while (history.length > 0 && history[0].role !== "user") {
       history.shift();
     }
 
     // 4. Fetch Context
-    const contextStr = await fetchContextData(orgId, jobId, interviewId, groupIds, specificQuestionIds);
+    const { contextStr, references } = await fetchContextData(orgId, jobId, interviewId, groupIds, specificQuestionIds);
 
     // 5. AI Generation
+    // Reset any lingering kill switch before generating
+    await sessionRef.update({ killSwitch: false });
     const parsed = await engine.chat(history, userPrompt, contextStr);
+
+    // 6. KILL SWITCH FIREWALL (Pre-Persistence)
+    const postGenSnap = await sessionRef.get();
+    if (postGenSnap.data()?.killSwitch === true) {
+       // Acknowledge the abort, reset the switch, and halt persistence
+       await sessionRef.update({ killSwitch: false });
+       return { success: false, error: "ABORTED_BY_USER" };
+    }
 
     // 6. Persistence
     const batch = adminDb.batch();
@@ -70,6 +88,7 @@ export async function generateAICoPilotResponse(
     batch.set(chatRef.doc(), {
       role: "user",
       content: userPrompt,
+      references: references,
       timestamp: now,
     });
 
@@ -168,7 +187,7 @@ export async function getAIChatHistory(
       .collection(
         `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}/messages`,
       )
-      .select("role", "content", "timestamp", "intent")
+      .select("role", "content", "timestamp", "intent", "references")
       .orderBy("timestamp", "asc")
       .limit(50) // Performance optimization: Cap history retrieval
       .get();
@@ -332,5 +351,21 @@ export async function renameAIChatSession(
     return { success: true };
   } catch (err) {
     return { success: false, error: "Failed to rename session" };
+  }
+}
+
+export async function abortAIChatGeneration(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  sessionId: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    await sessionRef.update({ killSwitch: true });
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: "Failed to send abort signal" };
   }
 }

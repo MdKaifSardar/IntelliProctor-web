@@ -1,4 +1,4 @@
-import { Question } from "@/lib/actions/question/actions";
+import { Question } from "@/lib/models/question";
 import { BlueprintRule } from "@/lib/actions/interview/actions";
 
 /**

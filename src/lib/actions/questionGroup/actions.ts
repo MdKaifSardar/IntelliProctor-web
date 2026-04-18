@@ -10,11 +10,7 @@ interface ActionResult<T = null> {
   error?: string;
 }
 
-export interface QuestionGroup {
-  id: string;
-  name: string;
-  order: number;
-}
+import { QuestionGroup } from "@/lib/models/group";
 
 export async function listGroups(
   orgId: string,

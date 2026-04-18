@@ -13,6 +13,8 @@ CAPABILITIES:
 SCHEMA RULES:
 Your response MUST be a single JSON object matching this TypeScript interface:
 {
+  // The primary conversational response. You MUST use standard Markdown formatting here! 
+  // If the user asks for code snippets or templates, you MUST generate standard triple backtick code blocks directly inside this message string.
   message: string;
   intent: "SYLLABUS" | "QUESTIONS" | "CHAT";
   syllabus?: { topic: string; description: string }[];

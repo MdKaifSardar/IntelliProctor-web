@@ -1,5 +1,6 @@
+import React, { memo } from 'react';
 import { HiOutlineCheckCircle, HiOutlineDocumentText, HiOutlineCode, HiOutlineCheck, HiOutlineDatabase } from "react-icons/hi";
-import { QuestionType, QuestionDifficulty } from "@/lib/actions/question/actions";
+import { QuestionType, QuestionDifficulty } from "@/lib/models/question";
 import { getQuestionSignature } from "@/lib/ai/utils/normalization";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -9,6 +10,7 @@ import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 interface MessageBubbleProps {
   role: "user" | "model";
   content: string;
+  references?: { type: "GROUP" | "QUESTION"; id: string; label: string }[];
   parsed?: {
     message: string;
     intent: "SYLLABUS" | "QUESTIONS" | "CHAT";
@@ -20,13 +22,14 @@ interface MessageBubbleProps {
   existingSignatures?: Set<string>;
 }
 
-export default function MessageBubble({ 
+const MessageBubble = memo(function MessageBubble({ 
   role, 
   content, 
   parsed, 
   onSelectQuestion,
   selectedQuestionTexts,
-  existingSignatures
+  existingSignatures,
+  references
 }: MessageBubbleProps) {
   const isUser = role === "user";
 
@@ -38,6 +41,16 @@ export default function MessageBubble({
           : "bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] rounded-tl-none shadow-sm"
       }`}>
         <div className="text-sm text-[var(--color-text)]">
+          {isUser && references && references.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mb-3 border-b border-white/10 pb-3">
+               {references.map((r, i) => (
+                 <div key={i} className="px-2 py-0.5 rounded-md bg-white/20 flex items-center gap-1.5 text-[10px] font-bold text-white/90 shadow-sm border border-white/5">
+                   {r.type === "GROUP" ? <HiOutlineDatabase className="w-3 h-3 opacity-80" /> : <HiOutlineCode className="w-3 h-3 opacity-80" />}
+                   {r.label}
+                 </div>
+               ))}
+            </div>
+          )}
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
             components={{
@@ -162,4 +175,6 @@ export default function MessageBubble({
       </div>
     </div>
   );
-}
+});
+
+export default MessageBubble;

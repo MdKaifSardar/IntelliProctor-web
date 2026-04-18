@@ -2,7 +2,7 @@
  * Use this utility to canonicalize and validate AI-proposed questions.
  */
 
-import { QuestionType, QuestionDifficulty } from "@/lib/actions/question/actions";
+import { QuestionType, QuestionDifficulty } from "@/lib/models/question";
 
 /**
  * Normalizes question text to a unique signature for duplicate detection.

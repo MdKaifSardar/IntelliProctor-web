@@ -2,8 +2,10 @@
 
 import { useState, useEffect } from "react";
 import { HiOutlineTag, HiOutlinePlus, HiOutlineViewGrid, HiOutlineCode, HiOutlineDocumentText, HiOutlineChevronRight, HiOutlineChevronDown, HiOutlineCheckCircle } from "react-icons/hi";
-import { listGroups, QuestionGroup } from "@/lib/actions/questionGroup/actions";
-import { listQuestions, Question } from "@/lib/actions/question/actions";
+import { listGroups } from "@/lib/actions/questionGroup/actions";
+import { QuestionGroup } from "@/lib/models/group";
+import { listQuestions } from "@/lib/actions/question/actions";
+import { Question } from "@/lib/models/question";
 
 interface QuestionTerminalProps {
   orgId: string;
@@ -71,15 +73,7 @@ export default function QuestionTerminal({
 
   return (
     <div className="h-full flex flex-col bg-[var(--color-bg)]">
-      <div className="p-4 border-b border-[var(--color-border)]">
-        <h3 className="text-sm font-bold flex items-center gap-2">
-          <HiOutlineViewGrid className="w-4 h-4 text-indigo-500" />
-          Question Terminal
-        </h3>
-        <p className="text-[10px] text-[var(--color-text-secondary)] uppercase font-black tracking-widest mt-1">
-          Context Ref Bank
-        </p>
-      </div>
+      {/* Deprecated redundant header removed */}
 
       <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
           {groups.map((group) => {

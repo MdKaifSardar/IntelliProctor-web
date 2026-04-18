@@ -1,8 +1,8 @@
 "use client";
 
 import { HiOutlineArrowRight, HiOutlinePlusCircle, HiOutlineExclamationCircle } from "react-icons/hi";
-import { QuestionGroup } from "@/lib/actions/questionGroup/actions";
-import { AIProposedQuestion } from "@/lib/actions/question/actions";
+import { QuestionGroup } from "@/lib/models/group";
+import { AIProposedQuestion } from "@/lib/models/question";
 
 interface ReviewOverlayProps {
   proposedQuestions: AIProposedQuestion[];
