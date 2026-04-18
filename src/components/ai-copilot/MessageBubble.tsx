@@ -1,6 +1,10 @@
 import { HiOutlineCheckCircle, HiOutlineDocumentText, HiOutlineCode, HiOutlineCheck, HiOutlineDatabase } from "react-icons/hi";
 import { QuestionType, QuestionDifficulty } from "@/lib/actions/question/actions";
 import { getQuestionSignature } from "@/lib/ai/utils/normalization";
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 
 interface MessageBubbleProps {
   role: "user" | "model";
@@ -33,7 +37,44 @@ export default function MessageBubble({
           ? "bg-[var(--color-primary)] text-white rounded-tr-none" 
           : "bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] rounded-tl-none shadow-sm"
       }`}>
-        <p className="text-sm whitespace-pre-wrap">{parsed?.message || content}</p>
+        <div className="text-sm text-[var(--color-text)]">
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              p: ({ node, ...props }) => <p className="mb-3 last:mb-0 leading-relaxed" {...props} />,
+              strong: ({ node, ...props }) => <strong className="font-black text-indigo-400" {...props} />,
+              ul: ({ node, ...props }) => <ul className="list-disc pl-5 mb-3 space-y-1" {...props} />,
+              ol: ({ node, ...props }) => <ol className="list-decimal pl-5 mb-3 space-y-1" {...props} />,
+              li: ({ node, ...props }) => <li className="pl-1" {...props} />,
+              h1: ({ node, ...props }) => <h1 className="text-lg font-black mt-4 mb-2" {...props} />,
+              h2: ({ node, ...props }) => <h2 className="text-md font-bold mt-3 mb-2 text-indigo-300" {...props} />,
+              h3: ({ node, ...props }) => <h3 className="text-sm font-bold mt-2 mb-1" {...props} />,
+              a: ({ node, ...props }) => <a className="text-indigo-400 underline hover:text-indigo-300 transition-colors" target="_blank" rel="noopener noreferrer" {...props} />,
+              code({ node, inline, className, children, ...props }: any) {
+                const match = /language-(\w+)/.exec(className || '');
+                return !inline ? (
+                  <div className="rounded-xl overflow-hidden my-3 border border-[var(--color-border)] shadow-sm">
+                    <SyntaxHighlighter
+                      style={vscDarkPlus}
+                      language={match ? match[1] : 'text'}
+                      PreTag="div"
+                      customStyle={{ margin: 0, padding: '1rem', background: 'var(--color-bg-secondary)', fontSize: '12px' }}
+                      {...props}
+                    >
+                      {String(children).replace(/\n$/, '')}
+                    </SyntaxHighlighter>
+                  </div>
+                ) : (
+                  <code className="bg-[var(--color-bg-tertiary)] text-[var(--color-text)] px-1.5 py-0.5 rounded-md text-xs font-mono border border-[var(--color-border)] shadow-sm" {...props}>
+                    {children}
+                  </code>
+                );
+              }
+            }}
+          >
+            {parsed?.message || content || ''}
+          </ReactMarkdown>
+        </div>
 
         {!isUser && parsed && (
           <div className="mt-4 space-y-3">

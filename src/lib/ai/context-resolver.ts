@@ -1,5 +1,4 @@
 import { adminDb } from "@/lib/db/db";
-import { Question } from "../actions/question/actions";
 
 const MAX_CONTEXT_QUESTIONS = 20;
 
@@ -11,8 +10,28 @@ export async function fetchContextData(
   specificQuestionIds?: string[],
 ): Promise<string> {
   let questions: any[] = [];
+  
+  // 1. Resolve Group Names to stop ID hallucination
+  const groupMap = new Map<string, string>();
+  const explicitGroupIds = Array.from(new Set(groupIds || []));
+  
+  if (explicitGroupIds.length > 0) {
+    const groupChunks = [];
+    for (let i = 0; i < explicitGroupIds.length; i += 30) {
+      groupChunks.push(explicitGroupIds.slice(i, i + 30));
+    }
+    const groupPromises = groupChunks.map((chunk) =>
+      adminDb.collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/groups`)
+        .where("__name__", "in", chunk)
+        .select("name") // Only fetch name payload
+        .get(),
+    );
+    const snps = await Promise.all(groupPromises);
+    snps.forEach((s) => s.docs.forEach((d) => groupMap.set(d.id, d.data().name)));
+  }
 
-  // 1. Fetch from specific groups (Handling Firestore 30-item limit)
+
+  // 2. Fetch Questions from Groups (Selective fetching)
   if (groupIds && groupIds.length > 0) {
     const chunks = [];
     for (let i = 0; i < groupIds.length; i += 30) {
@@ -25,7 +44,9 @@ export async function fetchContextData(
           `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`,
         )
         .where("groupId", "in", chunk)
-        .limit(MAX_CONTEXT_QUESTIONS) // Per chunk limit for safety
+        // CRITICAL: Block entire document payloads (grading etc) from hitting server memory
+        .select("text", "type", "difficulty", "options", "groupId", "groupName")
+        .limit(MAX_CONTEXT_QUESTIONS)
         .get(),
     );
 
@@ -35,7 +56,7 @@ export async function fetchContextData(
     });
   }
 
-  // 2. Fetch specific individual questions
+  // 3. Fetch explicit individual questions (Selective fetching)
   if (specificQuestionIds && specificQuestionIds.length > 0) {
     const chunks = [];
     for (let i = 0; i < specificQuestionIds.length; i += 30) {
@@ -48,6 +69,7 @@ export async function fetchContextData(
           `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`,
         )
         .where("__name__", "in", chunk)
+        .select("text", "type", "difficulty", "options", "groupId", "groupName")
         .get(),
     );
 
@@ -60,25 +82,32 @@ export async function fetchContextData(
   // Deduplicate and Cap at MAX_CONTEXT_QUESTIONS
   const uniqueQuestionsMap = new Map();
   questions.forEach((q) => uniqueQuestionsMap.set(q.id, q));
-  
-  const finalQuestions = Array.from(uniqueQuestionsMap.values())
-    .slice(0, MAX_CONTEXT_QUESTIONS);
+  const finalQuestions = Array.from(uniqueQuestionsMap.values()).slice(0, MAX_CONTEXT_QUESTIONS);
 
-  if (finalQuestions.length === 0) return "";
+  let finalContextStr = "";
 
-  // 3. Transform to Lean Context String (Explicitly exclude correctAnswers)
-  return (
-    "\n\nREFERENCED QUESTIONS (Current State):\n" +
-    finalQuestions
-      .map((q) =>
-        JSON.stringify({
-          text: q.text,
-          type: q.type,
-          difficulty: q.difficulty,
-          options: q.options,
-          groupName: q.groupName || q.groupId,
-        }),
-      )
-      .join("\n")
-  );
+  // 4. Inject explicit Group Header context
+  if (explicitGroupIds.length > 0) {
+      const gNames = explicitGroupIds.map(id => groupMap.get(id) || "Unnamed Group");
+      finalContextStr += `\nINTERVIEW GROUPS IN FOCUS:\n${gNames.map(n => `- ${n}`).join("\n")}\n`;
+  }
+
+  if (finalQuestions.length > 0) {
+      finalContextStr += "\n\nREFERENCED QUESTIONS (Current State):\n" +
+        finalQuestions
+          .map((q) => {
+            // Hot-swap group name if available
+            const hydratedGroupName = q.groupId ? (groupMap.get(q.groupId) || q.groupName || q.groupId) : (q.groupName || "Ungrouped");
+            return JSON.stringify({
+              text: q.text,
+              type: q.type,
+              difficulty: q.difficulty,
+              options: q.options,
+              groupName: hydratedGroupName,
+            });
+          })
+          .join("\n");
+  }
+
+  return finalContextStr;
 }

@@ -71,10 +71,11 @@ export default function CoPilotChat({
   const [hasMoreSessions, setHasMoreSessions] = useState(false);
   
    // Responsive / Toggle States
-   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+   const [isHistoryOpen, setIsHistoryOpen] = useState(typeof window !== "undefined" ? window.innerWidth >= 1024 : false);
    const [isTerminalOpen, setIsTerminalOpen] = useState(false);
-   const [isMobile, setIsMobile] = useState(false);
+   const [isMobile, setIsMobile] = useState(typeof window !== "undefined" ? window.innerWidth < 1024 : false);
    const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+   const [isMounted, setIsMounted] = useState(false);
  
    // Modal States
    const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; sessionId: string | null }>({
@@ -98,6 +99,7 @@ export default function CoPilotChat({
 
   // Sync mobile state
   useEffect(() => {
+    setIsMounted(true);
     const checkMobile = () => {
       const mobile = window.innerWidth < 1024;
       setIsMobile(mobile);
@@ -372,7 +374,7 @@ export default function CoPilotChat({
       
       {/* 1. Integrated Session History (Left Sidebar) */}
       <div className={`
-        ${isMobile ? "fixed inset-0 z-[100] transition-all duration-500" : "relative border-r border-[var(--color-border)] bg-[var(--color-bg)] transition-all duration-500 overflow-hidden"}
+        ${isMobile ? `fixed inset-0 z-[100] ${isMounted ? 'transition-all duration-500' : ''}` : `relative border-r border-[var(--color-border)] bg-[var(--color-bg)] ${isMounted ? 'transition-all duration-500' : ''} overflow-hidden`}
         ${isMobile && !isHistoryOpen ? "invisible pointer-events-none" : "visible"}
         ${!isMobile && isHistoryOpen ? "w-[280px]" : !isMobile ? "w-0 border-none" : "w-full"}
       `}
@@ -380,13 +382,13 @@ export default function CoPilotChat({
         {/* Mobile Backdrop */}
         {isMobile && (
           <div 
-            className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-500 ${isHistoryOpen ? "opacity-100" : "opacity-0"}`}
+            className={`absolute inset-0 bg-black/40 backdrop-blur-sm ${isMounted ? 'transition-opacity duration-500' : ''} ${isHistoryOpen ? "opacity-100" : "opacity-0"}`}
             onClick={() => setIsHistoryOpen(false)}
           />
         )}
 
         <div className={`
-          bg-[var(--color-bg)] flex flex-col transition-all duration-500
+          bg-[var(--color-bg)] flex flex-col ${isMounted ? 'transition-all duration-500' : ''}
           ${isMobile 
             ? "absolute top-4 bottom-4 left-4 w-80 max-w-[calc(100%-2rem)] shadow-2xl z-[150] rounded-3xl border border-[var(--color-border)] overflow-hidden h-auto" 
             : "w-full h-full"
@@ -661,17 +663,17 @@ export default function CoPilotChat({
 
       {/* 3. Question Terminal Overlay (Right Sidebar) */}
       <div className={`
-        fixed inset-0 z-[100] transition-all duration-500
+        fixed inset-0 z-[100] ${isMounted ? 'transition-all duration-500' : ''}
         ${isTerminalOpen ? "visible" : "invisible"}
       `}
       >
         {/* Backdrop */}
         <div 
-          className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-500 ${isTerminalOpen ? "opacity-100" : "opacity-0"}`}
+          className={`absolute inset-0 bg-black/40 backdrop-blur-sm ${isMounted ? 'transition-opacity duration-500' : ''} ${isTerminalOpen ? "opacity-100" : "opacity-0"}`}
           onClick={() => setIsTerminalOpen(false)}
         />
         <div className={`
-          absolute top-4 bottom-4 right-4 bg-[var(--color-bg)] rounded-3xl transition-all duration-500 shadow-2xl border border-[var(--color-border)] flex flex-col overflow-hidden
+          absolute top-4 bottom-4 right-4 bg-[var(--color-bg)] rounded-3xl ${isMounted ? 'transition-all duration-500' : ''} shadow-2xl border border-[var(--color-border)] flex flex-col overflow-hidden
           ${isTerminalOpen ? "translate-x-0 opacity-100 w-80 md:w-96" : "translate-x-full opacity-0 w-80 md:w-96"}
         `}
         >
