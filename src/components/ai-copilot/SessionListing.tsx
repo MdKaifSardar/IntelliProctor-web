@@ -10,6 +10,7 @@ interface SessionListingProps {
   onDelete: (id: string) => void;
   onClearHistory: (id: string) => void;
   isLoading: boolean;
+  generatingSessionIds?: Set<string>;
   onLoadMore?: () => void;
   hasMore?: boolean;
 }
@@ -23,6 +24,7 @@ export default function SessionListing({
   onDelete,
   onClearHistory,
   isLoading,
+  generatingSessionIds,
   onLoadMore,
   hasMore
 }: SessionListingProps) {
@@ -88,9 +90,17 @@ export default function SessionListing({
                      <p className={`text-[11px] font-bold truncate leading-tight transition-colors ${activeId === session.id ? "text-indigo-600" : ""}`}>
                        {session.title || "New Chat"}
                      </p>
-                     <p className="text-[8px] opacity-40 mt-1 font-black uppercase tracking-tighter">
-                       {session.updatedAt ? new Date(session.updatedAt).toLocaleDateString() : "Just now"}
-                     </p>
+                     
+                     {generatingSessionIds?.has(session.id) ? (
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                           <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(99,102,241,0.5)]" />
+                           <p className="text-[9px] text-indigo-500 font-black uppercase tracking-tighter animate-pulse">Thinking...</p>
+                        </div>
+                     ) : (
+                        <p className="text-[8px] opacity-40 mt-1 font-black uppercase tracking-tighter">
+                          {session.updatedAt ? new Date(session.updatedAt).toLocaleDateString() : "Just now"}
+                        </p>
+                     )}
                   </div>
                 </button>
 

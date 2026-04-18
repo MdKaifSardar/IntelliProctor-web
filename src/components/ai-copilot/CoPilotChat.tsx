@@ -67,9 +67,19 @@ export default function CoPilotChat({
   const [messages, setMessages] = useState<any[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isAborting, setIsAborting] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [isSessionCreating, setIsSessionCreating] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [hasMoreSessions, setHasMoreSessions] = useState(false);
+  const [generatingSessionIds, setGeneratingSessionIds] = useState<Set<string>>(new Set());
+  const pendingAborts = useRef<Set<string>>(new Set());
+
+  const activeSessionIdRef = useRef<string | null>(activeSessionId);
+  useEffect(() => {
+    activeSessionIdRef.current = activeSessionId;
+  }, [activeSessionId]);
   
    // Responsive / Toggle States
    const [isHistoryOpen, setIsHistoryOpen] = useState(typeof window !== "undefined" ? window.innerWidth >= 1024 : false);
@@ -162,14 +172,27 @@ export default function CoPilotChat({
 
     async function loadMessages() {
       setMessages([]); // Immediately clear to prevent ghost bubbles
-      setIsLoading(true);
-      const res = await getAIChatHistory(orgId, jobId, interviewId, activeSessionId!);
-      if (res.success && res.data) {
-        setMessages(res.data);
+      setIsHistoryLoading(true);
+      
+      // Resume generation spinner if this session is working in background
+      if (generatingSessionIds.has(activeSessionId!)) {
+        setIsLoading(true);
       } else {
-        setMessages([]);
+        setIsLoading(false);
       }
-      setIsLoading(false);
+
+      const res = await getAIChatHistory(orgId, jobId, interviewId, activeSessionId!);
+      
+      // Guard: Ensure we only set messages if we are still on this session
+      if (activeSessionIdRef.current === activeSessionId) {
+        if (res.success && res.data) {
+          setMessages(res.data);
+        } else {
+          setMessages([]);
+        }
+        setIsHistoryLoading(false);
+      }
+
       localStorage.setItem(`last_ai_session_${interviewId}`, activeSessionId!);
     }
     loadMessages();
@@ -195,9 +218,9 @@ export default function CoPilotChat({
   };
 
   const handleCreateNewSession = async () => {
-    if (isLoading || isLocked) return;
+    if (isLoading || isLocked || isSessionCreating) return;
     setMessages([]); // Clear old context immediately
-    setIsLoading(true);
+    setIsSessionCreating(true);
     const res = await createAIChatSession(orgId, jobId, interviewId);
     if (res.success && res.data) {
        const newSession: AIChatSession = {
@@ -213,8 +236,8 @@ export default function CoPilotChat({
        setActiveSessionId(newSession.id);
     } else {
        toast.error(res.error ?? "Failed to start new chat");
-       setIsLoading(false);
     }
+    setIsSessionCreating(false);
   };
 
 
@@ -309,6 +332,7 @@ export default function CoPilotChat({
 
     setInput("");
     setIsLoading(true);
+    setGeneratingSessionIds(prev => new Set(prev).add(sid!));
     setTaggedGroupIds(new Set());
     setTaggedQuestionIds(new Set());
 
@@ -322,17 +346,44 @@ export default function CoPilotChat({
       currentQuestionRefs
     );
 
+    // Cleanup generation tracking
+    setGeneratingSessionIds(prev => {
+      const next = new Set(prev);
+      next.delete(sid!);
+      return next;
+    });
+
+    // GUARD: If the user switched sessions mid-generation, discard UI update
+    if (sid !== activeSessionIdRef.current) {
+        pendingAborts.current.delete(sid!);
+        return;
+    }
+
+    const wasAbortedLocally = pendingAborts.current.has(sid!);
+    pendingAborts.current.delete(sid!);
+
     if (res.success && res.data) {
       const responseNow = Date.now();
-      setMessages(prev => [
-        ...prev, 
-        { 
-          role: "model", 
-          content: JSON.stringify(res.data), 
-          parsed: res.data, 
-          timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 } 
-        }
-      ]);
+      const aiMessage = { 
+        role: "model" as const, 
+        content: JSON.stringify(res.data), 
+        parsed: res.data, 
+        timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 } 
+      };
+
+      if (wasAbortedLocally) {
+        // Recovery: The abort was too late, data is in DB. Restore UI.
+        const userMsg = {
+          role: "user" as const,
+          content: currentInput,
+          references: localRefs,
+          timestamp: { seconds: Math.floor(now/1000), nanoseconds: (now % 1000) * 1e6 }
+        };
+        setMessages(prev => [...prev, userMsg, aiMessage]);
+        toast.error("Abort signal too slow: Response saved.", { id: "abort-late" });
+      } else {
+        setMessages(prev => [...prev, aiMessage]);
+      }
 
       const sessionsRes = await listAIChatSessions(orgId, jobId, interviewId);
       if (sessionsRes.success && sessionsRes.data) {
@@ -340,14 +391,17 @@ export default function CoPilotChat({
       }
     } else {
       if (res.error === "ABORTED_BY_USER") {
-        toast.error("Generation aborted.");
+         toast.success("Aborted successfully");
       } else {
         toast.error(res.error ?? "Failed to get AI response");
-        setMessages(prev => {
-          const m = prev[prev.length - 1];
-          if (m && m.role === "user") setInput(m.content);
-          return prev.slice(0, -1);
-        });
+        // Only restore input if it wasn't a manual abort (which already restored it)
+        if (!wasAbortedLocally) {
+            setMessages(prev => {
+              const m = prev[prev.length - 1];
+              if (m && m.role === "user") setInput(m.content);
+              return prev.slice(0, -1);
+            });
+        }
       }
     }
     setIsLoading(false);
@@ -462,6 +516,7 @@ export default function CoPilotChat({
                 isLoading={isSidebarLoading}
                 onLoadMore={handleLoadMoreSessions}
                 hasMore={hasMoreSessions}
+                generatingSessionIds={generatingSessionIds}
               />
             )}
           </div>
@@ -512,7 +567,7 @@ export default function CoPilotChat({
                 <p className="text-[10px] text-[var(--color-text-secondary)] mt-1">Start a new thread to generate questions or syllabus.</p>
               </div>
             </div>
-          ) : (isLoading || isInitialLoading) && messages.length === 0 ? (
+          ) : isHistoryLoading || (isInitialLoading && messages.length === 0) ? (
             <AIChatMessageSkeleton />
           ) : (
             <>
@@ -649,8 +704,8 @@ export default function CoPilotChat({
                          handleSendMessage();
                        }
                      }}
-                     placeholder={activeSessionId ? "Ask the Co-Pilot to generate, edit or explain..." : "Start your recruitment session..."}
-                     className="w-full bg-transparent border-none rounded-2xl px-4 py-4 pr-12 text-xs text-[var(--color-text)] focus:outline-none resize-none min-h-[40px] max-h-[200px] transition-all"
+                     placeholder={isSessionCreating ? "Initializing session..." : activeSessionId ? "Ask the Co-Pilot to generate, edit or explain..." : "Start your recruitment session..."}
+                     disabled={isSessionCreating || isLocked} className="w-full bg-transparent border-none rounded-2xl px-4 py-4 pr-12 text-xs text-[var(--color-text)] focus:outline-none resize-none min-h-[40px] max-h-[200px] transition-all disabled:opacity-50"
                      rows={1}
                    />
                    <div className="absolute right-3 bottom-3 flex items-center gap-2">
@@ -664,33 +719,58 @@ export default function CoPilotChat({
                    </div>
 
                 </div>
-                {isLoading ? (
+                {isLoading || isAborting ? (
                   <button 
+                    disabled={isAborting}
                     onClick={async () => {
                       if (!activeSessionId) return;
-                      toast.loading("Aborting...", { id: "abort" });
-                      await abortAIChatGeneration(orgId, jobId, interviewId, activeSessionId);
-                      toast.dismiss("abort");
                       
+                      const sid = activeSessionId;
+                      // 1. Instant UI Cleanup
+                      pendingAborts.current.add(sid);
                       setIsLoading(false);
                       setMessages(prev => {
                         const m = prev[prev.length - 1];
                         if (m && m.role === "user") setInput(m.content);
                         return prev.slice(0, -1);
                       });
+                      setGeneratingSessionIds(prev => {
+                        const n = new Set(prev);
+                        n.delete(sid);
+                        return n;
+                      });
+
+                      // 2. Background Kill Signal
+                      setIsAborting(true);
+                      const killRes = await abortAIChatGeneration(orgId, jobId, interviewId, sid);
+                      setIsAborting(false);
+
+                      if (killRes.success) {
+                        toast.success("Aborted successfully", { id: "abort-success" });
+                      } else {
+                        toast.error("Failed to send abort signal. AI may still respond.", { duration: 4000 });
+                      }
                     }}
-                    className="h-[56px] w-[56px] flex items-center justify-center text-white bg-red-500 rounded-2xl hover:opacity-90 transition shadow-lg shadow-red-500/20 shrink-0 cursor-pointer animate-pulse"
+                    className={`h-[56px] w-[56px] flex items-center justify-center text-white rounded-2xl transition-all shadow-lg shrink-0 cursor-pointer ${isAborting ? 'bg-red-400 opacity-80 cursor-not-allowed' : 'bg-red-500 hover:bg-red-600 shadow-red-500/20 animate-pulse'}`}
                     title="Abort AI Generation"
                   >
-                    <HiOutlineX className="w-5 h-5 group-hover:scale-110 active:scale-95 transition-transform stroke-[3]" />
+                    {isAborting ? (
+                      <HiOutlineRefresh className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <HiOutlineX className="w-5 h-5 group-hover:scale-110 active:scale-95 transition-transform stroke-[3]" />
+                    )}
                   </button>
                 ) : (
                   <button 
                     onClick={handleSendMessage}
-                    disabled={!input.trim() || isLocked}
+                    disabled={!input.trim() || isLocked || isSessionCreating}
                     className="h-[56px] w-[56px] flex items-center justify-center text-white bg-indigo-500 rounded-2xl hover:opacity-90 transition shadow-lg shadow-indigo-500/20 disabled:opacity-50 disabled:shadow-none shrink-0 group/send cursor-pointer"
                   >
-                    <HiOutlinePaperAirplane className="w-5 h-5 rotate-90 group-hover:scale-110 group-active:scale-95 transition-transform" />
+                    {isSessionCreating ? (
+                      <HiOutlineRefresh className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <HiOutlinePaperAirplane className="w-5 h-5 rotate-90 group-hover:scale-110 group-active:scale-95 transition-transform" />
+                    )}
                   </button>
                 )}
              </div>

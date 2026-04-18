@@ -54,7 +54,7 @@ const MessageBubble = memo(function MessageBubble({
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
             components={{
-              p: ({ node, ...props }) => <p className="mb-3 last:mb-0 leading-relaxed" {...props} />,
+              p: ({ node, ...props }) => <div className="mb-3 last:mb-0 leading-relaxed" {...props} />,
               strong: ({ node, ...props }) => <strong className="font-black text-indigo-400" {...props} />,
               ul: ({ node, ...props }) => <ul className="list-disc pl-5 mb-3 space-y-1" {...props} />,
               ol: ({ node, ...props }) => <ol className="list-decimal pl-5 mb-3 space-y-1" {...props} />,
