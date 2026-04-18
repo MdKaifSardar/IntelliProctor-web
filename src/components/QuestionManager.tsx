@@ -16,15 +16,14 @@ import {
 } from "react-icons/hi";
 import QuestionsSkeleton from "./ui/Skeleton/QuestionsSkeleton";
 import {
-  Question,
-  QuestionType,
-  QuestionDifficulty,
   listQuestions,
   createQuestion,
   deleteQuestion,
   updateQuestion,
 } from "@/lib/actions/question/actions";
-import { QuestionGroup, createGroup, deleteGroup, updateGroup } from "@/lib/actions/questionGroup/actions";
+import { createGroup, deleteGroup, updateGroup } from "@/lib/actions/questionGroup/actions";
+import { Question, QuestionType, QuestionDifficulty } from "@/lib/models/question";
+import { QuestionGroup } from "@/lib/models/group";
 import {
   updateInterview,
   BlueprintRule,

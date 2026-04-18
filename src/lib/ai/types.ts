@@ -1,4 +1,4 @@
-import { Question } from "../actions/question/actions";
+import { Question } from "../models/question";
 
 export type AIIntent = "SYLLABUS" | "QUESTIONS" | "CHAT";
 

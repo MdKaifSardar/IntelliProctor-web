@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { toast } from "react-hot-toast";
 import { 
   generateAICoPilotResponse, 
@@ -8,11 +8,12 @@ import {
   createAIChatSession, 
   deleteAIChatSession, 
   updateAIChatSessionModel,
+  abortAIChatGeneration,
   AIChatSession 
 } from "@/lib/actions/question-ai/actions";
 import MessageBubble from "./MessageBubble";
 import SessionListing from "./SessionListing";
-import { Question } from "@/lib/actions/question/actions";
+import { Question } from "@/lib/models/question";
 import QuestionTerminal from "./QuestionTerminal";
 import ConfirmModal from "../ConfirmModal";
 import { getQuestionSignature } from "@/lib/ai/utils/normalization";
@@ -282,11 +283,28 @@ export default function CoPilotChat({
     const currentGroupRefs = Array.from(taggedGroupIds);
     const currentQuestionRefs = Array.from(taggedQuestionIds);
     
+    // Construct local references for optimistic rendering
+    const localRefs: { type: "GROUP" | "QUESTION"; id: string; label: string }[] = [];
+    currentGroupRefs.forEach(gid => {
+        localRefs.push({ type: "GROUP", id: gid, label: groups.find(g => g.id === gid)?.name || "Unnamed Group" });
+    });
+    currentQuestionRefs.forEach(qid => {
+        const q = questions.find(item => item.id === qid);
+        if (q && !currentGroupRefs.includes(q.groupId || "")) { // same logic as input box
+             localRefs.push({ type: "QUESTION", id: qid, label: q.text.substring(0, 50) + (q.text.length > 50 ? "..." : "") });
+        }
+    });
+
     // Optimistic Update
     const now = Date.now();
     setMessages(prev => [
       ...prev, 
-      { role: "user", content: currentInput, timestamp: { seconds: Math.floor(now/1000), nanoseconds: (now % 1000) * 1e6 } }
+      { 
+        role: "user", 
+        content: currentInput, 
+        references: localRefs,
+        timestamp: { seconds: Math.floor(now/1000), nanoseconds: (now % 1000) * 1e6 } 
+      }
     ]);
 
     setInput("");
@@ -321,7 +339,16 @@ export default function CoPilotChat({
         setSessions(sessionsRes.data);
       }
     } else {
-      toast.error(res.error ?? "Failed to get AI response");
+      if (res.error === "ABORTED_BY_USER") {
+        toast.error("Generation aborted.");
+      } else {
+        toast.error(res.error ?? "Failed to get AI response");
+        setMessages(prev => {
+          const m = prev[prev.length - 1];
+          if (m && m.role === "user") setInput(m.content);
+          return prev.slice(0, -1);
+        });
+      }
     }
     setIsLoading(false);
   };
@@ -346,7 +373,7 @@ export default function CoPilotChat({
   };
 
 
-  const toggleSelectAIQuestion = (q: any, isSelected: boolean) => {
+  const toggleSelectAIQuestion = useCallback((q: any, isSelected: boolean) => {
     if (isSelected) {
       setSelectedAIQuestions(prev => [...prev, q]);
       setSelectedSTexts(prev => new Set(prev).add(q.text));
@@ -358,7 +385,7 @@ export default function CoPilotChat({
         return next;
       });
     }
-  };
+  }, []);
 
   const handleCommit = async () => {
     if (selectedAIQuestions.length === 0) return;
@@ -495,6 +522,7 @@ export default function CoPilotChat({
                   role={m.role}
                   content={m.content}
                   parsed={m.parsed}
+                  references={m.references}
                   onSelectQuestion={toggleSelectAIQuestion}
                   selectedQuestionTexts={selectedSTexts}
                   existingSignatures={existingSignatures}
@@ -524,7 +552,7 @@ export default function CoPilotChat({
                   <button 
                     onClick={() => setIsModelMenuOpen(prev => !prev)}
                     disabled={!activeSessionId || isUpdatingModel}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] hover:bg-[var(--color-border)] transition-all disabled:opacity-50 text-[10px] font-bold cursor-pointer ${isUpdatingModel ? 'animate-pulse' : ''}`}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] hover:bg-[var(--color-border)] transition-all disabled:opacity-50 text-[10px] text-[var(--color-text)] font-bold cursor-pointer ${isUpdatingModel ? 'animate-pulse' : ''}`}
                   >
                     <HiOutlineSparkles className="w-3.5 h-3.5 text-indigo-500" />
                     <span>{SUPPORTED_MODELS.find(m => m.id === (activeSession?.modelId || DEFAULT_MODEL_ID))?.name}</span>
@@ -636,27 +664,36 @@ export default function CoPilotChat({
                    </div>
 
                 </div>
-                <button 
-                  onClick={handleSendMessage}
-                  disabled={!input.trim() || isLoading || isLocked}
-                  className="h-[56px] w-[56px] flex items-center justify-center text-white bg-indigo-500 rounded-2xl hover:opacity-90 transition shadow-lg shadow-indigo-500/20 disabled:opacity-50 disabled:shadow-none shrink-0 group/send cursor-pointer"
-                >
-                  <HiOutlinePaperAirplane className="w-5 h-5 rotate-90 group-hover:scale-110 group-active:scale-95 transition-transform" />
-                </button>
-
+                {isLoading ? (
+                  <button 
+                    onClick={async () => {
+                      if (!activeSessionId) return;
+                      toast.loading("Aborting...", { id: "abort" });
+                      await abortAIChatGeneration(orgId, jobId, interviewId, activeSessionId);
+                      toast.dismiss("abort");
+                      
+                      setIsLoading(false);
+                      setMessages(prev => {
+                        const m = prev[prev.length - 1];
+                        if (m && m.role === "user") setInput(m.content);
+                        return prev.slice(0, -1);
+                      });
+                    }}
+                    className="h-[56px] w-[56px] flex items-center justify-center text-white bg-red-500 rounded-2xl hover:opacity-90 transition shadow-lg shadow-red-500/20 shrink-0 cursor-pointer animate-pulse"
+                    title="Abort AI Generation"
+                  >
+                    <HiOutlineX className="w-5 h-5 group-hover:scale-110 active:scale-95 transition-transform stroke-[3]" />
+                  </button>
+                ) : (
+                  <button 
+                    onClick={handleSendMessage}
+                    disabled={!input.trim() || isLocked}
+                    className="h-[56px] w-[56px] flex items-center justify-center text-white bg-indigo-500 rounded-2xl hover:opacity-90 transition shadow-lg shadow-indigo-500/20 disabled:opacity-50 disabled:shadow-none shrink-0 group/send cursor-pointer"
+                  >
+                    <HiOutlinePaperAirplane className="w-5 h-5 rotate-90 group-hover:scale-110 group-active:scale-95 transition-transform" />
+                  </button>
+                )}
              </div>
-             
-              <div className="flex items-center justify-center sm:justify-between px-2 py-2 opacity-40">
-                <div className="flex items-center gap-1.5">
-                   <p className="text-[9px] text-[var(--color-text-secondary)] hidden sm:block">
-                     Shift + Enter for newline
-                   </p>
-                   <p className="text-[9px] text-[var(--color-text-secondary)] hidden sm:block">•</p>
-                   <p className="text-[9px] text-[var(--color-text-secondary)]">
-                     AI can make mistakes
-                   </p>
-                </div>
-              </div>
           </div>
         </div>
       </div>

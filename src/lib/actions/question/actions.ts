@@ -11,24 +11,7 @@ interface ActionResult<T = null> {
   error?: string;
 }
 
-export type QuestionType = "MCQ" | "MULTI_SELECT" | "TEXT" | "CODE";
-
-export type QuestionDifficulty = "easy" | "medium" | "hard";
-
-export interface Question {
-  id: string;
-  type: QuestionType;
-  difficulty: QuestionDifficulty;
-  text: string;
-  options?: string[]; // For MCQ / MULTI_SELECT
-  correctAnswers?: string[]; // For MCQ / MULTI_SELECT
-  codeLanguage?: string; // For CODE
-  order: number;
-  points: number; // Max score for this question
-  groupId: string; // strictly required
-}
-
-export type AIProposedQuestion = Omit<Question, "id" | "groupId" | "order"> & { groupName: string };
+import { Question, QuestionType, QuestionDifficulty, AIProposedQuestion } from "@/lib/models/question";
 
 export async function listQuestions(
   orgId: string,

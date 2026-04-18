@@ -74,7 +74,7 @@ export default function SessionListing({
         ) : (
           <div className="space-y-1.5 px-1">
             {sessions.map((session) => (
-              <div key={session.id} className="group relative">
+              <div key={session.id} className={`group relative ${menuOpenId === session.id ? 'z-[200]' : 'z-0'}`}>
                 <button
                   onClick={() => onSelect(session.id)}
                   className={`w-full text-left px-3 py-2.5 rounded-xl transition-all duration-200 flex items-start gap-2.5 cursor-pointer ${

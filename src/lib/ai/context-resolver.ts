@@ -2,13 +2,19 @@ import { adminDb } from "@/lib/db/db";
 
 const MAX_CONTEXT_QUESTIONS = 20;
 
+export interface ContextReference {
+  type: "GROUP" | "QUESTION";
+  id: string;
+  label: string;
+}
+
 export async function fetchContextData(
   orgId: string,
   jobId: string,
   interviewId: string,
   groupIds?: string[],
   specificQuestionIds?: string[],
-): Promise<string> {
+): Promise<{ contextStr: string; references: ContextReference[] }> {
   let questions: any[] = [];
   
   // 1. Resolve Group Names to stop ID hallucination
@@ -109,5 +115,22 @@ export async function fetchContextData(
           .join("\n");
   }
 
-  return finalContextStr;
+  const references: ContextReference[] = [];
+
+  if (explicitGroupIds.length > 0) {
+      explicitGroupIds.forEach(id => {
+          references.push({ type: "GROUP", id, label: groupMap.get(id) || "Unnamed Group" });
+      });
+  }
+
+  if (finalQuestions.length > 0 && specificQuestionIds && specificQuestionIds.length > 0) {
+      finalQuestions.forEach(q => {
+          // Only add to references if it was explicitly requested as a standalone question
+          if (specificQuestionIds.includes(q.id)) {
+             references.push({ type: "QUESTION", id: q.id, label: q.text.substring(0, 50) + (q.text.length > 50 ? "..." : "") });
+          }
+      });
+  }
+
+  return { contextStr: finalContextStr, references };
 }

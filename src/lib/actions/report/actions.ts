@@ -19,7 +19,7 @@ export interface RiskEvent {
   confidence?: number;
 }
 
-import { Question, QuestionDifficulty } from "@/lib/actions/question/actions";
+import { Question, QuestionDifficulty } from "@/lib/models/question";
 
 export interface AnsweredQuestion extends Question {
   answer: string | string[] | null;
