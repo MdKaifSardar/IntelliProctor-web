@@ -73,34 +73,43 @@ export async function generateAICoPilotResponse(
     await sessionRef.update({ killSwitch: false });
     const parsed = await engine.chat(history, userPrompt, contextStr);
 
-    // 6. KILL SWITCH FIREWALL (Pre-Persistence)
-    const postGenSnap = await sessionRef.get();
-    if (postGenSnap.data()?.killSwitch === true) {
-       // Acknowledge the abort, reset the switch, and halt persistence
-       await sessionRef.update({ killSwitch: false });
-       return { success: false, error: "ABORTED_BY_USER" };
+    // 6. Persistence & KILL SWITCH FIREWALL
+    const now = new Date();
+    try {
+      await adminDb.runTransaction(async (transaction) => {
+        const snap = await transaction.get(sessionRef);
+        if (snap.data()?.killSwitch === true) {
+          throw new Error("ABORTED_BY_USER");
+        }
+
+        const userMsgRef = chatRef.doc();
+        const modelMsgRef = chatRef.doc();
+
+        transaction.set(userMsgRef, {
+          role: "user",
+          content: userPrompt,
+          references: references,
+          timestamp: now,
+        });
+
+        transaction.set(modelMsgRef, {
+          role: "model",
+          content: JSON.stringify(parsed), 
+          intent: parsed.intent,
+          timestamp: new Date(now.getTime() + 50),
+        });
+
+        transaction.update(sessionRef, { updatedAt: now });
+      });
+    } catch (txErr: any) {
+      if (txErr.message === "ABORTED_BY_USER") {
+        await sessionRef.update({ killSwitch: false });
+        return { success: false, error: "ABORTED_BY_USER" };
+      }
+      throw txErr;
     }
 
-    // 6. Persistence
-    const batch = adminDb.batch();
-    const now = new Date();
 
-    batch.set(chatRef.doc(), {
-      role: "user",
-      content: userPrompt,
-      references: references,
-      timestamp: now,
-    });
-
-    batch.set(chatRef.doc(), {
-      role: "model",
-      content: JSON.stringify(parsed), 
-      intent: parsed.intent,
-      timestamp: new Date(now.getTime() + 50),
-    });
-
-    batch.update(sessionRef, { updatedAt: now });
-    await batch.commit();
 
     // 7. Transactional Auto-Titling
     try {
