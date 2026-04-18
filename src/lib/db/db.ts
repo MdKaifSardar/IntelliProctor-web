@@ -14,7 +14,24 @@ function getServiceAccount(): ServiceAccount {
       "FIREBASE_SERVICE_ACCOUNT_KEY environment variable is not set.",
     );
   }
-  return JSON.parse(raw) as ServiceAccount;
+  
+  try {
+    return JSON.parse(raw) as ServiceAccount;
+  } catch (initialError) {
+    try {
+      // 1. If single slashes were stripped, re-escape them
+      let repaired = raw.replace(/\\n/g, '\\\\n');
+      // 2. If it is multiline unescaped text (bad control chars), escape physical newlines
+      repaired = repaired.replace(/\n/g, '\\n');
+      
+      return JSON.parse(repaired) as ServiceAccount;
+    } catch (repairError) {
+      // Throw safely with context if both strategies fail
+      throw new Error(
+        `FIREBASE_SERVICE_ACCOUNT_KEY config is completely malformed: ${(initialError as Error).message}. Ensure your JSON is compressed into a single line or properly escaped.`
+      );
+    }
+  }
 }
 
 const app =
