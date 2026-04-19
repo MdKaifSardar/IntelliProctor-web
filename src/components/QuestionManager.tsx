@@ -103,6 +103,8 @@ export default function QuestionManager({
   // AI Co-Pilot State
   const [proposedAIQuestions, setProposedAIQuestions] = useState<any[]>([]);
   const [showReviewOverlay, setShowReviewOverlay] = useState(false);
+  const [selectedAIQuestions, setSelectedAIQuestions] = useState<any[]>([]);
+  const [selectedSTexts, setSelectedSTexts] = useState<Set<string>>(new Set());
 
   // Confirmation state
   const [confirmDeleteQId, setConfirmDeleteQId] = useState<string | null>(null);
@@ -366,14 +368,50 @@ export default function QuestionManager({
     setShowReviewOverlay(true);
   };
 
-  const handleConfirmSync = async () => {
+  const handleToggleSelection = (q: any, isSelected: boolean) => {
+    if (isSelected) {
+      setSelectedAIQuestions(prev => [...prev, q]);
+      setSelectedSTexts(prev => new Set(prev).add(q.text));
+    } else {
+      setSelectedAIQuestions(prev => prev.filter(item => item.text !== q.text));
+      setSelectedSTexts(prev => {
+        const next = new Set(prev);
+        next.delete(q.text);
+        return next;
+      });
+    }
+  };
+
+  const handleRemoveFromReview = (questionText: string) => {
+    // 1. Remove from Review Modal list
+    setProposedAIQuestions(prev => prev.filter(q => q.text !== questionText));
+    // 2. Deselect in the Chat
+    setSelectedAIQuestions(prev => prev.filter(item => item.text !== questionText));
+    setSelectedSTexts(prev => {
+       const next = new Set(prev);
+       next.delete(questionText);
+       return next;
+    });
+  };
+
+  const handleConfirmSync = async (questionsToSync: any[]) => {
     setIsUpdating(true);
-    const res = await bulkCreateQuestionsAndGroups(orgId, jobId, interviewId, proposedAIQuestions);
+    const res = await bulkCreateQuestionsAndGroups(orgId, jobId, interviewId, questionsToSync);
     
     if (res.success) {
         toast.success(`Successfully imported ${res.data?.createdQuestions} questions!`);
         setShowReviewOverlay(false);
         setProposedAIQuestions([]);
+        
+        // Clear successfully synced items from selection
+        const syncedTexts = new Set(questionsToSync.map(q => q.text));
+        setSelectedAIQuestions(prev => prev.filter(q => !syncedTexts.has(q.text)));
+        setSelectedSTexts(prev => {
+            const next = new Set(prev);
+            syncedTexts.forEach(t => next.delete(t));
+            return next;
+        });
+
         // Reload questions to reflect changes in the UI
         loadData();
     } else {
@@ -617,7 +655,8 @@ export default function QuestionManager({
         <ReviewOverlay 
             proposedQuestions={proposedAIQuestions}
             existingGroups={groups}
-            onConfirm={handleConfirmSync}
+            onConfirm={handleConfirmSync} // now receives final list
+            onRemove={handleRemoveFromReview}
             onCancel={() => setShowReviewOverlay(false)}
             isUpdating={isUpdating}
         />
@@ -826,14 +865,17 @@ export default function QuestionManager({
           )}
         </>
       ) : (activeTab as any) === "ai-copilot" ? (
-         <CoPilotChat 
-            orgId={orgId}
-            jobId={jobId}
-            interviewId={interviewId}
-            existingQuestions={questions}
-            onCommit={handleAICommit}
-            isLocked={isLocked}
-         />
+          <CoPilotChat 
+              orgId={orgId} 
+              jobId={jobId} 
+              interviewId={interviewId} 
+              existingQuestions={questions}
+              onCommit={handleAICommit}
+              isLocked={isLoading || isUpdating}
+              selectedAIQuestions={selectedAIQuestions}
+              selectedSTexts={selectedSTexts}
+              onToggleSelection={handleToggleSelection}
+          />
       ) : (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

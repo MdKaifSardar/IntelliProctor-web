@@ -9,6 +9,7 @@ import {
   deleteAIChatSession, 
   updateAIChatSessionModel,
   deleteAIChatMessages,
+  renameAIChatSession,
   AIChatSession 
 } from "@/lib/actions/question-ai/actions";
 import MessageBubble from "./MessageBubble";
@@ -34,7 +35,8 @@ import {
   HiOutlineMenuAlt2,
   HiOutlineChevronDown,
   HiOutlineRefresh,
-  HiOutlineCode
+  HiOutlineCode,
+  HiOutlineArrowsExpand
 } from "react-icons/hi";
 
 
@@ -45,6 +47,10 @@ interface CoPilotChatProps {
   existingQuestions: Question[];
   onCommit: (proposedQuestions: any[]) => Promise<void>;
   isLocked: boolean;
+  // Selection Props (Now parent-owned for better sync)
+  selectedAIQuestions: any[];
+  selectedSTexts: Set<string>;
+  onToggleSelection: (q: any, isSelected: boolean) => void;
 }
 
 export default function CoPilotChat({ 
@@ -53,7 +59,10 @@ export default function CoPilotChat({
   interviewId, 
   existingQuestions, 
   onCommit,
-  isLocked 
+  isLocked,
+  selectedAIQuestions,
+  selectedSTexts,
+  onToggleSelection
 }: CoPilotChatProps) {
   const [sessions, setSessions] = useState<AIChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -75,6 +84,7 @@ export default function CoPilotChat({
   const [hasMoreSessions, setHasMoreSessions] = useState(false);
   const [generatingSessionIds, setGeneratingSessionIds] = useState<Set<string>>(new Set());
   const [abortingSessionIds, setAbortingSessionIds] = useState<Set<string>>(new Set());
+  const [isFullScreen, setIsFullScreen] = useState(false);
   const pendingAborts = useRef<Set<string>>(new Set());
 
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
@@ -102,10 +112,6 @@ export default function CoPilotChat({
   const [groups, setGroups] = useState<any[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
 
-
-  // Selection state for AI-suggested questions
-  const [selectedAIQuestions, setSelectedAIQuestions] = useState<any[]>([]);
-  const [selectedSTexts, setSelectedSTexts] = useState<Set<string>>(new Set());
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -200,11 +206,23 @@ export default function CoPilotChat({
   }, [activeSessionId, orgId, jobId, interviewId]);
 
 
+  // 3. Auto-scroll chat
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, isLoading, isFullScreen]); // Add isFullScreen to trigger scroll on resize
+
+  // 3.1 ESC key to exit full screen
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullScreen(false);
+    };
+    if (isFullScreen) {
+      window.addEventListener('keydown', handleEsc);
+    }
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isFullScreen]);
 
   const handleLoadMoreSessions = async () => {
     if (isSidebarLoading || !hasMoreSessions) return;
@@ -459,30 +477,25 @@ export default function CoPilotChat({
 
 
   const toggleSelectAIQuestion = useCallback((q: any, isSelected: boolean) => {
-    if (isSelected) {
-      setSelectedAIQuestions(prev => [...prev, q]);
-      setSelectedSTexts(prev => new Set(prev).add(q.text));
-    } else {
-      setSelectedAIQuestions(prev => prev.filter(item => item.text !== q.text));
-      setSelectedSTexts(prev => {
-        const next = new Set(prev);
-        next.delete(q.text);
-        return next;
-      });
-    }
-  }, []);
+    onToggleSelection(q, isSelected);
+  }, [onToggleSelection]);
 
   const handleCommit = async () => {
     if (selectedAIQuestions.length === 0) return;
     await onCommit(selectedAIQuestions);
-    setSelectedAIQuestions([]);
-    setSelectedSTexts(new Set());
+    // NOTE: Selections are NO LONGER cleared here. 
+    // They are cleared by parent after successful sync or removal.
   };
 
 
 
   return (
-    <div className="flex h-[600px] bg-[var(--color-bg-tertiary)] rounded-2xl border border-[var(--color-border)] overflow-hidden shadow-sm relative group/chat-layout">
+    <div className={`
+      flex bg-[var(--color-bg-tertiary)] overflow-hidden transition-all duration-300
+      ${isFullScreen 
+        ? "fixed inset-0 z-[1000] h-screen rounded-none" 
+        : "relative h-[600px] rounded-2xl border border-[var(--color-border)] shadow-sm group/chat-layout"}
+    `}>
       
       {/* 1. Integrated Session History (Left Sidebar) */}
       <div className={`
@@ -549,6 +562,16 @@ export default function CoPilotChat({
                 hasMore={hasMoreSessions}
                 generatingSessionIds={generatingSessionIds}
                 abortingSessionIds={abortingSessionIds}
+                onRename={async (sid, newTitle) => {
+                    const res = await renameAIChatSession(orgId, jobId, interviewId, sid, newTitle);
+                    if (res.success) {
+                        setSessions(prev => prev.map(s => s.id === sid ? { ...s, title: newTitle } : s));
+                        toast.success("Chat renamed successfully");
+                    } else {
+                        toast.error(res.error ?? "Failed to rename chat");
+                    }
+                    return res;
+                 }}
               />
             )}
           </div>
@@ -581,7 +604,13 @@ export default function CoPilotChat({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Minimal Header Actions if any */}
+             <button 
+               onClick={() => setIsFullScreen(prev => !prev)}
+               className="p-2 rounded-lg hover:bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-indigo-500 transition-colors cursor-pointer"
+               title={isFullScreen ? "Exit Full Screen (Esc)" : "Full Screen"}
+             >
+               <HiOutlineArrowsExpand className={`w-5 h-5 ${isFullScreen ? 'rotate-180' : ''}`} />
+             </button>
           </div>
         </div>
 
@@ -648,8 +677,8 @@ export default function CoPilotChat({
                   
                   {isModelMenuOpen && (
                     <>
-                      <div className="fixed inset-0 z-[75]" onClick={() => setIsModelMenuOpen(false)} />
-                      <div className="absolute left-0 bottom-full mb-2 w-56 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-2xl shadow-2xl p-1.5 animate-in slide-in-from-bottom-2 duration-200 z-[80] backdrop-blur-md">
+                      <div className="fixed inset-0 z-[1100]" onClick={() => setIsModelMenuOpen(false)} />
+                      <div className="absolute left-0 bottom-full mb-2 w-56 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-2xl shadow-2xl p-1.5 animate-in slide-in-from-bottom-2 duration-200 z-[1110] backdrop-blur-md">
                         <p className="px-2.5 py-1.5 text-[9px] font-black uppercase text-[var(--color-text-secondary)] border-b border-[var(--color-border)] mb-1">Select Engine</p>
                         <div className="max-h-48 overflow-y-auto custom-scrollbar">
                           {SUPPORTED_MODELS.map(model => (
@@ -802,7 +831,7 @@ export default function CoPilotChat({
 
       {/* 3. Question Terminal Overlay (Right Sidebar) */}
       <div className={`
-        fixed inset-0 z-[100] ${isMounted ? 'transition-all duration-500' : ''}
+        fixed inset-0 z-[1500] ${isMounted ? 'transition-all duration-500' : ''}
         ${isTerminalOpen ? "visible" : "invisible"}
       `}
       >

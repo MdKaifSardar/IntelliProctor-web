@@ -1,13 +1,17 @@
-"use client";
-
-import { HiOutlineArrowRight, HiOutlinePlusCircle, HiOutlineExclamationCircle } from "react-icons/hi";
+import { useState, useMemo } from "react";
+import { HiOutlineArrowRight, HiOutlinePlusCircle, HiOutlineExclamationCircle, HiOutlineTrash, HiOutlineCheck } from "react-icons/hi";
 import { QuestionGroup } from "@/lib/models/group";
 import { AIProposedQuestion } from "@/lib/models/question";
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 
 interface ReviewOverlayProps {
   proposedQuestions: AIProposedQuestion[];
   existingGroups: QuestionGroup[];
-  onConfirm: () => void;
+  onConfirm: (finalQuestions: AIProposedQuestion[]) => void;
+  onRemove: (questionText: string) => void;
   onCancel: () => void;
   isUpdating: boolean;
 }
@@ -16,24 +20,34 @@ export default function ReviewOverlay({
   proposedQuestions, 
   existingGroups, 
   onConfirm, 
+  onRemove,
   onCancel,
   isUpdating 
 }: ReviewOverlayProps) {
+  const [questions, setQuestions] = useState<AIProposedQuestion[]>(proposedQuestions);
+
   // Logic to determine which questions go into existing groups vs new ones
-  const groupStatus = proposedQuestions.reduce((acc, q) => {
-    const existing = existingGroups.find(g => g.name.toLowerCase() === q.groupName.trim().toLowerCase());
-    if (existing) {
-        if (!acc.existing[existing.name]) acc.existing[existing.name] = [];
-        acc.existing[existing.name].push(q);
-    } else {
-        if (!acc.new[q.groupName]) acc.new[q.groupName] = [];
-        acc.new[q.groupName].push(q);
-    }
-    return acc;
-  }, { existing: {} as Record<string, AIProposedQuestion[]>, new: {} as Record<string, AIProposedQuestion[]> });
+  const groupStatus = useMemo(() => {
+    return questions.reduce((acc, q) => {
+      const existing = existingGroups.find(g => g.name.toLowerCase() === q.groupName.trim().toLowerCase());
+      if (existing) {
+          if (!acc.existing[existing.name]) acc.existing[existing.name] = [];
+          acc.existing[existing.name].push(q);
+      } else {
+          if (!acc.new[q.groupName]) acc.new[q.groupName] = [];
+          acc.new[q.groupName].push(q);
+      }
+      return acc;
+    }, { existing: {} as Record<string, AIProposedQuestion[]>, new: {} as Record<string, AIProposedQuestion[]> });
+  }, [questions, existingGroups]);
+
+  const handleRemoveQuestion = (questionText: string) => {
+    setQuestions(prev => prev.filter(q => q.text !== questionText));
+    onRemove(questionText);
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-300">
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-300">
       <div className="bg-[var(--color-bg)] w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-[var(--color-border)] flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-6 py-6 border-b border-[var(--color-border)]">
@@ -60,9 +74,68 @@ export default function ReviewOverlay({
                     <span className="text-sm font-bold text-amber-600 block mb-2">{groupName}</span>
                     <div className="space-y-2">
                       {qs.map((q: AIProposedQuestion, i: number) => (
-                        <div key={i} className="text-xs text-[var(--color-text)] flex items-start gap-2">
-                          <span className="mt-1 opacity-50 shrink-0">•</span>
-                          <span>{q.text}</span>
+                        <div key={i} className="group/item border border-[var(--color-border)] bg-[var(--color-bg)] rounded-xl p-3 shadow-sm hover:border-indigo-500/50 transition">
+                          <div className="flex items-start gap-3">
+                             {/* Remove Button */}
+                             <button
+                               onClick={() => handleRemoveQuestion(q.text)}
+                               className="mt-0.5 p-1 rounded-md text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 transition shrink-0"
+                               title="Remove from sync"
+                             >
+                                <HiOutlineTrash className="w-3.5 h-3.5" />
+                             </button>
+
+                             <div className="flex-1 min-w-0">
+                                {/* Markdown Question Text */}
+                                <div className="text-xs font-semibold leading-relaxed text-[var(--color-text)]">
+                                  <ReactMarkdown
+                                    remarkPlugins={[remarkGfm]}
+                                    components={{
+                                      p: ({ node, ...props }) => <p className="mb-0" {...props} />,
+                                      code({ node, inline, className, children, ...props }: any) {
+                                        const match = /language-(\w+)/.exec(className || '');
+                                        return !inline ? (
+                                          <div className="rounded-lg overflow-hidden my-2 border border-[var(--color-border)] shadow-sm">
+                                            <SyntaxHighlighter
+                                              style={vscDarkPlus}
+                                              language={match ? match[1] : 'text'}
+                                              PreTag="div"
+                                              customStyle={{ margin: 0, padding: '0.75rem', background: 'var(--color-bg-secondary)', fontSize: '10px' }}
+                                              {...props}
+                                            >
+                                              {String(children).replace(/\n$/, '')}
+                                            </SyntaxHighlighter>
+                                          </div>
+                                        ) : (
+                                          <code className="bg-[var(--color-bg-tertiary)] text-[var(--color-text)] px-1 py-0.5 rounded text-[10px] font-mono border border-[var(--color-border)]" {...props}>
+                                            {children}
+                                          </code>
+                                        );
+                                      }
+                                    }}
+                                  >
+                                    {q.text}
+                                  </ReactMarkdown>
+                                </div>
+
+                                {/* Answers/Options Display */}
+                                {(q.type === "MCQ" || q.type === "MULTI_SELECT") && q.options && (
+                                  <div className="mt-2 pl-2 space-y-1.5 border-l-2 border-[var(--color-border)]">
+                                    {q.options.map((opt: string, idx: number) => {
+                                      const isCorrect = q.correctAnswers?.includes(opt);
+                                      return (
+                                        <div key={idx} className="flex items-center gap-2">
+                                          <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 ${isCorrect ? 'bg-emerald-500 text-white shadow-sm' : 'border border-[var(--color-border)] bg-[var(--color-bg-secondary)]'}`}>
+                                            {isCorrect && <HiOutlineCheck className="w-2.5 h-2.5 stroke-[3]" />}
+                                          </div>
+                                          <span className={`text-[10px] ${isCorrect ? 'text-emerald-600 font-bold' : 'text-[var(--color-text-secondary)] font-medium'}`}>{opt}</span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                             </div>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -85,9 +158,68 @@ export default function ReviewOverlay({
                     <span className="text-sm font-bold text-indigo-600 block mb-2">{groupName}</span>
                     <div className="space-y-2">
                       {qs.map((q: AIProposedQuestion, i: number) => (
-                        <div key={i} className="text-xs text-[var(--color-text)] flex items-start gap-2">
-                          <span className="mt-1 opacity-50 shrink-0">•</span>
-                          <span>{q.text}</span>
+                        <div key={i} className="group/item border border-[var(--color-border)] bg-[var(--color-bg)] rounded-xl p-3 shadow-sm hover:border-indigo-500/50 transition">
+                          <div className="flex items-start gap-3">
+                             {/* Remove Button */}
+                             <button
+                               onClick={() => handleRemoveQuestion(q.text)}
+                               className="mt-0.5 p-1 rounded-md text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 transition shrink-0"
+                               title="Remove from sync"
+                             >
+                                <HiOutlineTrash className="w-3.5 h-3.5" />
+                             </button>
+
+                             <div className="flex-1 min-w-0">
+                                {/* Markdown Question Text */}
+                                <div className="text-xs font-semibold leading-relaxed text-[var(--color-text)]">
+                                  <ReactMarkdown
+                                    remarkPlugins={[remarkGfm]}
+                                    components={{
+                                      p: ({ node, ...props }) => <p className="mb-0" {...props} />,
+                                      code({ node, inline, className, children, ...props }: any) {
+                                        const match = /language-(\w+)/.exec(className || '');
+                                        return !inline ? (
+                                          <div className="rounded-lg overflow-hidden my-2 border border-[var(--color-border)] shadow-sm">
+                                            <SyntaxHighlighter
+                                              style={vscDarkPlus}
+                                              language={match ? match[1] : 'text'}
+                                              PreTag="div"
+                                              customStyle={{ margin: 0, padding: '0.75rem', background: 'var(--color-bg-secondary)', fontSize: '10px' }}
+                                              {...props}
+                                            >
+                                              {String(children).replace(/\n$/, '')}
+                                            </SyntaxHighlighter>
+                                          </div>
+                                        ) : (
+                                          <code className="bg-[var(--color-bg-tertiary)] text-[var(--color-text)] px-1 py-0.5 rounded text-[10px] font-mono border border-[var(--color-border)]" {...props}>
+                                            {children}
+                                          </code>
+                                        );
+                                      }
+                                    }}
+                                  >
+                                    {q.text}
+                                  </ReactMarkdown>
+                                </div>
+
+                                {/* Answers/Options Display */}
+                                {(q.type === "MCQ" || q.type === "MULTI_SELECT") && q.options && (
+                                  <div className="mt-2 pl-2 space-y-1.5 border-l-2 border-[var(--color-border)]">
+                                    {q.options.map((opt: string, idx: number) => {
+                                      const isCorrect = q.correctAnswers?.includes(opt);
+                                      return (
+                                        <div key={idx} className="flex items-center gap-2">
+                                          <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 ${isCorrect ? 'bg-emerald-500 text-white shadow-sm' : 'border border-[var(--color-border)] bg-[var(--color-bg-secondary)]'}`}>
+                                            {isCorrect && <HiOutlineCheck className="w-2.5 h-2.5 stroke-[3]" />}
+                                          </div>
+                                          <span className={`text-[10px] ${isCorrect ? 'text-emerald-600 font-bold' : 'text-[var(--color-text-secondary)] font-medium'}`}>{opt}</span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                             </div>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -113,8 +245,8 @@ export default function ReviewOverlay({
                 Cancel
               </button>
               <button 
-                onClick={onConfirm}
-                disabled={isUpdating}
+                onClick={() => onConfirm(questions)}
+                disabled={isUpdating || questions.length === 0}
                 className="bg-[var(--color-primary)] text-white px-6 py-2 rounded-xl text-sm font-bold shadow-lg hover:opacity-90 disabled:opacity-40 transition flex items-center gap-2"
               >
                 {isUpdating ? "Syncing..." : "Sync to Bank"}
