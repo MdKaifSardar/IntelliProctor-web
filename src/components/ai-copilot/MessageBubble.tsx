@@ -145,7 +145,36 @@ const MessageBubble = memo(function MessageBubble({
                                 <span className="text-[8px] font-black uppercase text-emerald-600 animate-in fade-in zoom-in-95">In Bank</span>
                             )}
                           </div>
-                          <p className="text-xs font-semibold">{q.text}</p>
+                          <div className="text-xs font-semibold leading-relaxed pointer-events-none">
+                            <ReactMarkdown
+                              remarkPlugins={[remarkGfm]}
+                              components={{
+                                p: ({ node, ...props }) => <p className="mb-0" {...props} />,
+                                code({ node, inline, className, children, ...props }: any) {
+                                  const match = /language-(\w+)/.exec(className || '');
+                                  return !inline ? (
+                                    <div className="rounded-lg overflow-hidden my-2 border border-[var(--color-border)] shadow-sm">
+                                      <SyntaxHighlighter
+                                        style={vscDarkPlus}
+                                        language={match ? match[1] : 'text'}
+                                        PreTag="div"
+                                        customStyle={{ margin: 0, padding: '0.75rem', background: 'var(--color-bg-secondary)', fontSize: '10px' }}
+                                        {...props}
+                                      >
+                                        {String(children).replace(/\n$/, '')}
+                                      </SyntaxHighlighter>
+                                    </div>
+                                  ) : (
+                                    <code className="bg-[var(--color-bg-tertiary)] text-[var(--color-text)] px-1 py-0.5 rounded text-[10px] font-mono border border-[var(--color-border)]" {...props}>
+                                      {children}
+                                    </code>
+                                  );
+                                }
+                              }}
+                            >
+                              {q.text}
+                            </ReactMarkdown>
+                          </div>
                         </div>
                       </div>
 

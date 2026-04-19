@@ -327,22 +327,6 @@ export async function deleteAIChatSession(
 }
 
 
-export async function renameAIChatSession(
-  orgId: string,
-  jobId: string,
-  interviewId: string,
-  sessionId: string,
-  newTitle: string,
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
-    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
-    await sessionRef.update({ title: newTitle.trim() });
-    return { success: true };
-  } catch (err) {
-    return { success: false, error: "Failed to rename session" };
-  }
-}
 
 export async function deleteAIChatMessages(
   orgId: string,
@@ -363,3 +347,25 @@ export async function deleteAIChatMessages(
     return { success: false, error: "Failed to clean up aborted messages" };
   }
 }
+
+export async function renameAIChatSession(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
+  sessionId: string,
+  newTitle: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    await sessionRef.update({ 
+        title: newTitle.trim(),
+        namingStatus: "COMPLETED" // Manually renamed, AI should not touch it
+    });
+    return { success: true };
+  } catch (err) {
+    console.error("Failed to rename AI chat session:", err);
+    return { success: false, error: "Failed to rename session" };
+  }
+}
+
