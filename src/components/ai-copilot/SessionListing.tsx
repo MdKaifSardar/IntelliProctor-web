@@ -11,6 +11,7 @@ interface SessionListingProps {
   onClearHistory: (id: string) => void;
   isLoading: boolean;
   generatingSessionIds?: Set<string>;
+  abortingSessionIds?: Set<string>;
   onLoadMore?: () => void;
   hasMore?: boolean;
 }
@@ -25,6 +26,7 @@ export default function SessionListing({
   onClearHistory,
   isLoading,
   generatingSessionIds,
+  abortingSessionIds,
   onLoadMore,
   hasMore
 }: SessionListingProps) {
@@ -91,7 +93,12 @@ export default function SessionListing({
                        {session.title || "New Chat"}
                      </p>
                      
-                     {generatingSessionIds?.has(session.id) ? (
+                     {abortingSessionIds?.has(session.id) ? (
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                           <div className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.5)]" />
+                           <p className="text-[9px] text-red-500 font-black uppercase tracking-tighter animate-pulse">Aborting...</p>
+                        </div>
+                     ) : generatingSessionIds?.has(session.id) ? (
                         <div className="flex items-center gap-1.5 mt-0.5">
                            <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(99,102,241,0.5)]" />
                            <p className="text-[9px] text-indigo-500 font-black uppercase tracking-tighter animate-pulse">Thinking...</p>
