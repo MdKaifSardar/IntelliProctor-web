@@ -26,7 +26,7 @@ export async function generateAICoPilotResponse(
   userPrompt: string,
   groupIds?: string[],
   specificQuestionIds?: string[],
-): Promise<{ success: boolean; data?: AIResponse; error?: string }> {
+): Promise<{ success: boolean; data?: AIResponse; error?: string; messageIds?: string[] }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
@@ -69,47 +69,28 @@ export async function generateAICoPilotResponse(
     const { contextStr, references } = await fetchContextData(orgId, jobId, interviewId, groupIds, specificQuestionIds);
 
     // 5. AI Generation
-    // Reset any lingering kill switch before generating
-    await sessionRef.update({ killSwitch: false });
     const parsed = await engine.chat(history, userPrompt, contextStr);
 
-    // 6. Persistence & KILL SWITCH FIREWALL
+    // 6. Persistence
     const now = new Date();
-    try {
-      await adminDb.runTransaction(async (transaction) => {
-        const snap = await transaction.get(sessionRef);
-        if (snap.data()?.killSwitch === true) {
-          throw new Error("ABORTED_BY_USER");
-        }
+    const userMsgRef = chatRef.doc();
+    const modelMsgRef = chatRef.doc();
 
-        const userMsgRef = chatRef.doc();
-        const modelMsgRef = chatRef.doc();
-
-        transaction.set(userMsgRef, {
-          role: "user",
-          content: userPrompt,
-          references: references,
-          timestamp: now,
-        });
-
-        transaction.set(modelMsgRef, {
-          role: "model",
-          content: JSON.stringify(parsed), 
-          intent: parsed.intent,
-          timestamp: new Date(now.getTime() + 50),
-        });
-
-        transaction.update(sessionRef, { updatedAt: now });
-      });
-    } catch (txErr: any) {
-      if (txErr.message === "ABORTED_BY_USER") {
-        await sessionRef.update({ killSwitch: false });
-        return { success: false, error: "ABORTED_BY_USER" };
-      }
-      throw txErr;
-    }
-
-
+    const batch = adminDb.batch();
+    batch.set(userMsgRef, {
+      role: "user",
+      content: userPrompt,
+      references: references,
+      timestamp: now,
+    });
+    batch.set(modelMsgRef, {
+      role: "model",
+      content: JSON.stringify(parsed),
+      intent: parsed.intent,
+      timestamp: new Date(now.getTime() + 50),
+    });
+    batch.update(sessionRef, { updatedAt: now });
+    await batch.commit();
 
     // 7. Transactional Auto-Titling
     try {
@@ -137,7 +118,7 @@ export async function generateAICoPilotResponse(
       await sessionRef.update({ namingStatus: "PENDING" });
     }
 
-    return { success: true, data: parsed };
+    return { success: true, data: parsed, messageIds: [userMsgRef.id, modelMsgRef.id] };
 
   } catch (err: any) {
     console.error("AI Gen Error:", err);
@@ -363,18 +344,22 @@ export async function renameAIChatSession(
   }
 }
 
-export async function abortAIChatGeneration(
+export async function deleteAIChatMessages(
   orgId: string,
   jobId: string,
   interviewId: string,
   sessionId: string,
+  messageIds: string[],
 ): Promise<{ success: boolean; error?: string }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
-    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
-    await sessionRef.update({ killSwitch: true });
+    const chatRef = adminDb.collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}/messages`);
+    const batch = adminDb.batch();
+    messageIds.forEach(id => batch.delete(chatRef.doc(id)));
+    await batch.commit();
     return { success: true };
   } catch (err) {
-    return { success: false, error: "Failed to send abort signal" };
+    console.error("Failed to delete AI chat messages:", err);
+    return { success: false, error: "Failed to clean up aborted messages" };
   }
 }
