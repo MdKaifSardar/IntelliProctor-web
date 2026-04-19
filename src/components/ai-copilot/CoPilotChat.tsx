@@ -74,6 +74,7 @@ export default function CoPilotChat({
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [hasMoreSessions, setHasMoreSessions] = useState(false);
   const [generatingSessionIds, setGeneratingSessionIds] = useState<Set<string>>(new Set());
+  const [abortingSessionIds, setAbortingSessionIds] = useState<Set<string>>(new Set());
   const pendingAborts = useRef<Set<string>>(new Set());
 
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
@@ -353,72 +354,87 @@ export default function CoPilotChat({
       return next;
     });
 
-    // GUARD: If the user switched sessions mid-generation, discard UI update
-    if (sid !== activeSessionIdRef.current) {
-        pendingAborts.current.delete(sid!);
-        return;
-    }
-
+    // 10. Background Cleanup & Finalization (ALWAYS runs regardless of current session)
     const wasAbortedLocally = pendingAborts.current.has(sid!);
     pendingAborts.current.delete(sid!);
 
-    if (res.success && res.data) {
-      if (wasAbortedLocally && res.messageIds) {
-        // Frontend-driven cleanup: delete the messages the server just saved
-        const cleanupRes = await deleteAIChatMessages(orgId, jobId, interviewId, sid!, res.messageIds);
-        if (cleanupRes.success) {
-          toast.success("Aborted successfully");
-        } else {
-          // Cleanup failed — restore messages so UI matches DB
-          const responseNow = Date.now();
-          const userMsg = {
-            role: "user" as const,
-            content: currentInput,
-            references: localRefs,
-            timestamp: { seconds: Math.floor(now/1000), nanoseconds: (now % 1000) * 1e6 }
-          };
-          const aiMessage = {
-            role: "model" as const,
-            content: JSON.stringify(res.data),
-            parsed: res.data,
-            timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 }
-          };
-          setMessages(prev => [...prev, userMsg, aiMessage]);
-          toast.error("Abort cleanup failed: Messages restored.", { duration: 4000 });
-        }
-      } else if (!wasAbortedLocally) {
-        const responseNow = Date.now();
-        setMessages(prev => [
-          ...prev,
-          {
-            role: "model" as const,
-            content: JSON.stringify(res.data),
-            parsed: res.data,
-            timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 }
-          }
-        ]);
-      }
-
-      if (!wasAbortedLocally) {
-        const sessionsRes = await listAIChatSessions(orgId, jobId, interviewId);
-        if (sessionsRes.success && sessionsRes.data) {
-          setSessions(sessionsRes.data);
-        }
-      }
-    } else {
-      toast.error(res.error ?? "Failed to get AI response");
-      // Restore input if it wasn't a manual abort (which already restored it)
-      if (!wasAbortedLocally) {
-        setMessages(prev => {
-          const m = prev[prev.length - 1];
-          if (m && m.role === "user") setInput(m.content);
-          return prev.slice(0, -1);
+    // Helper to clear the 'Aborting...' indicator independently
+    const clearAbortingTag = () => {
+        setAbortingSessionIds(prev => {
+            const n = new Set(prev);
+            n.delete(sid!);
+            return n;
         });
-      } else {
-        // Server itself failed before saving — abort is effectively successful
-        toast.success("Aborted successfully");
-      }
+    };
+
+    if (wasAbortedLocally) {
+        if (res.success && res.messageIds) {
+            // Background cleanup of aborted messages
+            const cleanupRes = await deleteAIChatMessages(orgId, jobId, interviewId, sid!, res.messageIds);
+            clearAbortingTag();
+            if (cleanupRes.success) {
+                toast.success("Aborted successfully");
+            } else {
+                toast.error("Abort cleanup failed: Messages may remain in history.", { duration: 4000 });
+                // If we are currently looking at this session, we need to restore UI to match DB
+                if (sid === activeSessionIdRef.current) {
+                    const responseNow = Date.now();
+                    const userMsg = {
+                        role: "user" as const,
+                        content: currentInput,
+                        references: localRefs,
+                        timestamp: { seconds: Math.floor(now/1000), nanoseconds: (now % 1000) * 1e6 }
+                    };
+                    const aiMessage = {
+                        role: "model" as const,
+                        content: JSON.stringify(res.data),
+                        parsed: res.data!,
+                        timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 }
+                    };
+                    setMessages(prev => [...prev, userMsg, aiMessage]);
+                }
+            }
+        } else {
+            // Signal arrived but server failed or didn't save anyway
+            clearAbortingTag();
+            toast.success("Aborted successfully");
+        }
     }
+
+    // GUARD: UI Session Protection — Only updates UI if we are still looking at this session
+    if (sid !== activeSessionIdRef.current) {
+        setIsLoading(false); // Still clear loading state for the component
+        return;
+    }
+
+    // Now handle normal (non-aborted) success/failure for the ACTIVE UI
+    if (!wasAbortedLocally) {
+        if (res.success && res.data) {
+            const responseNow = Date.now();
+            setMessages(prev => [
+                ...prev,
+                {
+                    role: "model" as const,
+                    content: JSON.stringify(res.data),
+                    parsed: res.data,
+                    timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 }
+                }
+            ]);
+
+            const sessionsRes = await listAIChatSessions(orgId, jobId, interviewId);
+            if (sessionsRes.success && sessionsRes.data) {
+                setSessions(sessionsRes.data);
+            }
+        } else if (!res.success) {
+            toast.error(res.error ?? "Failed to get AI response");
+            setMessages(prev => {
+                const m = prev[prev.length - 1];
+                if (m && m.role === "user") setInput(m.content);
+                return prev.slice(0, -1);
+            });
+        }
+    }
+
     setIsLoading(false);
   };
 
@@ -532,6 +548,7 @@ export default function CoPilotChat({
                 onLoadMore={handleLoadMoreSessions}
                 hasMore={hasMoreSessions}
                 generatingSessionIds={generatingSessionIds}
+                abortingSessionIds={abortingSessionIds}
               />
             )}
           </div>
@@ -574,12 +591,12 @@ export default function CoPilotChat({
           className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar bg-[var(--color-bg-secondary)]"
         >
 
-          {!activeSessionId ? (
+          {!activeSessionId || (!isHistoryLoading && !isInitialLoading && !isLoading && messages.length === 0) ? (
             <div className="flex flex-col items-center justify-center h-full text-center space-y-4 opacity-50">
               <HiOutlineSparkles className="w-12 h-12 text-indigo-500 opacity-20" />
               <div>
                 <p className="text-sm font-bold text-[var(--color-text)]">AI Co-Pilot Ready</p>
-                <p className="text-[10px] text-[var(--color-text-secondary)] mt-1">Start a new thread to generate questions or syllabus.</p>
+                <p className="text-[10px] text-[var(--color-text-secondary)] mt-1">{activeSessionId ? "Send a message to start the conversation." : "Start a new thread to generate questions or syllabus."}</p>
               </div>
             </div>
           ) : isHistoryLoading || (isInitialLoading && messages.length === 0) ? (
@@ -743,6 +760,7 @@ export default function CoPilotChat({
                       const sid = activeSessionId;
                       // Instant UI Cleanup — no server call needed
                       pendingAborts.current.add(sid);
+                      setAbortingSessionIds(prev => new Set(prev).add(sid));
                       setIsLoading(false);
                       setMessages(prev => {
                         const m = prev[prev.length - 1];
