@@ -8,7 +8,7 @@ import {
   createAIChatSession, 
   deleteAIChatSession, 
   updateAIChatSessionModel,
-  abortAIChatGeneration,
+  deleteAIChatMessages,
   AIChatSession 
 } from "@/lib/actions/question-ai/actions";
 import MessageBubble from "./MessageBubble";
@@ -363,45 +363,60 @@ export default function CoPilotChat({
     pendingAborts.current.delete(sid!);
 
     if (res.success && res.data) {
-      const responseNow = Date.now();
-      const aiMessage = { 
-        role: "model" as const, 
-        content: JSON.stringify(res.data), 
-        parsed: res.data, 
-        timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 } 
-      };
-
-      if (wasAbortedLocally) {
-        // Recovery: The abort was too late, data is in DB. Restore UI.
-        const userMsg = {
-          role: "user" as const,
-          content: currentInput,
-          references: localRefs,
-          timestamp: { seconds: Math.floor(now/1000), nanoseconds: (now % 1000) * 1e6 }
-        };
-        setMessages(prev => [...prev, userMsg, aiMessage]);
-        toast.error("Abort signal too slow: Response saved.", { id: "abort-late" });
-      } else {
-        setMessages(prev => [...prev, aiMessage]);
+      if (wasAbortedLocally && res.messageIds) {
+        // Frontend-driven cleanup: delete the messages the server just saved
+        const cleanupRes = await deleteAIChatMessages(orgId, jobId, interviewId, sid!, res.messageIds);
+        if (cleanupRes.success) {
+          toast.success("Aborted successfully");
+        } else {
+          // Cleanup failed — restore messages so UI matches DB
+          const responseNow = Date.now();
+          const userMsg = {
+            role: "user" as const,
+            content: currentInput,
+            references: localRefs,
+            timestamp: { seconds: Math.floor(now/1000), nanoseconds: (now % 1000) * 1e6 }
+          };
+          const aiMessage = {
+            role: "model" as const,
+            content: JSON.stringify(res.data),
+            parsed: res.data,
+            timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 }
+          };
+          setMessages(prev => [...prev, userMsg, aiMessage]);
+          toast.error("Abort cleanup failed: Messages restored.", { duration: 4000 });
+        }
+      } else if (!wasAbortedLocally) {
+        const responseNow = Date.now();
+        setMessages(prev => [
+          ...prev,
+          {
+            role: "model" as const,
+            content: JSON.stringify(res.data),
+            parsed: res.data,
+            timestamp: { seconds: Math.floor(responseNow/1000), nanoseconds: (responseNow % 1000) * 1e6 }
+          }
+        ]);
       }
 
-      const sessionsRes = await listAIChatSessions(orgId, jobId, interviewId);
-      if (sessionsRes.success && sessionsRes.data) {
-        setSessions(sessionsRes.data);
+      if (!wasAbortedLocally) {
+        const sessionsRes = await listAIChatSessions(orgId, jobId, interviewId);
+        if (sessionsRes.success && sessionsRes.data) {
+          setSessions(sessionsRes.data);
+        }
       }
     } else {
-      if (res.error === "ABORTED_BY_USER") {
-         toast.success("Aborted successfully");
+      toast.error(res.error ?? "Failed to get AI response");
+      // Restore input if it wasn't a manual abort (which already restored it)
+      if (!wasAbortedLocally) {
+        setMessages(prev => {
+          const m = prev[prev.length - 1];
+          if (m && m.role === "user") setInput(m.content);
+          return prev.slice(0, -1);
+        });
       } else {
-        toast.error(res.error ?? "Failed to get AI response");
-        // Only restore input if it wasn't a manual abort (which already restored it)
-        if (!wasAbortedLocally) {
-            setMessages(prev => {
-              const m = prev[prev.length - 1];
-              if (m && m.role === "user") setInput(m.content);
-              return prev.slice(0, -1);
-            });
-        }
+        // Server itself failed before saving — abort is effectively successful
+        toast.success("Aborted successfully");
       }
     }
     setIsLoading(false);
@@ -722,11 +737,11 @@ export default function CoPilotChat({
                 {isLoading || isAborting ? (
                   <button 
                     disabled={isAborting}
-                    onClick={async () => {
+                    onClick={() => {
                       if (!activeSessionId) return;
                       
                       const sid = activeSessionId;
-                      // 1. Instant UI Cleanup
+                      // Instant UI Cleanup — no server call needed
                       pendingAborts.current.add(sid);
                       setIsLoading(false);
                       setMessages(prev => {
@@ -739,17 +754,6 @@ export default function CoPilotChat({
                         n.delete(sid);
                         return n;
                       });
-
-                      // 2. Background Kill Signal
-                      setIsAborting(true);
-                      const killRes = await abortAIChatGeneration(orgId, jobId, interviewId, sid);
-                      setIsAborting(false);
-
-                      if (killRes.success) {
-                        toast.success("Aborted successfully", { id: "abort-success" });
-                      } else {
-                        toast.error("Failed to send abort signal. AI may still respond.", { duration: 4000 });
-                      }
                     }}
                     className={`h-[56px] w-[56px] flex items-center justify-center text-white rounded-2xl transition-all shadow-lg shrink-0 cursor-pointer ${isAborting ? 'bg-red-400 opacity-80 cursor-not-allowed' : 'bg-red-500 hover:bg-red-600 shadow-red-500/20 animate-pulse'}`}
                     title="Abort AI Generation"
