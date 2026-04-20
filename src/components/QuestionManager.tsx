@@ -32,6 +32,10 @@ import ConfirmModal from "@/components/ConfirmModal";
 import CoPilotChat from "./ai-copilot/CoPilotChat";
 import ReviewOverlay from "./ai-copilot/ReviewOverlay";
 import { bulkCreateQuestionsAndGroups } from "@/lib/actions/question/actions";
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 
 const EMPTY_QUESTIONS: Question[] = [];
 const EMPTY_GROUPS: QuestionGroup[] = [];
@@ -106,9 +110,11 @@ export default function QuestionManager({
   const [selectedAIQuestions, setSelectedAIQuestions] = useState<any[]>([]);
   const [selectedSTexts, setSelectedSTexts] = useState<Set<string>>(new Set());
 
-  // Confirmation state
   const [confirmDeleteQId, setConfirmDeleteQId] = useState<string | null>(null);
   const [confirmDeleteGId, setConfirmDeleteGId] = useState<string | null>(null);
+
+  // Sync Signal for independent components (like the sidebar)
+  const [refreshSignal, setRefreshSignal] = useState(0);
 
   const loadData = async () => {
     setIsLoading(true);
@@ -123,6 +129,7 @@ export default function QuestionManager({
     if (gRes.success && gRes.data) setGroups(gRes.data);
     else toast.error(gRes.error ?? "Failed to load groups");
 
+    setRefreshSignal(prev => prev + 1);
     setIsLoading(false);
   };
 
@@ -412,6 +419,7 @@ export default function QuestionManager({
             return next;
         });
 
+        setRefreshSignal(prev => prev + 1);
         // Reload questions to reflect changes in the UI
         loadData();
     } else {
@@ -812,7 +820,33 @@ export default function QuestionManager({
                                       )}
                                       <span className="text-[10px] bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 text-[var(--color-text-secondary)] ml-auto sm:ml-0 font-bold">{q.points} pt</span>
                                   </div>
-                                  <p className="text-sm font-medium text-[var(--color-text)] whitespace-pre-wrap break-words">{q.text}</p>
+                                  <div className="text-sm font-medium text-[var(--color-text)] prose prose-sm dark:prose-invert max-w-none">
+                                      <ReactMarkdown 
+                                        remarkPlugins={[remarkGfm]}
+                                        components={{
+                                          code({node, inline, className, children, ref, ...props}: any) {
+                                            const match = /language-(\w+)/.exec(className || "");
+                                            return !inline && match ? (
+                                              <SyntaxHighlighter
+                                                style={vscDarkPlus as any}
+                                                language={match[1]}
+                                                PreTag="div"
+                                                className="rounded-lg shadow-sm my-2"
+                                                {...props}
+                                              >
+                                                {String(children).replace(/\n$/, "")}
+                                              </SyntaxHighlighter>
+                                            ) : (
+                                              <code className="bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded text-indigo-500 font-mono text-xs" {...props}>
+                                                {children}
+                                              </code>
+                                            );
+                                          }
+                                        }}
+                                      >
+                                        {q.text}
+                                      </ReactMarkdown>
+                                   </div>
                                   
                                   {(q.type === "MCQ" || q.type === "MULTI_SELECT") && q.options && (
                                       <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -874,7 +908,9 @@ export default function QuestionManager({
               isLocked={isLoading || isUpdating}
               selectedAIQuestions={selectedAIQuestions}
               selectedSTexts={selectedSTexts}
+              existingGroups={groups}
               onToggleSelection={handleToggleSelection}
+              refreshSignal={refreshSignal}
           />
       ) : (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
@@ -1004,3 +1040,4 @@ export default function QuestionManager({
     </div>
   );
 }
+
