@@ -96,6 +96,10 @@ export default function QuestionManager({
   const [options, setOptions] = useState<string[]>(["", ""]);
   const [correctAnswers, setCorrectAnswers] = useState<string[]>([]);
   const [codeLanguage, setCodeLanguage] = useState("python");
+  const [starterCode, setStarterCode] = useState("");
+  const [publicTestCases, setPublicTestCases] = useState<{input: string, output: string}[]>([]);
+  const [hiddenTestCases, setHiddenTestCases] = useState<{input: string, output: string}[]>([]);
+  const [solution, setSolution] = useState("");
   const [points, setPoints] = useState<number>(10);
 
   // Randomization & Blueprint State
@@ -241,6 +245,10 @@ export default function QuestionManager({
     setOptions(["", ""]);
     setCorrectAnswers([]);
     setCodeLanguage("python");
+    setStarterCode("");
+    setPublicTestCases([]);
+    setHiddenTestCases([]);
+    setSolution("");
     setPoints(10);
     setIsAddingToGroup(null);
     setEditingId(null);
@@ -253,6 +261,10 @@ export default function QuestionManager({
     setOptions(q.options ?? ["", ""]);
     setCorrectAnswers(q.correctAnswers ?? []);
     setCodeLanguage(q.codeLanguage ?? "python");
+    setStarterCode(q.starterCode ?? "");
+    setPublicTestCases(q.publicTestCases ?? []);
+    setHiddenTestCases(q.hiddenTestCases ?? []);
+    setSolution(q.solution ?? "");
     setPoints(q.points ?? 10);
     setEditingId(q.id);
     setIsAddingToGroup(q.groupId);
@@ -295,7 +307,15 @@ export default function QuestionManager({
             correctAnswers: correctAnswers,
           }
         : {}),
-      ...(type === "CODE" ? { codeLanguage } : {}),
+      ...(type === "CODE" 
+        ? { 
+            codeLanguage,
+            starterCode: starterCode.trim(),
+            publicTestCases,
+            hiddenTestCases,
+            solution: solution.trim(),
+          } 
+        : {}),
       groupId: isAddingToGroup,
     };
 
@@ -559,17 +579,141 @@ export default function QuestionManager({
           )}
 
           {type === "CODE" && (
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-                Code Language (e.g., python, javascript, any)
-              </label>
-              <input
-                type="text"
-                value={codeLanguage}
-                onChange={(e) => setCodeLanguage(e.target.value)}
-                placeholder="python"
-                className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-              />
+            <div className="sm:col-span-2 space-y-4 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
+                    Code Language
+                  </label>
+                  <input
+                    type="text"
+                    value={codeLanguage}
+                    onChange={(e) => setCodeLanguage(e.target.value)}
+                    placeholder="e.g. python, javascript"
+                    className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
+                  Starter Code (Template for Candidate)
+                </label>
+                <textarea
+                  value={starterCode}
+                  onChange={(e) => setStarterCode(e.target.value)}
+                  rows={4}
+                  placeholder="def solution():\n    # your code here"
+                  className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                />
+              </div>
+
+              {/* Public Test Cases */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide">
+                    Public Test Cases (Sample Tests)
+                  </label>
+                  <button
+                    onClick={() => setPublicTestCases([...publicTestCases, { input: "", output: "" }])}
+                    className="text-[var(--color-primary)] hover:underline text-xs flex items-center gap-1"
+                  >
+                    <HiOutlinePlus className="w-3 h-3" /> Add Case
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {publicTestCases.map((tc, i) => (
+                    <div key={i} className="flex gap-2 items-start">
+                      <textarea
+                        placeholder="Input"
+                        value={tc.input}
+                        onChange={(e) => {
+                          const next = [...publicTestCases];
+                          next[i].input = e.target.value;
+                          setPublicTestCases(next);
+                        }}
+                        className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-2 py-1.5 text-xs font-mono resize-none h-16"
+                      />
+                      <textarea
+                        placeholder="Expected Output"
+                        value={tc.output}
+                        onChange={(e) => {
+                          const next = [...publicTestCases];
+                          next[i].output = e.target.value;
+                          setPublicTestCases(next);
+                        }}
+                        className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-2 py-1.5 text-xs font-mono resize-none h-16"
+                      />
+                      <button 
+                        onClick={() => setPublicTestCases(publicTestCases.filter((_, idx) => idx !== i))}
+                        className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500"
+                      >
+                        <HiOutlineTrash className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Hidden Test Cases */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide">
+                    Hidden Test Cases (Grading Engine Only)
+                  </label>
+                  <button
+                    onClick={() => setHiddenTestCases([...hiddenTestCases, { input: "", output: "" }])}
+                    className="text-[var(--color-primary)] hover:underline text-xs flex items-center gap-1"
+                  >
+                    <HiOutlinePlus className="w-3 h-3" /> Add Case
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {hiddenTestCases.map((tc, i) => (
+                    <div key={i} className="flex gap-2 items-start">
+                      <textarea
+                        placeholder="Input"
+                        value={tc.input}
+                        onChange={(e) => {
+                          const next = [...hiddenTestCases];
+                          next[i].input = e.target.value;
+                          setHiddenTestCases(next);
+                        }}
+                        className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-2 py-1.5 text-xs font-mono resize-none h-16"
+                      />
+                      <textarea
+                        placeholder="Expected Output"
+                        value={tc.output}
+                        onChange={(e) => {
+                          const next = [...hiddenTestCases];
+                          next[i].output = e.target.value;
+                          setHiddenTestCases(next);
+                        }}
+                        className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-2 py-1.5 text-xs font-mono resize-none h-16"
+                      />
+                      <button 
+                        onClick={() => setHiddenTestCases(hiddenTestCases.filter((_, idx) => idx !== i))}
+                        className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500"
+                      >
+                        <HiOutlineTrash className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
+                  Reference Solution (Hidden from Candidate)
+                </label>
+                <textarea
+                  value={solution}
+                  onChange={(e) => setSolution(e.target.value)}
+                  rows={4}
+                  placeholder="Full working solution code..."
+                  className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                />
+              </div>
             </div>
           )}
         </div>

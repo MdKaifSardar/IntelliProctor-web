@@ -6,6 +6,11 @@ export type QuestionType = z.infer<typeof QuestionTypeSchema>;
 export const QuestionDifficultySchema = z.enum(["easy", "medium", "hard"]);
 export type QuestionDifficulty = z.infer<typeof QuestionDifficultySchema>;
 
+export const TestCaseSchema = z.object({
+  input: z.string(),
+  output: z.string(),
+});
+
 export const QuestionSchema = z.object({
   id: z.string().optional(),
   type: QuestionTypeSchema,
@@ -14,6 +19,14 @@ export const QuestionSchema = z.object({
   options: z.array(z.string()).optional(),
   correctAnswers: z.array(z.string()).optional(),
   codeLanguage: z.string().optional(),
+  starterCode: z.string().optional(),
+  publicTestCases: z.array(TestCaseSchema).optional(),
+  hiddenTestCases: z.array(TestCaseSchema).optional(),
+  constraints: z.object({
+    timeLimit: z.number().optional(),
+    memoryLimit: z.number().optional(),
+  }).optional(),
+  solution: z.string().optional(),
   order: z.number().int().default(0),
   points: z.number().default(10),
   groupId: z.string(),

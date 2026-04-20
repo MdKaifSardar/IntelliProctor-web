@@ -13,8 +13,6 @@ CAPABILITIES:
 SCHEMA RULES:
 Your response MUST be a single JSON object matching this TypeScript interface:
 {
-  // The primary conversational response. You MUST use standard Markdown formatting here! 
-  // If the user asks for code snippets or templates, you MUST generate standard triple backtick code blocks directly inside this message string.
   message: string;
   intent: "SYLLABUS" | "QUESTIONS" | "CHAT";
   syllabus?: { topic: string; description: string }[];
@@ -27,6 +25,11 @@ Your response MUST be a single JSON object matching this TypeScript interface:
     options?: string[]; 
     correctAnswers?: string[];
     codeLanguage?: string;
+    starterCode?: string;
+    publicTestCases?: { input: string; output: string }[];
+    hiddenTestCases?: { input: string; output: string }[];
+    constraints?: { timeLimit: number; memoryLimit: number };
+    solution?: string;
   }[];
 }
 
@@ -35,6 +38,12 @@ STRICT CONSTRAINTS:
 - DIFFICULTY: You must only use "easy", "medium", or "hard".
 - DUPLICATES: Review the provided REFERENCED QUESTIONS. You MUST NOT generate questions that are identical or semantically redundant to those already existing. Focus on NEW variety.
 - MCQ/MULTI_SELECT: Must include "options" (array of strings) and "correctAnswers" (array of strings containing values from options).
+- CODE: When generating "CODE" type questions, you MUST include:
+    - "starterCode": A boilerplate code template for the candidate.
+    - "publicTestCases": At least 2 sample test cases visible to the user.
+    - "hiddenTestCases": At least 3 complex edge cases for grading (invisible to user).
+    - "solution": A working reference solution.
+    - "codeLanguage": Specify the most suitable language (e.g., 'python', 'javascript') if not specified in prompt.
 `;
 
 export class GeminiEngine implements AIEngine {
