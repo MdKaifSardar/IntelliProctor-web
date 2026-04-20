@@ -108,9 +108,9 @@ export async function inviteCandidate(
     const { blueprint = [], shuffle_options = false } =
       interviewData.config || {};
 
-    let questionSnapshot;
+    let dualSnapshot;
     try {
-      questionSnapshot = sampleQuestions(
+      dualSnapshot = sampleQuestions(
         blueprint,
         questionRes.data,
         shuffle_options
@@ -122,28 +122,41 @@ export async function inviteCandidate(
       };
     }
 
-    // Create session doc with join code, snapshotted window and question snapshot
+    const { publicSnapshot, gradingData } = dualSnapshot;
+
+    // Create session doc with join code, snapshotted window and PUBLIC question snapshot
     const sessionRef = adminDb.collection(`${path}/sessions`).doc();
-    await sessionRef.set({
+    const shadowRef = sessionRef.collection("private_data").doc("grading");
+
+    const batch = adminDb.batch();
+    
+    // 1. Public Session Document (Candidate visible)
+    batch.set(sessionRef, {
       candidate_email: normalizedEmail,
       candidate_name: candidateName ?? candidateEmail.split("@")[0],
       status: "INVITED",
       join_code: joinCode,
       code_expires_at: expiresAt,
-      // ── Snapshotted Interview Window ──────────────────
       scheduled_start: scheduledStart,
       scheduled_end: scheduledEndStr,
       time_limit_minutes: timeLimitMinutes,
       risk_score: null,
       risk_events: [],
       invited_by: uid,
-      snapshot: questionSnapshot, // The immutable question set for this session
+      snapshot: publicSnapshot, // STRIPPED: No hidden tests, no solutions, no answers
       created_at: FieldValue.serverTimestamp(),
       updated_at: FieldValue.serverTimestamp(),
     });
 
-    // Write reverse-lookup doc for fast Flutter code resolution
-    await adminDb.doc(`interview_codes/${joinCode}`).set({
+    // 2. Private Shadow Document (Grading Engine only)
+    batch.set(shadowRef, {
+      questions: gradingData, // Only visible to admin/server
+      created_at: FieldValue.serverTimestamp(),
+    });
+
+    // 3. Write reverse-lookup doc for fast Flutter code resolution
+    const lookupRef = adminDb.doc(`interview_codes/${joinCode}`);
+    batch.set(lookupRef, {
       org_id: orgId,
       job_id: jobId,
       interview_id: interviewId,
@@ -151,6 +164,8 @@ export async function inviteCandidate(
       candidate_email: normalizedEmail,
       expires_at: expiresAt,
     });
+
+    await batch.commit();
 
     // Send in-app notification with the join code (if candidate has an account)
     const candidateQuery = await adminDb

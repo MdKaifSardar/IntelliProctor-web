@@ -1,72 +1,103 @@
 import { Question } from "@/lib/models/question";
 import { BlueprintRule } from "@/lib/actions/interview/actions";
 
+export interface DualSnapshot {
+  publicSnapshot: any[];
+  gradingData: Record<string, {
+    correctAnswers?: string[];
+    hiddenTestCases?: any[];
+    solution?: string;
+  }>;
+}
+
 /**
- * Samples questions based on a blueprint.
- * Throws an error if any blueprint rule cannot be satisfied.
+ * Samples questions based on a blueprint and returns a dual snapshot:
+ * 1. publicSnapshot: Safe for client-side (no hidden tests, no answers).
+ * 2. gradingData: Sensitive data for server-side evaluation only.
  */
 export function sampleQuestions(
   blueprint: BlueprintRule[],
   availableQuestions: Question[],
   shuffleOptions: boolean = false
-): any[] {
-  // If no blueprint, return all questions in their original order (fallback)
-  if (!blueprint || blueprint.length === 0) {
-    return availableQuestions.map((q) => prepareSnapshot(q, shuffleOptions));
-  }
-
-  const result: any[] = [];
+): DualSnapshot {
+  const result: Question[] = [];
   
-  // Group available questions for fast lookup
-  const pools: Record<string, Question[]> = availableQuestions.reduce((acc, q) => {
-    const gid = q.groupId || "untagged";
-    if (!acc[gid]) acc[gid] = [];
-    acc[gid].push(q);
-    return acc;
-  }, {} as Record<string, Question[]>);
+  if (!blueprint || blueprint.length === 0) {
+    result.push(...availableQuestions);
+  } else {
+    // Group available questions for fast lookup
+    const pools: Record<string, Question[]> = availableQuestions.reduce((acc, q) => {
+      const gid = q.groupId || "untagged";
+      if (!acc[gid]) acc[gid] = [];
+      acc[gid].push(q);
+      return acc;
+    }, {} as Record<string, Question[]>);
 
-  // Process each blueprint rule
-  for (const rule of blueprint) {
-    const pool = pools[rule.groupId] || [];
-    
-    if (pool.length < rule.count) {
-      const groupName = rule.groupId === "" ? "Untagged Questions" : rule.groupId;
-      throw new Error(
-        `Insufficient questions in group "${groupName}". Required: ${rule.count}, Available: ${pool.length}`
-      );
+    // Process each blueprint rule
+    for (const rule of blueprint) {
+      const pool = pools[rule.groupId] || [];
+      
+      if (pool.length < rule.count) {
+        const groupName = rule.groupId === "" ? "Untagged Questions" : rule.groupId;
+        throw new Error(
+          `Insufficient questions in group "${groupName}". Required: ${rule.count}, Available: ${pool.length}`
+        );
+      }
+
+      // Shuffle the pool and pick 'count' questions
+      const shuffledPool = [...pool].sort(() => Math.random() - 0.5);
+      const selected = shuffledPool.slice(0, rule.count);
+      result.push(...selected);
     }
-
-    // Shuffle the pool and pick 'count' questions
-    const shuffledPool = [...pool].sort(() => Math.random() - 0.5);
-    const selected = shuffledPool.slice(0, rule.count);
-    
-    result.push(...selected);
   }
 
-  // Final preparation of snapshot (including option shuffling if enabled)
-  return result.map((q) => prepareSnapshot(q, shuffleOptions));
+  // Final preparation of dual snapshot
+  const publicSnapshot: any[] = [];
+  const gradingData: Record<string, any> = {};
+
+  for (const q of result) {
+    const { publicData, sensitiveData } = prepareSnapshot(q, shuffleOptions);
+    publicSnapshot.push(publicData);
+    gradingData[q.id] = sensitiveData;
+  }
+
+  return { publicSnapshot, gradingData };
 }
 
 /**
- * Prepares a question for snapshotting, optionally shuffling options.
+ * Splits a question into public and sensitive components.
  */
-function prepareSnapshot(q: Question, shuffleOptions: boolean): any {
-  // Strictly destructure and exclude correctAnswers to prevent security leakage,
-  // and exclude metadata like groupId, difficulty, order to optimize bandwidth payload.
-  const { correctAnswers, groupId, difficulty, order, ...safeQuestionData } = q as any;
+function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: any, sensitiveData: any } {
+  const { 
+    id,
+    correctAnswers, 
+    hiddenTestCases, 
+    solution,
+    groupId, 
+    difficulty, 
+    order, 
+    ...safeQuestionData 
+  } = q as any;
   
-  const snapshot = { ...safeQuestionData };
+  const publicSnapshot = { id, ...safeQuestionData };
 
-  if (shuffleOptions && snapshot.options && snapshot.options.length > 0) {
-    // Shuffle options
-    const shuffled = [...snapshot.options].sort(() => Math.random() - 0.5);
-    snapshot.options = shuffled;
+  if (shuffleOptions && publicSnapshot.options && publicSnapshot.options.length > 0) {
+    publicSnapshot.options = [...publicSnapshot.options].sort(() => Math.random() - 0.5);
   }
 
-  // Firestore natively crashes on `undefined` values. Forcefully strip them from memory.
-  const cleanSnapshot = Object.fromEntries(
-    Object.entries(snapshot).filter(([_, v]) => v !== undefined)
+  // Public data: Visible to the proctor/student
+  const publicData = Object.fromEntries(
+    Object.entries(publicSnapshot).filter(([_, v]) => v !== undefined)
   );
 
-  return cleanSnapshot;
+  // Sensitive data: For grading engine only
+  const sensitiveData = Object.fromEntries(
+    Object.entries({
+      correctAnswers,
+      hiddenTestCases,
+      solution
+    }).filter(([_, v]) => v !== undefined)
+  );
+
+  return { publicData, sensitiveData };
 }
