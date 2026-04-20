@@ -15,6 +15,7 @@ import {
 import MessageBubble from "./MessageBubble";
 import SessionListing from "./SessionListing";
 import { Question } from "@/lib/models/question";
+import { QuestionGroup } from "@/lib/models/group";
 import QuestionTerminal from "./QuestionTerminal";
 import ConfirmModal from "../ConfirmModal";
 import { getQuestionSignature } from "@/lib/ai/utils/normalization";
@@ -45,12 +46,14 @@ interface CoPilotChatProps {
   jobId: string;
   interviewId: string;
   existingQuestions: Question[];
+  existingGroups: QuestionGroup[];
   onCommit: (proposedQuestions: any[]) => Promise<void>;
   isLocked: boolean;
   // Selection Props (Now parent-owned for better sync)
   selectedAIQuestions: any[];
   selectedSTexts: Set<string>;
   onToggleSelection: (q: any, isSelected: boolean) => void;
+  refreshSignal: number;
 }
 
 export default function CoPilotChat({ 
@@ -58,11 +61,13 @@ export default function CoPilotChat({
   jobId, 
   interviewId, 
   existingQuestions, 
+  existingGroups, 
   onCommit,
   isLocked,
   selectedAIQuestions,
   selectedSTexts,
-  onToggleSelection
+  onToggleSelection,
+  refreshSignal
 }: CoPilotChatProps) {
   const [sessions, setSessions] = useState<AIChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -109,8 +114,7 @@ export default function CoPilotChat({
  
    const [taggedGroupIds, setTaggedGroupIds] = useState<Set<string>>(new Set());
    const [taggedQuestionIds, setTaggedQuestionIds] = useState<Set<string>>(new Set());
-  const [groups, setGroups] = useState<any[]>([]);
-  const [questions, setQuestions] = useState<Question[]>([]);
+
 
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -136,15 +140,11 @@ export default function CoPilotChat({
   const activeSession = sessions.find(s => s.id === activeSessionId);
 
 
-  // 1. Initial Load: Sessions & Context Lookups
+  // 1. Initial Load: Sessions
   useEffect(() => {
     async function initCoPilot() {
       setIsSidebarLoading(true);
-      const [sRes, gRes, qRes] = await Promise.all([
-        listAIChatSessions(orgId, jobId, interviewId),
-        import("@/lib/actions/questionGroup/actions").then(m => m.listGroups(orgId, jobId, interviewId)),
-        import("@/lib/actions/question/actions").then(m => m.listQuestions(orgId, jobId, interviewId))
-      ]);
+      const sRes = await listAIChatSessions(orgId, jobId, interviewId);
       
       if (sRes.success && sRes.data) {
         setSessions(sRes.data);
@@ -159,9 +159,6 @@ export default function CoPilotChat({
           setActiveSessionId(sRes.data[0].id);
         }
       }
-
-      if (gRes.success && gRes.data) setGroups(gRes.data);
-      if (qRes.success && qRes.data) setQuestions(qRes.data);
 
       setIsSidebarLoading(false);
       setIsInitialLoading(false);
@@ -328,10 +325,10 @@ export default function CoPilotChat({
     // Construct local references for optimistic rendering
     const localRefs: { type: "GROUP" | "QUESTION"; id: string; label: string }[] = [];
     currentGroupRefs.forEach(gid => {
-        localRefs.push({ type: "GROUP", id: gid, label: groups.find(g => g.id === gid)?.name || "Unnamed Group" });
+        localRefs.push({ type: "GROUP", id: gid, label: existingGroups.find(g => g.id === gid)?.name || "Unnamed Group" });
     });
     currentQuestionRefs.forEach(qid => {
-        const q = questions.find(item => item.id === qid);
+        const q = existingQuestions.find(item => item.id === qid);
         if (q && !currentGroupRefs.includes(q.groupId || "")) { // same logic as input box
              localRefs.push({ type: "QUESTION", id: qid, label: q.text.substring(0, 50) + (q.text.length > 50 ? "..." : "") });
         }
@@ -722,7 +719,7 @@ export default function CoPilotChat({
                         {Array.from(taggedGroupIds).map(gid => (
                           <div key={gid} className="px-2 py-1 rounded-lg bg-indigo-500 text-white text-[9px] font-bold flex items-center gap-1.5 shadow-sm">
                              <HiOutlineTag className="w-3 h-3" />
-                             {groups.find(g => g.id === gid)?.name || "Target Group"}
+                             {existingGroups.find(g => g.id === gid)?.name || "Target Group"}
                              <button onClick={() => {
                                setTaggedGroupIds(prev => {
                                  const next = new Set(prev);
@@ -735,12 +732,12 @@ export default function CoPilotChat({
                           </div>
                         ))}
                         {Array.from(taggedQuestionIds).filter(qid => {
-                          const q = questions.find(item => item.id === qid);
+                          const q = existingQuestions.find(item => item.id === qid);
                           return !taggedGroupIds.has(q?.groupId || "");
                         }).map(qid => (
                           <div key={qid} className="px-2 py-1 rounded-lg bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] text-[9px] font-bold flex items-center gap-1.5 shadow-sm">
                              <HiOutlineCode className="w-3 h-3" />
-                             {questions.find(q => q.id === qid)?.text || "Target Question"}
+                             {existingQuestions.find(q => q.id === qid)?.text || "Target Question"}
                              <button onClick={() => {
                                setTaggedQuestionIds(prev => {
                                  const next = new Set(prev);
@@ -877,6 +874,7 @@ export default function CoPilotChat({
                   return next;
                 });
               }}
+              refreshSignal={refreshSignal}
             />
           </div>
           <div className="p-4 bg-[var(--color-bg-secondary)] border-t border-[var(--color-border)]">
@@ -915,3 +913,4 @@ export default function CoPilotChat({
     </div>
   );
 }
+

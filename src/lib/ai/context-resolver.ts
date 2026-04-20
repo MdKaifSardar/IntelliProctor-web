@@ -108,7 +108,6 @@ export async function fetchContextData(
               text: q.text,
               type: q.type,
               difficulty: q.difficulty,
-              options: q.options,
               groupName: hydratedGroupName,
             });
           })
