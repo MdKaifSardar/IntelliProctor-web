@@ -820,7 +820,7 @@ export default function QuestionManager({
                                       )}
                                       <span className="text-[10px] bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 text-[var(--color-text-secondary)] ml-auto sm:ml-0 font-bold">{q.points} pt</span>
                                   </div>
-                                  <div className="text-sm font-medium text-[var(--color-text)] prose prose-sm dark:prose-invert max-w-none">
+                                  <div className="text-sm font-medium text-[var(--color-text)] prose [&_p]:text-sm dark:prose-invert max-w-none min-w-0">
                                       <ReactMarkdown 
                                         remarkPlugins={[remarkGfm]}
                                         components={{
@@ -832,6 +832,7 @@ export default function QuestionManager({
                                                 language={match[1]}
                                                 PreTag="div"
                                                 className="rounded-lg shadow-sm my-2"
+                                                customStyle={{ maxWidth: '100%', overflowX: 'auto' }}
                                                 {...props}
                                               >
                                                 {String(children).replace(/\n$/, "")}
@@ -861,7 +862,34 @@ export default function QuestionManager({
                                                     : "bg-[var(--color-bg-secondary)] border-[var(--color-border)] text-[var(--color-text-secondary)]"
                                                 }`}
                                               >
-                                                {opt}
+                                                <div className="text-sm prose dark:prose-invert max-w-none min-w-0 [&_p]:text-sm [&_p]:m-0">
+                                                  <ReactMarkdown 
+                                                    remarkPlugins={[remarkGfm]}
+                                                    components={{
+                                                      code({node, inline, className, children, ref, ...props}: any) {
+                                                        const match = /language-(\w+)/.exec(className || "");
+                                                        return !inline && match ? (
+                                                          <SyntaxHighlighter
+                                                            style={vscDarkPlus as any}
+                                                            language={match[1]}
+                                                            PreTag="div"
+                                                            className="rounded-md shadow-sm my-1"
+                                                            customStyle={{ maxWidth: '100%', overflowX: 'auto' }}
+                                                            {...props}
+                                                          >
+                                                            {String(children).replace(/\n$/, "")}
+                                                          </SyntaxHighlighter>
+                                                        ) : (
+                                                          <code className="bg-indigo-500/10 px-1 py-0.5 rounded text-indigo-500 font-mono text-[10px]" {...props}>
+                                                            {children}
+                                                          </code>
+                                                        );
+                                                      }
+                                                    }}
+                                                  >
+                                                    {opt}
+                                                  </ReactMarkdown>
+                                                </div>
                                               </div>
                                           );
                                           })}
@@ -1040,4 +1068,5 @@ export default function QuestionManager({
     </div>
   );
 }
+
 

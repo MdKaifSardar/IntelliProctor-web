@@ -91,8 +91,8 @@ export default function ReviewOverlay({
                                   <ReactMarkdown
                                     remarkPlugins={[remarkGfm]}
                                     components={{
-                                      p: ({ node, ...props }) => <p className="mb-0" {...props} />,
-                                      code({ node, inline, className, children, ...props }: any) {
+                                      p: ({ node, ...props }) => <p className="mb-0 text-[10px]" {...props} />,
+                                      code({ node, inline, className, children, ref, ...props }: any) {
                                         const match = /language-(\w+)/.exec(className || '');
                                         return !inline ? (
                                           <div className="rounded-lg overflow-hidden my-2 border border-[var(--color-border)] shadow-sm">
@@ -100,7 +100,7 @@ export default function ReviewOverlay({
                                               style={vscDarkPlus}
                                               language={match ? match[1] : 'text'}
                                               PreTag="div"
-                                              customStyle={{ margin: 0, padding: '0.75rem', background: 'var(--color-bg-secondary)', fontSize: '10px' }}
+                                              customStyle={{ margin: 0, padding: '0.75rem', background: 'var(--color-bg-secondary)', fontSize: '10px', maxWidth: '100%', overflowX: 'auto' }}
                                               {...props}
                                             >
                                               {String(children).replace(/\n$/, '')}
@@ -128,7 +128,34 @@ export default function ReviewOverlay({
                                           <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 ${isCorrect ? 'bg-emerald-500 text-white shadow-sm' : 'border border-[var(--color-border)] bg-[var(--color-bg-secondary)]'}`}>
                                             {isCorrect && <HiOutlineCheck className="w-2.5 h-2.5 stroke-[3]" />}
                                           </div>
-                                          <span className={`text-[10px] ${isCorrect ? 'text-emerald-600 font-bold' : 'text-[var(--color-text-secondary)] font-medium'}`}>{opt}</span>
+                                          <div className={`prose prose-invert max-w-none flex-1 min-w-0 -mt-0.5 text-[10px] ${isCorrect ? 'text-emerald-600 font-bold' : 'text-[var(--color-text-secondary)] font-medium'} [&_p]:text-[10px] [&_p]:m-0`}>
+                                            <ReactMarkdown 
+                                              remarkPlugins={[remarkGfm]}
+                                              components={{
+                                                code({node, inline, className, children, ref, ...props}: any) {
+                                                  const match = /language-(\w+)/.exec(className || '');
+                                                  return !inline && match ? (
+                                                    <SyntaxHighlighter
+                                                      style={vscDarkPlus as any}
+                                                      language={match[1]}
+                                                      PreTag="div"
+                                                      className="rounded-lg shadow-sm my-1"
+                                                      customStyle={{ fontSize: '10px', maxWidth: '100%', overflowX: 'auto' }}
+                                                      {...props}
+                                                    >
+                                                      {String(children).replace(/\n$/, '')}
+                                                    </SyntaxHighlighter>
+                                                  ) : (
+                                                    <code className="bg-emerald-500/10 px-1 py-0.5 rounded text-emerald-600 font-mono text-[9px]" {...props}>
+                                                      {children}
+                                                    </code>
+                                                  )
+                                                }
+                                              }}
+                                            >
+                                              {opt}
+                                            </ReactMarkdown>
+                                          </div>
                                         </div>
                                       );
                                     })}
@@ -175,8 +202,8 @@ export default function ReviewOverlay({
                                   <ReactMarkdown
                                     remarkPlugins={[remarkGfm]}
                                     components={{
-                                      p: ({ node, ...props }) => <p className="mb-0" {...props} />,
-                                      code({ node, inline, className, children, ...props }: any) {
+                                      p: ({ node, ...props }) => <p className="mb-0 text-[10px]" {...props} />,
+                                      code({ node, inline, className, children, ref, ...props }: any) {
                                         const match = /language-(\w+)/.exec(className || '');
                                         return !inline ? (
                                           <div className="rounded-lg overflow-hidden my-2 border border-[var(--color-border)] shadow-sm">
@@ -184,7 +211,7 @@ export default function ReviewOverlay({
                                               style={vscDarkPlus}
                                               language={match ? match[1] : 'text'}
                                               PreTag="div"
-                                              customStyle={{ margin: 0, padding: '0.75rem', background: 'var(--color-bg-secondary)', fontSize: '10px' }}
+                                              customStyle={{ margin: 0, padding: '0.75rem', background: 'var(--color-bg-secondary)', fontSize: '10px', maxWidth: '100%', overflowX: 'auto' }}
                                               {...props}
                                             >
                                               {String(children).replace(/\n$/, '')}
@@ -212,7 +239,34 @@ export default function ReviewOverlay({
                                           <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 ${isCorrect ? 'bg-emerald-500 text-white shadow-sm' : 'border border-[var(--color-border)] bg-[var(--color-bg-secondary)]'}`}>
                                             {isCorrect && <HiOutlineCheck className="w-2.5 h-2.5 stroke-[3]" />}
                                           </div>
-                                          <span className={`text-[10px] ${isCorrect ? 'text-emerald-600 font-bold' : 'text-[var(--color-text-secondary)] font-medium'}`}>{opt}</span>
+                                          <div className={`prose prose-invert max-w-none flex-1 min-w-0 -mt-0.5 text-[10px] ${isCorrect ? 'text-emerald-600 font-bold' : 'text-[var(--color-text-secondary)] font-medium'} [&_p]:text-[10px] [&_p]:m-0`}>
+                                            <ReactMarkdown 
+                                              remarkPlugins={[remarkGfm]}
+                                              components={{
+                                                code({node, inline, className, children, ref, ...props}: any) {
+                                                  const match = /language-(\w+)/.exec(className || '');
+                                                  return !inline && match ? (
+                                                    <SyntaxHighlighter
+                                                      style={vscDarkPlus as any}
+                                                      language={match[1]}
+                                                      PreTag="div"
+                                                      className="rounded-lg shadow-sm my-1"
+                                                      customStyle={{ fontSize: '10px', maxWidth: '100%', overflowX: 'auto' }}
+                                                      {...props}
+                                                    >
+                                                      {String(children).replace(/\n$/, '')}
+                                                    </SyntaxHighlighter>
+                                                  ) : (
+                                                    <code className="bg-emerald-500/10 px-1 py-0.5 rounded text-emerald-600 font-mono text-[9px]" {...props}>
+                                                      {children}
+                                                    </code>
+                                                  )
+                                                }
+                                              }}
+                                            >
+                                              {opt}
+                                            </ReactMarkdown>
+                                          </div>
                                         </div>
                                       );
                                     })}

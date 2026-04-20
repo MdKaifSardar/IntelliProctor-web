@@ -110,7 +110,7 @@ export default function QuestionTerminal({
                 <HiOutlineViewGrid className="w-4 h-4 text-indigo-500" />
             </div>
             <div>
-                <h4 className="text-xs font-bold uppercase tracking-tight">Question Bank</h4>
+                <h4 className="text-xs font-bold uppercase tracking-tight text-[var(--color-text)]">Question Bank</h4>
                 <p className="text-[9px] text-[var(--color-text-secondary)] font-medium">Tag to guide the AI</p>
             </div>
         </div>
@@ -145,7 +145,7 @@ export default function QuestionTerminal({
                 </div>
 
                 <div className="flex-1 min-width-0">
-                  <p className="text-[11px] font-bold truncate leading-tight">{group.name}</p>
+                  <p className="text-[11px] font-bold truncate leading-tight text-[var(--color-text)]">{group.name}</p>
                   <p className="text-[9px] text-[var(--color-text-secondary)] font-medium mt-0.5">{groupQuestions.length} Questions</p>
                 </div>
 
@@ -209,7 +209,8 @@ export default function QuestionTerminal({
                                                             style={vscDarkPlus as any}
                                                             language={match[1]}
                                                             PreTag="div"
-                                                            className="rounded-lg shadow-sm my-2 text-[10px]"
+                                                            className="rounded-lg shadow-sm my-2"
+                                                            customStyle={{ fontSize: '10px', maxWidth: '100%', overflowX: 'auto' }}
                                                             {...props}
                                                         >
                                                             {String(children).replace(/\n$/, '')}
@@ -253,7 +254,34 @@ export default function QuestionTerminal({
                                                             : "bg-[var(--color-bg-secondary)] border-[var(--color-border)] text-[var(--color-text-secondary)]"
                                                         }`}
                                                     >
-                                                        {opt}
+                                                    <div className="text-[10px] prose dark:prose-invert max-w-none min-w-0 [&_p]:text-[10px] [&_p]:m-0">
+                                                        <ReactMarkdown 
+                                                            remarkPlugins={[remarkGfm]}
+                                                            components={{
+                                                                code({node, inline, className, children, ref, ...props}: any) {
+                                                                    const match = /language-(\w+)/.exec(className || '');
+                                                                    return !inline && match ? (
+                                                                        <SyntaxHighlighter
+                                                                            style={vscDarkPlus as any}
+                                                                            language={match[1]}
+                                                                            PreTag="div"
+                                                                            className="rounded-lg shadow-sm my-1"
+                                                                            customStyle={{ fontSize: '10px', maxWidth: '100%', overflowX: 'auto' }}
+                                                                            {...props}
+                                                                        >
+                                                                            {String(children).replace(/\n$/, '')}
+                                                                        </SyntaxHighlighter>
+                                                                    ) : (
+                                                                        <code className="bg-indigo-500/10 px-1 py-0.5 rounded text-indigo-500 font-mono text-[9px]" {...props}>
+                                                                            {children}
+                                                                        </code>
+                                                                    )
+                                                                }
+                                                            }}
+                                                        >
+                                                            {opt}
+                                                        </ReactMarkdown>
+                                                    </div>
                                                     </div>
                                                 );
                                             })}

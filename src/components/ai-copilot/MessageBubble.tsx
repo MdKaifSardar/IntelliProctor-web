@@ -158,7 +158,7 @@ const MessageBubble = memo(function MessageBubble({
                                         style={vscDarkPlus}
                                         language={match ? match[1] : 'text'}
                                         PreTag="div"
-                                        customStyle={{ margin: 0, padding: '0.75rem', background: 'var(--color-bg-secondary)', fontSize: '10px' }}
+                                        customStyle={{ margin: 0, padding: '0.75rem', background: 'var(--color-bg-secondary)', fontSize: '10px', maxWidth: '100%', overflowX: 'auto' }}
                                         {...props}
                                       >
                                         {String(children).replace(/\n$/, '')}
@@ -188,7 +188,34 @@ const MessageBubble = memo(function MessageBubble({
                                         <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 ${isCorrect ? 'bg-emerald-500 text-white' : 'border border-[var(--color-border)]'}`}>
                                             {isCorrect && <HiOutlineCheck className="w-2 h-2 stroke-[3]" />}
                                         </div>
-                                        <span className={`text-[10px] ${isCorrect ? 'text-emerald-600 font-bold' : 'text-[var(--color-text-secondary)]'}`}>{opt}</span>
+                                        <div className={`text-[10px] prose prose-invert max-w-none flex-1 min-w-0 -mt-0.5 ${isCorrect ? 'text-emerald-600 font-bold' : 'text-[var(--color-text-secondary)]'} [&_p]:text-[10px] [&_p]:m-0`}>
+                                            <ReactMarkdown 
+                                                remarkPlugins={[remarkGfm]}
+                                                components={{
+                                                    code({node, inline, className, children, ref, ...props}: any) {
+                                                        const match = /language-(\w+)/.exec(className || '');
+                                                        return !inline && match ? (
+                                                            <SyntaxHighlighter
+                                                                style={vscDarkPlus as any}
+                                                                language={match[1]}
+                                                                PreTag="div"
+                                                                className="rounded-lg shadow-sm my-1"
+                                                                customStyle={{ fontSize: '10px', maxWidth: '100%', overflowX: 'auto' }}
+                                                                {...props}
+                                                              >
+                                                                {String(children).replace(/\n$/, '')}
+                                                              </SyntaxHighlighter>
+                                                        ) : (
+                                                            <code className="bg-emerald-500/10 px-1 py-0.5 rounded text-emerald-600 font-mono text-[9px]" {...props}>
+                                                                {children}
+                                                            </code>
+                                                        )
+                                                    }
+                                                }}
+                                            >
+                                                {opt}
+                                            </ReactMarkdown>
+                                        </div>
                                     </div>
                                 );
                             })}
