@@ -290,7 +290,7 @@ export default function QuestionTerminal({
                                     {q.type === "CODE" && (
                                         <div className="flex items-center gap-2 mt-1">
                                             <HiOutlineLightningBolt className="w-3 h-3 text-amber-500" />
-                                            <span className="text-[9px] font-bold text-[var(--color-text-secondary)]">Language: {q.codeLanguage}</span>
+                                            <span className="text-[9px] font-bold text-[var(--color-text-secondary)]">Languages: {q.languages?.join(", ")}</span>
                                         </div>
                                     )}
                                     <div className="mt-3 flex items-center justify-between">

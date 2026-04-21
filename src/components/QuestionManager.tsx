@@ -53,6 +53,14 @@ const diffColors: Record<QuestionDifficulty, string> = {
   hard: "bg-red-500/10 text-red-600 border-red-500/20"
 };
 
+const SUPPORTED_LANGUAGES = [
+  { id: "cpp", name: "C++" },
+  { id: "python", name: "Python" },
+  { id: "javascript", name: "JavaScript" },
+  { id: "java", name: "Java" },
+  { id: "go", name: "Go" },
+];
+
 export default function QuestionManager({
   orgId,
   jobId,
@@ -95,11 +103,12 @@ export default function QuestionManager({
   const [text, setText] = useState("");
   const [options, setOptions] = useState<string[]>(["", ""]);
   const [correctAnswers, setCorrectAnswers] = useState<string[]>([]);
-  const [codeLanguage, setCodeLanguage] = useState("python");
-  const [starterCode, setStarterCode] = useState("");
+  const [languages, setLanguages] = useState<string[]>(["cpp"]);
+  const [starterCodes, setStarterCodes] = useState<Record<string, string>>({});
+  const [solutions, setSolutions] = useState<Record<string, string>>({});
+  const [selectedEditingLang, setSelectedEditingLang] = useState("cpp");
   const [publicTestCases, setPublicTestCases] = useState<{input: string, output: string}[]>([]);
   const [hiddenTestCases, setHiddenTestCases] = useState<{input: string, output: string}[]>([]);
-  const [solution, setSolution] = useState("");
   const [points, setPoints] = useState<number>(10);
 
   // Randomization & Blueprint State
@@ -244,11 +253,12 @@ export default function QuestionManager({
     setText("");
     setOptions(["", ""]);
     setCorrectAnswers([]);
-    setCodeLanguage("python");
-    setStarterCode("");
+    setLanguages(["cpp"]);
+    setStarterCodes({});
+    setSolutions({});
+    setSelectedEditingLang("cpp");
     setPublicTestCases([]);
     setHiddenTestCases([]);
-    setSolution("");
     setPoints(10);
     setIsAddingToGroup(null);
     setEditingId(null);
@@ -260,11 +270,12 @@ export default function QuestionManager({
     setText(q.text);
     setOptions(q.options ?? ["", ""]);
     setCorrectAnswers(q.correctAnswers ?? []);
-    setCodeLanguage(q.codeLanguage ?? "python");
-    setStarterCode(q.starterCode ?? "");
+    setLanguages(q.languages ?? ["cpp"]);
+    setStarterCodes(q.starterCodes ?? {});
+    setSolutions(q.solutions ?? {});
+    setSelectedEditingLang(q.languages?.[0] ?? "cpp");
     setPublicTestCases(q.publicTestCases ?? []);
     setHiddenTestCases(q.hiddenTestCases ?? []);
-    setSolution(q.solution ?? "");
     setPoints(q.points ?? 10);
     setEditingId(q.id);
     setIsAddingToGroup(q.groupId);
@@ -293,6 +304,20 @@ export default function QuestionManager({
       }
     }
 
+    if (type === "CODE") {
+      if (!languages || languages.length === 0) {
+        toast.error("At least one coding language must be selected");
+        return;
+      }
+      for (const lang of languages) {
+        if (!starterCodes[lang]?.trim()) {
+           toast.error(`Please provide starter code for ${lang}`);
+           setSelectedEditingLang(lang);
+           return;
+        }
+      }
+    }
+
     const payload: Omit<Question, "id"> = {
       type,
       difficulty,
@@ -309,11 +334,15 @@ export default function QuestionManager({
         : {}),
       ...(type === "CODE" 
         ? { 
-            codeLanguage,
-            starterCode: starterCode.trim(),
+            languages,
+            starterCodes: Object.fromEntries(
+              Object.entries(starterCodes).filter(([lang]) => languages.includes(lang))
+            ),
+            solutions: Object.fromEntries(
+              Object.entries(solutions).filter(([lang]) => languages.includes(lang))
+            ),
             publicTestCases,
             hiddenTestCases,
-            solution: solution.trim(),
           } 
         : {}),
       groupId: isAddingToGroup,
@@ -580,33 +609,91 @@ export default function QuestionManager({
 
           {type === "CODE" && (
             <div className="sm:col-span-2 space-y-4 pt-2">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-                    Code Language
-                  </label>
-                  <input
-                    type="text"
-                    value={codeLanguage}
-                    onChange={(e) => setCodeLanguage(e.target.value)}
-                    placeholder="e.g. python, javascript"
-                    className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-                  />
+              <div>
+                <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-2 uppercase tracking-wide">
+                  Enabled Languages
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {SUPPORTED_LANGUAGES.map((lang) => {
+                    const isSelected = languages.includes(lang.id);
+                    return (
+                      <button
+                        key={lang.id}
+                        type="button"
+                        onClick={() => {
+                          setLanguages(prev => 
+                            isSelected 
+                              ? prev.filter(l => l !== lang.id)
+                              : [...prev, lang.id]
+                          );
+                          // Auto-select the first available if current is removed
+                          if (isSelected && selectedEditingLang === lang.id) {
+                            setSelectedEditingLang(languages.find(l => l !== lang.id) || "cpp");
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                          isSelected
+                            ? "bg-[var(--color-primary)] border-[var(--color-primary)] text-white shadow-sm"
+                            : "bg-[var(--color-bg-secondary)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-gray-400"
+                        }`}
+                      >
+                        {lang.name}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-                  Starter Code (Template for Candidate)
-                </label>
-                <textarea
-                  value={starterCode}
-                  onChange={(e) => setStarterCode(e.target.value)}
-                  rows={4}
-                  placeholder="def solution():\n    # your code here"
-                  className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-                />
-              </div>
+              {languages.length > 0 && (
+                <div className="space-y-4 animate-in slide-in-from-top-2 duration-200">
+                  <div className="flex border-b border-[var(--color-border)]">
+                    {SUPPORTED_LANGUAGES.filter(l => languages.includes(l.id)).map((lang) => (
+                      <button
+                        key={lang.id}
+                        type="button"
+                        onClick={() => setSelectedEditingLang(lang.id)}
+                        className={`px-4 py-2 text-xs font-semibold transition-colors relative ${
+                          selectedEditingLang === lang.id
+                            ? "text-[var(--color-text)]"
+                            : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                        }`}
+                      >
+                        {lang.name}
+                        {selectedEditingLang === lang.id && (
+                          <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--color-primary)]" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
+                        Starter Code ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
+                      </label>
+                      <textarea
+                        value={starterCodes[selectedEditingLang] || ""}
+                        onChange={(e) => setStarterCodes(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
+                        rows={6}
+                        placeholder={selectedEditingLang === "python" ? "def solution():\n  pass" : "void solution() {\n\n}"}
+                        className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
+                        Reference Solution ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
+                      </label>
+                      <textarea
+                        value={solutions[selectedEditingLang] || ""}
+                        onChange={(e) => setSolutions(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
+                        rows={6}
+                        placeholder="Complete working code..."
+                        className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Public Test Cases */}
               <div className="space-y-2">
@@ -702,18 +789,7 @@ export default function QuestionManager({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-                  Reference Solution (Hidden from Candidate)
-                </label>
-                <textarea
-                  value={solution}
-                  onChange={(e) => setSolution(e.target.value)}
-                  rows={4}
-                  placeholder="Full working solution code..."
-                  className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-                />
-              </div>
+
             </div>
           )}
         </div>
@@ -960,7 +1036,7 @@ export default function QuestionManager({
                                           {q.difficulty}
                                       </span>
                                       {q.type === "CODE" && (
-                                      <span className="text-[10px] text-[var(--color-text-secondary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 font-medium">L: {q.codeLanguage}</span>
+                                      <span className="text-[10px] text-[var(--color-text-secondary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 font-medium">L: {q.languages?.join(", ")}</span>
                                       )}
                                       <span className="text-[10px] bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 text-[var(--color-text-secondary)] ml-auto sm:ml-0 font-bold">{q.points} pt</span>
                                   </div>

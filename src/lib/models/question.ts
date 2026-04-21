@@ -18,19 +18,30 @@ export const QuestionSchema = z.object({
   text: z.string().min(1, "Question text cannot be empty"),
   options: z.array(z.string()).optional(),
   correctAnswers: z.array(z.string()).optional(),
-  codeLanguage: z.string().optional(),
-  starterCode: z.string().optional(),
+  languages: z.array(z.string()).optional(),
+  starterCodes: z.record(z.string(), z.string()).optional(),
   publicTestCases: z.array(TestCaseSchema).optional(),
   hiddenTestCases: z.array(TestCaseSchema).optional(),
   constraints: z.object({
     timeLimit: z.number().optional(),
     memoryLimit: z.number().optional(),
   }).optional(),
-  solution: z.string().optional(),
+  solutions: z.record(z.string(), z.string()).optional(),
   order: z.number().int().default(0),
   points: z.number().default(10),
   groupId: z.string(),
-});
+})
+  .superRefine((data, ctx) => {
+    if (data.type === "CODE") {
+      if (!data.languages || data.languages.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "At least one language must be selected for coding questions",
+          path: ["languages"],
+        });
+      }
+    }
+  });
 
 export type Question = Omit<z.infer<typeof QuestionSchema>, "id"> & { id: string };
 

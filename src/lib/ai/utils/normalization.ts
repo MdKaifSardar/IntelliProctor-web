@@ -88,5 +88,12 @@ export function validateAIQuestion(q: any): any {
     }
   }
 
+  // Coding specific validation
+  if (mappedType === "CODE") {
+    if (!q.languages || !Array.isArray(q.languages) || q.languages.length === 0) {
+      throw new Error(`Coding question "${q.text.substring(0, 20)}..." must have at least one language selected.`);
+    }
+  }
+
   return validated;
 }

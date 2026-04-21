@@ -47,8 +47,11 @@ export async function listQuestions(
           type: d.type,
           text: d.text,
           options: d.options,
-          correctAnswers: correctAnswers, // Stitched back for the admin UI
-          codeLanguage: d.codeLanguage,
+          correctAnswers: correctAnswers,
+          languages: d.languages,
+          starterCodes: d.starterCodes,
+          solutions: d.solutions,
+          publicTestCases: d.publicTestCases,
           order: d.order,
           points: d.points ?? 10,
           groupId: d.groupId || "",
@@ -80,6 +83,25 @@ export async function createQuestion(
       .doc();
 
     const { correctAnswers, ...restQuestionData } = question;
+
+    // Guardrail: Hard Scrub maps to ensure only enabled languages have data
+    if (restQuestionData.type === "CODE") {
+      if (!restQuestionData.languages || restQuestionData.languages.length === 0) {
+        throw new Error("At least one language must be selected for coding questions");
+      }
+      
+      const allowed = new Set(restQuestionData.languages);
+      if (restQuestionData.starterCodes) {
+        restQuestionData.starterCodes = Object.fromEntries(
+          Object.entries(restQuestionData.starterCodes).filter(([lang]) => allowed.has(lang))
+        );
+      }
+      if (restQuestionData.solutions) {
+        restQuestionData.solutions = Object.fromEntries(
+          Object.entries(restQuestionData.solutions).filter(([lang]) => allowed.has(lang))
+        );
+      }
+    }
 
     const cleanData = Object.fromEntries(
       Object.entries(restQuestionData).filter(([_, v]) => v !== undefined),
@@ -121,6 +143,28 @@ export async function updateQuestion(
     );
 
     const { correctAnswers, ...restQuestionData } = question;
+
+    // Guardrail: Hard Scrub for updates
+    if (restQuestionData.type === "CODE") {
+      // For updates, we check if languages is provided. If it is, it must not be empty.
+      if (restQuestionData.languages && restQuestionData.languages.length === 0) {
+        throw new Error("At least one language must be selected for coding questions");
+      }
+
+      if (restQuestionData.languages) {
+        const allowed = new Set(restQuestionData.languages);
+        if (restQuestionData.starterCodes) {
+          restQuestionData.starterCodes = Object.fromEntries(
+            Object.entries(restQuestionData.starterCodes).filter(([lang]) => allowed.has(lang))
+          );
+        }
+        if (restQuestionData.solutions) {
+          restQuestionData.solutions = Object.fromEntries(
+            Object.entries(restQuestionData.solutions).filter(([lang]) => allowed.has(lang))
+          );
+        }
+      }
+    }
 
     const updateData = Object.fromEntries(
       Object.entries(restQuestionData).filter(([_, v]) => v !== undefined),
