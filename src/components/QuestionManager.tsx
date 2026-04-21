@@ -12,7 +12,8 @@ import {
   HiOutlineCheck,
   HiOutlineX,
   HiOutlineCollection,
-  HiOutlineSparkles
+  HiOutlineSparkles,
+  HiOutlinePhotograph
 } from "react-icons/hi";
 import QuestionsSkeleton from "./ui/Skeleton/QuestionsSkeleton";
 import {
@@ -20,6 +21,7 @@ import {
   createQuestion,
   deleteQuestion,
   updateQuestion,
+  bulkCreateQuestionsAndGroups
 } from "@/lib/actions/question/actions";
 import { createGroup, deleteGroup, updateGroup } from "@/lib/actions/questionGroup/actions";
 import { Question, QuestionType, QuestionDifficulty } from "@/lib/models/question";
@@ -31,11 +33,10 @@ import {
 import ConfirmModal from "@/components/ConfirmModal";
 import CoPilotChat from "./ai-copilot/CoPilotChat";
 import ReviewOverlay from "./ai-copilot/ReviewOverlay";
-import { bulkCreateQuestionsAndGroups } from "@/lib/actions/question/actions";
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+
+// New specialized components for performance
+import QuestionItem from "./question-manager/QuestionItem";
+import QuestionForm from "./question-manager/QuestionForm";
 
 const EMPTY_QUESTIONS: Question[] = [];
 const EMPTY_GROUPS: QuestionGroup[] = [];
@@ -94,22 +95,9 @@ export default function QuestionManager({
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editGroupName, setEditGroupName] = useState("");
 
-  // Question Form State
+  // Question Form State (Now managed primarily via active IDs)
   const [isAddingToGroup, setIsAddingToGroup] = useState<string | null>(null); // groupId
   const [editingId, setEditingId] = useState<string | null>(null);
-
-  const [type, setType] = useState<QuestionType>("TEXT");
-  const [difficulty, setDifficulty] = useState<QuestionDifficulty>("medium");
-  const [text, setText] = useState("");
-  const [options, setOptions] = useState<string[]>(["", ""]);
-  const [correctAnswers, setCorrectAnswers] = useState<string[]>([]);
-  const [languages, setLanguages] = useState<string[]>(["cpp"]);
-  const [starterCodes, setStarterCodes] = useState<Record<string, string>>({});
-  const [solutions, setSolutions] = useState<Record<string, string>>({});
-  const [selectedEditingLang, setSelectedEditingLang] = useState("cpp");
-  const [publicTestCases, setPublicTestCases] = useState<{input: string, output: string}[]>([]);
-  const [hiddenTestCases, setHiddenTestCases] = useState<{input: string, output: string}[]>([]);
-  const [points, setPoints] = useState<number>(10);
 
   // Randomization & Blueprint State
   const [activeTab, setActiveTab] = useState<"questions" | "randomization">("questions");
@@ -248,106 +236,16 @@ export default function QuestionManager({
   }
 
   const resetForm = () => {
-    setType("TEXT");
-    setDifficulty("medium");
-    setText("");
-    setOptions(["", ""]);
-    setCorrectAnswers([]);
-    setLanguages(["cpp"]);
-    setStarterCodes({});
-    setSolutions({});
-    setSelectedEditingLang("cpp");
-    setPublicTestCases([]);
-    setHiddenTestCases([]);
-    setPoints(10);
     setIsAddingToGroup(null);
     setEditingId(null);
   };
 
   const handleEdit = (q: Question) => {
-    setType(q.type);
-    setDifficulty(q.difficulty ?? "medium");
-    setText(q.text);
-    setOptions(q.options ?? ["", ""]);
-    setCorrectAnswers(q.correctAnswers ?? []);
-    setLanguages(q.languages ?? ["cpp"]);
-    setStarterCodes(q.starterCodes ?? {});
-    setSolutions(q.solutions ?? {});
-    setSelectedEditingLang(q.languages?.[0] ?? "cpp");
-    setPublicTestCases(q.publicTestCases ?? []);
-    setHiddenTestCases(q.hiddenTestCases ?? []);
-    setPoints(q.points ?? 10);
-    setEditingId(q.id);
     setIsAddingToGroup(q.groupId);
+    setEditingId(q.id);
   };
 
-  const handleSaveQuestion = async () => {
-    if (!text.trim()) {
-      toast.error("Question text is required");
-      return;
-    }
-
-    if (!isAddingToGroup) {
-      toast.error("Group ID is required");
-      return;
-    }
-
-    if (type === "MCQ" || type === "MULTI_SELECT") {
-      const validOptions = options.filter((o) => o.trim() !== "");
-      if (validOptions.length < 2) {
-        toast.error("At least two valid options are required");
-        return;
-      }
-      if (correctAnswers.length === 0) {
-        toast.error("At least one correct answer must be selected");
-        return;
-      }
-    }
-
-    if (type === "CODE") {
-      if (!languages || languages.length === 0) {
-        toast.error("At least one coding language must be selected");
-        return;
-      }
-      for (const lang of languages) {
-        if (!starterCodes[lang]?.trim()) {
-           toast.error(`Please provide starter code for ${lang}`);
-           setSelectedEditingLang(lang);
-           return;
-        }
-      }
-    }
-
-    const payload: Omit<Question, "id"> = {
-      type,
-      difficulty,
-      text: text.trim(),
-      points: points,
-      order: editingId
-        ? (questions.find((q) => q.id === editingId)?.order ?? 0)
-        : questions.length,
-      ...(type === "MCQ" || type === "MULTI_SELECT"
-        ? {
-            options: options.filter((o) => o.trim() !== ""),
-            correctAnswers: correctAnswers,
-          }
-        : {}),
-      ...(type === "CODE" 
-        ? { 
-            languages,
-            starterCodes: Object.fromEntries(
-              Object.entries(starterCodes).filter(([lang]) => languages.includes(lang))
-            ),
-            solutions: Object.fromEntries(
-              Object.entries(solutions).filter(([lang]) => languages.includes(lang))
-            ),
-            publicTestCases,
-            hiddenTestCases,
-          } 
-        : {}),
-      groupId: isAddingToGroup,
-    };
-
+  const handleSaveQuestion = async (payload: Omit<Question, "id">) => {
     setIsUpdating(true);
     if (editingId) {
       const res = await updateQuestion(
@@ -397,25 +295,9 @@ export default function QuestionManager({
     setConfirmDeleteQId(null);
   };
 
-  const toggleCorrect = (opt: string) => {
-    if (type === "MCQ") {
-      setCorrectAnswers([opt]);
-    } else {
-      setCorrectAnswers((prev) =>
-        prev.includes(opt) ? prev.filter((a) => a !== opt) : [...prev, opt],
-      );
-    }
-  };
-
-  const updateOption = (idx: number, val: string) => {
-    const newOpts = [...options];
-    const oldVal = newOpts[idx];
-    newOpts[idx] = val;
-    setOptions(newOpts);
-
-    if (correctAnswers.includes(oldVal)) {
-      setCorrectAnswers((prev) => prev.map((a) => (a === oldVal ? val : a)));
-    }
+  // Helper to determine order for new questions in a group
+  const getNextOrderInGroup = (gid: string) => {
+    return questions.filter(q => q.groupId === gid).length;
   };
 
   // AI Commit Handlers
@@ -477,28 +359,8 @@ export default function QuestionManager({
     setIsUpdating(false);
   };
 
-  const removeOption = (idx: number) => {
-    const val = options[idx];
-    const newOpts = options.filter((_, i) => i !== idx);
-    setOptions(newOpts);
-    setCorrectAnswers((prev) => prev.filter((a) => a !== val));
-  };
-
   const addOption = () => {
-    setOptions((prev) => [...prev, ""]);
-  };
-
-  const getTypeIcon = (t: QuestionType) => {
-    switch (t) {
-      case "MCQ":
-      case "MULTI_SELECT":
-        return <HiOutlineCheckCircle className="w-5 h-5" />;
-      case "CODE":
-        return <HiOutlineCode className="w-5 h-5" />;
-      case "TEXT":
-      default:
-        return <HiOutlineDocumentText className="w-5 h-5" />;
-    }
+    // Deprecated in parent
   };
 
   const renderQuestionForm = (groupId: string, targetQuestionId: string | null = null) => {
@@ -506,309 +368,17 @@ export default function QuestionManager({
     if (isAddingToGroup !== groupId) return null;
     if (editingId !== targetQuestionId) return null;
 
+    const initialData = targetQuestionId ? questions.find(q => q.id === targetQuestionId) : null;
+
     return (
-      <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-5 shadow-sm animate-in fade-in zoom-in-95 duration-200 ${targetQuestionId ? "my-2 mx-2" : "mt-4 mx-4 mb-2"}`}>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-              Question Text
-            </label>
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              rows={3}
-              placeholder="Enter the question text..."
-              className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-              Question Type
-            </label>
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value as any)}
-              className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-            >
-              <option value="MCQ">Multiple Choice (Single)</option>
-              <option value="MULTI_SELECT">Multiple Choice (Multiple)</option>
-              <option value="TEXT">Short/Long Text</option>
-              <option value="CODE">Code Implementation</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-              Difficulty
-            </label>
-            <select
-              value={difficulty}
-              onChange={(e) => setDifficulty(e.target.value as any)}
-              className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-            >
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-              Points
-            </label>
-            <input
-              type="number"
-              value={points}
-              onChange={(e) => setPoints(parseInt(e.target.value))}
-              className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-            />
-          </div>
-
-          {(type === "MCQ" || type === "MULTI_SELECT") && (
-            <div className="sm:col-span-2 space-y-3 pt-2">
-              <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide">
-                Options & Correct Answer
-              </label>
-              <div className="space-y-2">
-                {options.map((opt, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <button
-                      onClick={() => toggleCorrect(opt)}
-                      className={`shrink-0 w-6 h-6 rounded flex items-center justify-center transition border ${
-                        correctAnswers.includes(opt)
-                          ? "bg-green-500 border-green-600 text-white"
-                          : "bg-[var(--color-bg-tertiary)] border-[var(--color-border)] text-transparent hover:border-gray-400"
-                      }`}
-                    >
-                      <HiOutlineCheck className="w-4 h-4" />
-                    </button>
-                    <input
-                      type="text"
-                      value={opt}
-                      onChange={(e) => updateOption(i, e.target.value)}
-                      className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-                    />
-                    <button
-                      onClick={() => removeOption(i)}
-                      className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500 transition"
-                    >
-                      <HiOutlineX className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <button
-                onClick={addOption}
-                className="text-xs font-medium text-[var(--color-primary)] hover:underline"
-              >
-                + Add Option
-              </button>
-            </div>
-          )}
-
-          {type === "CODE" && (
-            <div className="sm:col-span-2 space-y-4 pt-2">
-              <div>
-                <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-2 uppercase tracking-wide">
-                  Enabled Languages
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {SUPPORTED_LANGUAGES.map((lang) => {
-                    const isSelected = languages.includes(lang.id);
-                    return (
-                      <button
-                        key={lang.id}
-                        type="button"
-                        onClick={() => {
-                          setLanguages(prev => 
-                            isSelected 
-                              ? prev.filter(l => l !== lang.id)
-                              : [...prev, lang.id]
-                          );
-                          // Auto-select the first available if current is removed
-                          if (isSelected && selectedEditingLang === lang.id) {
-                            setSelectedEditingLang(languages.find(l => l !== lang.id) || "cpp");
-                          }
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
-                          isSelected
-                            ? "bg-[var(--color-primary)] border-[var(--color-primary)] text-white shadow-sm"
-                            : "bg-[var(--color-bg-secondary)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-gray-400"
-                        }`}
-                      >
-                        {lang.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {languages.length > 0 && (
-                <div className="space-y-4 animate-in slide-in-from-top-2 duration-200">
-                  <div className="flex border-b border-[var(--color-border)]">
-                    {SUPPORTED_LANGUAGES.filter(l => languages.includes(l.id)).map((lang) => (
-                      <button
-                        key={lang.id}
-                        type="button"
-                        onClick={() => setSelectedEditingLang(lang.id)}
-                        className={`px-4 py-2 text-xs font-semibold transition-colors relative ${
-                          selectedEditingLang === lang.id
-                            ? "text-[var(--color-text)]"
-                            : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-                        }`}
-                      >
-                        {lang.name}
-                        {selectedEditingLang === lang.id && (
-                          <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--color-primary)]" />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-                        Starter Code ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
-                      </label>
-                      <textarea
-                        value={starterCodes[selectedEditingLang] || ""}
-                        onChange={(e) => setStarterCodes(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
-                        rows={6}
-                        placeholder={selectedEditingLang === "python" ? "def solution():\n  pass" : "void solution() {\n\n}"}
-                        className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-                        Reference Solution ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
-                      </label>
-                      <textarea
-                        value={solutions[selectedEditingLang] || ""}
-                        onChange={(e) => setSolutions(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
-                        rows={6}
-                        placeholder="Complete working code..."
-                        className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Public Test Cases */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide">
-                    Public Test Cases (Sample Tests)
-                  </label>
-                  <button
-                    onClick={() => setPublicTestCases([...publicTestCases, { input: "", output: "" }])}
-                    className="text-[var(--color-primary)] hover:underline text-xs flex items-center gap-1"
-                  >
-                    <HiOutlinePlus className="w-3 h-3" /> Add Case
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  {publicTestCases.map((tc, i) => (
-                    <div key={i} className="flex gap-2 items-start">
-                      <textarea
-                        placeholder="Input"
-                        value={tc.input}
-                        onChange={(e) => {
-                          const next = [...publicTestCases];
-                          next[i].input = e.target.value;
-                          setPublicTestCases(next);
-                        }}
-                        className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-2 py-1.5 text-xs font-mono resize-none h-16"
-                      />
-                      <textarea
-                        placeholder="Expected Output"
-                        value={tc.output}
-                        onChange={(e) => {
-                          const next = [...publicTestCases];
-                          next[i].output = e.target.value;
-                          setPublicTestCases(next);
-                        }}
-                        className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-2 py-1.5 text-xs font-mono resize-none h-16"
-                      />
-                      <button 
-                        onClick={() => setPublicTestCases(publicTestCases.filter((_, idx) => idx !== i))}
-                        className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500"
-                      >
-                        <HiOutlineTrash className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Hidden Test Cases */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide">
-                    Hidden Test Cases (Grading Engine Only)
-                  </label>
-                  <button
-                    onClick={() => setHiddenTestCases([...hiddenTestCases, { input: "", output: "" }])}
-                    className="text-[var(--color-primary)] hover:underline text-xs flex items-center gap-1"
-                  >
-                    <HiOutlinePlus className="w-3 h-3" /> Add Case
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  {hiddenTestCases.map((tc, i) => (
-                    <div key={i} className="flex gap-2 items-start">
-                      <textarea
-                        placeholder="Input"
-                        value={tc.input}
-                        onChange={(e) => {
-                          const next = [...hiddenTestCases];
-                          next[i].input = e.target.value;
-                          setHiddenTestCases(next);
-                        }}
-                        className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-2 py-1.5 text-xs font-mono resize-none h-16"
-                      />
-                      <textarea
-                        placeholder="Expected Output"
-                        value={tc.output}
-                        onChange={(e) => {
-                          const next = [...hiddenTestCases];
-                          next[i].output = e.target.value;
-                          setHiddenTestCases(next);
-                        }}
-                        className="flex-1 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-2 py-1.5 text-xs font-mono resize-none h-16"
-                      />
-                      <button 
-                        onClick={() => setHiddenTestCases(hiddenTestCases.filter((_, idx) => idx !== i))}
-                        className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500"
-                      >
-                        <HiOutlineTrash className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-
-            </div>
-          )}
-        </div>
-
-        <div className="flex justify-end gap-2 mt-4 pt-3 border-t border-[var(--color-border)]">
-          <button
-            onClick={resetForm}
-            className="px-4 py-2 rounded-xl text-sm font-medium text-[var(--color-text-secondary)] border border-[var(--color-border)] hover:bg-[var(--color-bg-tertiary)] transition"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSaveQuestion}
-            className="px-4 py-2 rounded-xl bg-[var(--color-primary)] text-white font-semibold text-sm hover:opacity-90 transition shadow-sm"
-          >
-            {editingId ? "Save Changes" : "Save Question"}
-          </button>
-        </div>
-      </div>
+      <QuestionForm 
+        groupId={groupId}
+        initialData={initialData}
+        onSave={handleSaveQuestion}
+        onCancel={resetForm}
+        isUpdating={isUpdating}
+        order={getNextOrderInGroup(groupId)}
+      />
     );
   };
 
@@ -1026,116 +596,13 @@ export default function QuestionManager({
                           }
 
                           return (
-                            <div key={q.id} className="p-4 flex flex-col sm:flex-row gap-4 hover:bg-[var(--color-bg-secondary)] transition group/q">
-                              <div className="flex-1 min-w-0">
-                                  <div className="flex flex-wrap items-center gap-2 mb-2">
-                                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 flex items-center gap-1 border border-indigo-500/20">
-                                          {getTypeIcon(q.type)} {q.type}
-                                      </span>
-                                      <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${diffColors[q.difficulty]}`}>
-                                          {q.difficulty}
-                                      </span>
-                                      {q.type === "CODE" && (
-                                      <span className="text-[10px] text-[var(--color-text-secondary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 font-medium">L: {q.languages?.join(", ")}</span>
-                                      )}
-                                      <span className="text-[10px] bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 text-[var(--color-text-secondary)] ml-auto sm:ml-0 font-bold">{q.points} pt</span>
-                                  </div>
-                                  <div className="text-sm font-medium text-[var(--color-text)] prose [&_p]:text-sm dark:prose-invert max-w-none min-w-0">
-                                      <ReactMarkdown 
-                                        remarkPlugins={[remarkGfm]}
-                                        components={{
-                                          code({node, inline, className, children, ref, ...props}: any) {
-                                            const match = /language-(\w+)/.exec(className || "");
-                                            return !inline && match ? (
-                                              <SyntaxHighlighter
-                                                style={vscDarkPlus as any}
-                                                language={match[1]}
-                                                PreTag="div"
-                                                className="rounded-lg shadow-sm my-2"
-                                                customStyle={{ maxWidth: '100%', overflowX: 'auto' }}
-                                                {...props}
-                                              >
-                                                {String(children).replace(/\n$/, "")}
-                                              </SyntaxHighlighter>
-                                            ) : (
-                                              <code className="bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded text-indigo-500 font-mono text-xs" {...props}>
-                                                {children}
-                                              </code>
-                                            );
-                                          }
-                                        }}
-                                      >
-                                        {q.text}
-                                      </ReactMarkdown>
-                                   </div>
-                                  
-                                  {(q.type === "MCQ" || q.type === "MULTI_SELECT") && q.options && (
-                                      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                          {q.options.map((opt, idx) => {
-                                          const isCorrect = q.correctAnswers?.includes(opt);
-                                          return (
-                                              <div
-                                                key={idx}
-                                                className={`text-xs px-3 py-1.5 rounded-lg border transition break-words ${
-                                                    isCorrect
-                                                    ? "bg-green-500/10 border-green-500/30 text-green-600 dark:text-green-400 font-medium"
-                                                    : "bg-[var(--color-bg-secondary)] border-[var(--color-border)] text-[var(--color-text-secondary)]"
-                                                }`}
-                                              >
-                                                <div className="text-sm prose dark:prose-invert max-w-none min-w-0 [&_p]:text-sm [&_p]:m-0">
-                                                  <ReactMarkdown 
-                                                    remarkPlugins={[remarkGfm]}
-                                                    components={{
-                                                      code({node, inline, className, children, ref, ...props}: any) {
-                                                        const match = /language-(\w+)/.exec(className || "");
-                                                        return !inline && match ? (
-                                                          <SyntaxHighlighter
-                                                            style={vscDarkPlus as any}
-                                                            language={match[1]}
-                                                            PreTag="div"
-                                                            className="rounded-md shadow-sm my-1"
-                                                            customStyle={{ maxWidth: '100%', overflowX: 'auto' }}
-                                                            {...props}
-                                                          >
-                                                            {String(children).replace(/\n$/, "")}
-                                                          </SyntaxHighlighter>
-                                                        ) : (
-                                                          <code className="bg-indigo-500/10 px-1 py-0.5 rounded text-indigo-500 font-mono text-[10px]" {...props}>
-                                                            {children}
-                                                          </code>
-                                                        );
-                                                      }
-                                                    }}
-                                                  >
-                                                    {opt}
-                                                  </ReactMarkdown>
-                                                </div>
-                                              </div>
-                                          );
-                                          })}
-                                      </div>
-                                  )}
-                              </div>
-
-                              {!isLocked && (
-                                <div className="flex items-center gap-1 opacity-100 sm:opacity-0 group-hover/q:opacity-100 transition self-start sm:self-auto shrink-0 border border-[var(--color-border)] sm:border-transparent rounded-lg p-0.5 bg-[var(--color-bg)] sm:bg-transparent shadow-sm sm:shadow-none">
-                                  <button
-                                    onClick={() => handleEdit(q)}
-                                    className="p-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 rounded-md transition"
-                                    title="Edit Question"
-                                  >
-                                    <HiOutlinePencil className="w-4 h-4" />
-                                  </button>
-                                  <button
-                                    onClick={() => setConfirmDeleteQId(q.id)}
-                                    className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 rounded-md transition"
-                                    title="Delete Question"
-                                  >
-                                    <HiOutlineTrash className="w-4 h-4" />
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                            <QuestionItem 
+                              key={q.id}
+                              question={q}
+                              isLocked={isLocked || isUpdating}
+                              onEdit={handleEdit}
+                              onDelete={setConfirmDeleteQId}
+                            />
                           );
                         })}
                       </div>
