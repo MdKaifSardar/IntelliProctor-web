@@ -6,7 +6,7 @@ export interface DualSnapshot {
   gradingData: Record<string, {
     correctAnswers?: string[];
     hiddenTestCases?: any[];
-    solution?: string;
+    solutions?: Record<string, string>;
   }>;
 }
 
@@ -95,7 +95,7 @@ function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: an
     Object.entries({
       correctAnswers,
       hiddenTestCases,
-      solution
+      solutions: q.solutions // Map of solutions
     }).filter(([_, v]) => v !== undefined)
   );
 
