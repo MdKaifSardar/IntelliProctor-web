@@ -126,7 +126,7 @@ export async function inviteCandidate(
 
     // Create session doc with join code, snapshotted window and PUBLIC question snapshot
     const sessionRef = adminDb.collection(`${path}/sessions`).doc();
-    const shadowRef = sessionRef.collection("private_data").doc("grading");
+    const secretRef = sessionRef.collection("grading").doc("secret");
 
     const batch = adminDb.batch();
     
@@ -148,10 +148,10 @@ export async function inviteCandidate(
       updated_at: FieldValue.serverTimestamp(),
     });
 
-    // 2. Private Shadow Document (Grading Engine only)
-    batch.set(shadowRef, {
+    // 2. Private Secret Document (Grading Engine only)
+    batch.set(secretRef, {
       questions: gradingData, // Only visible to admin/server
-      created_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp(),
     });
 
     // 3. Write reverse-lookup doc for fast Flutter code resolution

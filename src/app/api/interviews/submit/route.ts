@@ -98,32 +98,22 @@ export async function POST(req: Request) {
     const candidateSnapshot = sessionData.snapshot || [];
     const snapshotArray: any[] = [...candidateSnapshot];
 
+    // 4a. Fetch Session-Specific Secrets (Zero-Cheat Snapshot)
+    const secretRef = sessionRef.collection("grading").doc("secret");
+    const secretSnap = await secretRef.get();
+
+    if (!secretSnap.exists) {
+      return NextResponse.json(
+        { error: "Session grading metadata not found. Please contact support." },
+        { status: 500 }
+      );
+    }
+
+    const gradingSnapshotMap = secretSnap.data()?.questions || {};
+
     let verifiedScore = 0;
     let maxScore = 0;
     const scores: Record<string, number> = {};
-
-    // 4a. Bulk Fetch Secrets
-    const validRefs = snapshotArray
-      .filter((q: any) => q.id && (q.type === "MCQ" || q.type === "MULTI_SELECT"))
-      .map((q: any) =>
-        adminDb.doc(
-          `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions/${q.id}/grading/secret`
-        )
-      );
-
-    const secretDocs =
-      validRefs.length > 0 ? await adminDb.getAll(...validRefs) : [];
-
-    // Map secret docs by question ID
-    const secretsMap = new Map<string, string[]>();
-    for (const sDoc of secretDocs) {
-      if (sDoc.exists) {
-        const qId = sDoc.ref.parent.parent?.id;
-        if (qId) {
-          secretsMap.set(qId, sDoc.data()?.correctAnswers || []);
-        }
-      }
-    }
 
     // 4b. Grade Snapshot
     for (const snapshotItem of snapshotArray) {
@@ -140,7 +130,9 @@ export async function POST(req: Request) {
         candidateAnswer !== "";
 
       if (hasAnswer && (qType === "MCQ" || qType === "MULTI_SELECT")) {
-        const correctAnswers = secretsMap.get(qId);
+        // Fetch secrets from the SESSION snapshot map
+        const questionSecrets = gradingSnapshotMap[qId] || {};
+        const correctAnswers = questionSecrets.correctAnswers;
 
         if (correctAnswers) {
           if (qType === "MCQ") {
