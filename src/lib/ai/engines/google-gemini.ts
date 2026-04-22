@@ -66,10 +66,8 @@ export class GeminiEngine implements AIEngine {
     // Dedicated model for human-readable titling (Text only)
     this.titleModel = this.genAI.getGenerativeModel({
       model: modelId,
-      // No JSON enforcement here to avoid json-encoded titles
     });
   }
-
 
   async chat(
     history: AIChatMessage[],
@@ -91,11 +89,40 @@ export class GeminiEngine implements AIEngine {
       const result = await chatSession.sendMessage(finalPrompt);
       const responseText = result.response.text();
       
-      return JSON.parse(responseText) as AIResponse;
+      // Robust JSON Extraction Layer
+      const sanitizedJson = this._extractJson(responseText);
+      
+      try {
+        return JSON.parse(sanitizedJson) as AIResponse;
+      } catch (parseErr) {
+        console.error("Gemini JSON Parse Error. Raw text:", responseText);
+        throw {
+          code: "INVALID_JSON",
+          message: "AI returned a malformed response. Please try adjusting your prompt.",
+          raw: parseErr
+        };
+      }
     } catch (err: any) {
+      if (err.code === "INVALID_JSON") throw err;
       const standardError = this.mapError(err);
       throw standardError;
     }
+  }
+
+  /**
+   * Safely isolates a JSON object from a string that might contain 
+   * markdown blocks or trailing conversational text.
+   */
+  private _extractJson(text: string): string {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+
+    if (start === -1 || end === -1 || end < start) {
+      // If no valid braces are found, return original to let JSON.parse throw
+      return text;
+    }
+
+    return text.substring(start, end + 1);
   }
 
   async generateTitle(firstPrompt: string): Promise<string> {
@@ -107,10 +134,9 @@ export class GeminiEngine implements AIEngine {
       const result = await this.titleModel.generateContent(titlePrompt);
       const title = result.response.text().trim().replace(/["']/g, "");
       
-      // Safety check: if Gemini still returns JSON (unlikely with titleModel), strip it
       if (title.startsWith("{") && title.includes("message")) {
         try {
-          const parsed = JSON.parse(title);
+          const parsed = JSON.parse(this._extractJson(title));
           return parsed.message || "New Chat";
         } catch {
           return title;
