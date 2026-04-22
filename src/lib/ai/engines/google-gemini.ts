@@ -87,9 +87,19 @@ export class GeminiEngine implements AIEngine {
         : userPrompt;
 
       const result = await chatSession.sendMessage(finalPrompt);
+      
+      // 1. Check for platform-level finish reasons (e.g. Truncation)
+      const candidate = result.response.candidates?.[0];
+      if (candidate?.finishReason === "MAX_TOKENS") {
+        throw {
+          code: "TRUNCATED",
+          message: "The AI response was too long and was cut off. Try asking for fewer questions or test cases."
+        };
+      }
+
       const responseText = result.response.text();
       
-      // Robust JSON Extraction Layer
+      // 2. Robust JSON Extraction Layer
       const sanitizedJson = this._extractJson(responseText);
       
       try {
@@ -98,12 +108,14 @@ export class GeminiEngine implements AIEngine {
         console.error("Gemini JSON Parse Error. Raw text:", responseText);
         throw {
           code: "INVALID_JSON",
-          message: "AI returned a malformed response. Please try adjusting your prompt.",
+          message: "AI returned an invalid data structure. Please try again with a simpler request.",
           raw: parseErr
         };
       }
     } catch (err: any) {
-      if (err.code === "INVALID_JSON") throw err;
+      // If it's already one of our mapped errors, re-throw it
+      if (err.code && ["TRUNCATED", "INVALID_JSON"].includes(err.code)) throw err;
+      
       const standardError = this.mapError(err);
       throw standardError;
     }
@@ -118,7 +130,6 @@ export class GeminiEngine implements AIEngine {
     const end = text.lastIndexOf("}");
 
     if (start === -1 || end === -1 || end < start) {
-      // If no valid braces are found, return original to let JSON.parse throw
       return text;
     }
 
@@ -154,14 +165,34 @@ export class GeminiEngine implements AIEngine {
     const msg = String(err).toLowerCase();
     const status = err?.status || err?.statusCode;
 
+    // 1. Rate Limiting
     if (status === 429 || msg.includes("429") || msg.includes("too many requests")) {
       return { code: "RATE_LIMIT", message: "Too many requests. Please wait a moment." };
     }
-    if (status === 503 || msg.includes("503") || msg.includes("overloaded")) {
-      return { code: "OVERLOAD", message: "Gemini is currently overloaded. Please try again in a few seconds." };
+
+    // 2. Overload / Maintenance
+    if (status === 503 || msg.includes("503") || msg.includes("overloaded") || msg.includes("service unavailable")) {
+      return { code: "OVERLOAD", message: "AI engine is temporarily overloaded. Please try again." };
     }
-    if (msg.includes("safety") || msg.includes("blocked")) {
-      return { code: "SAFETY_BLOCK", message: "The response was blocked by safety filters." };
+
+    // 3. Safety Filters
+    if (msg.includes("safety") || msg.includes("blocked") || msg.includes("finishreason: safety")) {
+      return { code: "SAFETY_BLOCK", message: "The request or response was blocked by safety filters." };
+    }
+
+    // 4. Quota / Billing
+    if (msg.includes("quota") || msg.includes("exhausted") || msg.includes("limit exceeded")) {
+      return { code: "QUOTA_EXCEEDED", message: "API quota has been reached. Please check your billing/limits." };
+    }
+
+    // 5. Authentication
+    if (msg.includes("api key") || msg.includes("unauthorized") || status === 401) {
+      return { code: "UNKNOWN", message: "Authentication failed. Please verify the AI configuration." };
+    }
+
+    // 6. Network / Timeout
+    if (msg.includes("timeout") || msg.includes("deadline") || msg.includes("abort")) {
+      return { code: "UNKNOWN", message: "Connection timed out. Please check your internet and try again." };
     }
     
     return { code: "UNKNOWN", message: "AI engine encountered an unexpected error.", raw: err };

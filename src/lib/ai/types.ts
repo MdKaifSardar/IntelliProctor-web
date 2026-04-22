@@ -20,6 +20,9 @@ export type AIErrorCode =
   | "SAFETY_BLOCK"
   | "OVERLOAD"
   | "INVALID_PROMPT"
+  | "TRUNCATED"
+  | "QUOTA_EXCEEDED"
+  | "INVALID_JSON"
   | "UNKNOWN";
 
 export interface AIError {

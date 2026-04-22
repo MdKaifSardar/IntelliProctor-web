@@ -1,11 +1,12 @@
-import React, { memo } from 'react';
-import { HiOutlineCheckCircle, HiOutlineDocumentText, HiOutlineCode, HiOutlineCheck, HiOutlineDatabase } from "react-icons/hi";
+import React, { memo, useState } from 'react';
+import { HiOutlineCheckCircle, HiOutlineDocumentText, HiOutlineCode, HiOutlineCheck, HiOutlineDatabase, HiChevronDown, HiChevronUp, HiOutlineBeaker } from "react-icons/hi";
 import { QuestionType, QuestionDifficulty } from "@/lib/models/question";
 import { getQuestionSignature } from "@/lib/ai/utils/normalization";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+import CodeDetailView from '../ui/CodeDetailView';
 
 interface MessageBubbleProps {
   role: "user" | "model";
@@ -32,6 +33,12 @@ const MessageBubble = memo(function MessageBubble({
   references
 }: MessageBubbleProps) {
   const isUser = role === "user";
+  const [expandedCodeId, setExpandedCodeId] = useState<string | null>(null);
+
+  const toggleCodeExpansion = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    setExpandedCodeId(expandedCodeId === id ? null : id);
+  };
 
   return (
     <div className={`flex ${isUser ? "justify-end" : "justify-start"} mb-4 animate-in fade-in slide-in-from-bottom-2 duration-300`}>
@@ -110,6 +117,7 @@ const MessageBubble = memo(function MessageBubble({
                   const signature = getQuestionSignature(q.text);
                   const isInBank = existingSignatures?.has(signature);
                   const isSelected = selectedQuestionTexts?.has(q.text) ?? false;
+                  const isExpanded = expandedCodeId === `q-${i}`;
 
                   return (
                     <div 
@@ -178,7 +186,7 @@ const MessageBubble = memo(function MessageBubble({
                         </div>
                       </div>
 
-                      {/* Options Rendering for Review */}
+                      {/* Options Rendering for MCQ/Multi */}
                       {(q.type === "MCQ" || q.type === "MULTI_SELECT") && q.options && (
                         <div className="ml-8 mt-1 space-y-1">
                             {q.options.map((opt: string, idx: number) => {
@@ -219,6 +227,33 @@ const MessageBubble = memo(function MessageBubble({
                                     </div>
                                 );
                             })}
+                        </div>
+                      )}
+
+                      {/* Coding Details Accordion */}
+                      {q.type === "CODE" && (
+                        <div className="ml-8 mt-1">
+                          <button
+                            onClick={(e) => toggleCodeExpansion(e, `q-${i}`)}
+                            className="flex items-center gap-2 px-2 py-1 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] text-[9px] font-black uppercase text-[var(--color-primary)] hover:bg-[var(--color-bg-tertiary)] transition-all"
+                          >
+                            <HiOutlineBeaker className="w-3 h-3" />
+                            {isExpanded ? "Hide Technical Specs" : "Show Technical Specs"}
+                            {isExpanded ? <HiChevronUp className="w-3 h-3" /> : <HiChevronDown className="w-3 h-3" />}
+                          </button>
+                          
+                          {isExpanded && (
+                            <div onClick={(e) => e.stopPropagation()}>
+                              <CodeDetailView 
+                                languages={q.languages}
+                                starterCodes={q.starterCodes}
+                                solutions={q.solutions}
+                                publicTestCases={q.publicTestCases}
+                                hiddenTestCases={q.hiddenTestCases}
+                                constraints={q.constraints}
+                              />
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
