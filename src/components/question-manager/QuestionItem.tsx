@@ -1,12 +1,13 @@
 "use client";
 
-import React, { memo } from "react";
-import { HiOutlinePencil, HiOutlineTrash, HiOutlineCheckCircle, HiOutlineCode, HiOutlineDocumentText } from "react-icons/hi";
+import React, { memo, useState } from "react";
+import { HiOutlinePencil, HiOutlineTrash, HiOutlineCheckCircle, HiOutlineCode, HiOutlineDocumentText, HiChevronDown, HiChevronUp, HiOutlineBeaker } from "react-icons/hi";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 import { Question, QuestionType, QuestionDifficulty } from "@/lib/models/question";
+import CodeDetailView from "../ui/CodeDetailView";
 
 interface QuestionItemProps {
   question: Question;
@@ -64,6 +65,8 @@ const MarkdownRenderer = ({ children }: { children: string }) => (
 );
 
 const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionItemProps) => {
+  const [isExpanded, setIsExpanded] = useState(false);
+
   return (
     <div className="p-4 flex flex-col sm:flex-row gap-4 hover:bg-[var(--color-bg-secondary)] transition group/q">
       <div className="flex-1 min-w-0">
@@ -82,12 +85,24 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
           <span className="text-[10px] bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 text-[var(--color-text-secondary)] ml-auto sm:ml-0 font-bold">
             {question.points} pt
           </span>
+          
+          {question.type === "CODE" && (
+            <button
+              onClick={() => setIsExpanded(!isExpanded)}
+              className="text-[9px] font-black uppercase text-indigo-500 hover:bg-indigo-500/5 px-2 py-0.5 rounded-md transition-all flex items-center gap-1"
+            >
+              <HiOutlineBeaker className="w-3 h-3" />
+              {isExpanded ? "Hide Specs" : "View Specs"}
+              {isExpanded ? <HiChevronUp /> : <HiChevronDown />}
+            </button>
+          )}
         </div>
 
         <div className="text-sm font-medium text-[var(--color-text)] prose [&_p]:text-sm dark:prose-invert max-w-none min-w-0">
           <MarkdownRenderer>{question.text}</MarkdownRenderer>
         </div>
 
+        {/* MCQ Options Rendering */}
         {(question.type === "MCQ" || question.type === "MULTI_SELECT") && question.options && (
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
             {question.options.map((opt, idx) => {
@@ -108,6 +123,18 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
               );
             })}
           </div>
+        )}
+
+        {/* Coding Specs Rendering */}
+        {question.type === "CODE" && isExpanded && (
+           <CodeDetailView 
+            languages={question.languages}
+            starterCodes={question.starterCodes}
+            solutions={question.solutions}
+            publicTestCases={question.publicTestCases}
+            hiddenTestCases={question.hiddenTestCases}
+            constraints={question.constraints}
+          />
         )}
       </div>
 
@@ -132,14 +159,14 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
     </div>
   );
 }, (prev, next) => {
-  // Deep equality check for React.memo to prevent re-renders unless question or lock state changes
   return prev.question.id === next.question.id && 
          prev.question.text === next.question.text &&
          prev.question.difficulty === next.question.difficulty &&
          prev.question.type === next.question.type &&
          prev.isLocked === next.isLocked &&
          prev.question.points === next.question.points &&
-         JSON.stringify(prev.question.languages) === JSON.stringify(next.question.languages);
+         JSON.stringify(prev.question.languages) === JSON.stringify(next.question.languages) &&
+         JSON.stringify(prev.question.publicTestCases) === JSON.stringify(next.question.publicTestCases);
 });
 
 QuestionItem.displayName = "QuestionItem";
