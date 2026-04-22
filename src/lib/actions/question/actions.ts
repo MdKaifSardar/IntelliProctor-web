@@ -38,8 +38,15 @@ export async function listQuestions(
           .collection("grading")
           .doc("secret")
           .get();
+        
+        let solutions = d.solutions;
+        let hiddenTestCases = d.hiddenTestCases;
+
         if (secretSnap.exists) {
-          correctAnswers = secretSnap.data()?.correctAnswers;
+          const sd = secretSnap.data();
+          if (sd?.correctAnswers) correctAnswers = sd.correctAnswers;
+          if (sd?.solutions) solutions = sd.solutions;
+          if (sd?.hiddenTestCases) hiddenTestCases = sd.hiddenTestCases;
         }
 
         return {
@@ -50,7 +57,8 @@ export async function listQuestions(
           correctAnswers: correctAnswers,
           languages: d.languages,
           starterCodes: d.starterCodes,
-          solutions: d.solutions,
+          solutions: solutions,
+          hiddenTestCases: hiddenTestCases,
           publicTestCases: d.publicTestCases,
           order: d.order,
           points: d.points ?? 10,
@@ -82,7 +90,7 @@ export async function createQuestion(
       )
       .doc();
 
-    const { correctAnswers, ...restQuestionData } = question;
+    const { correctAnswers, solutions, hiddenTestCases, ...restQuestionData } = question;
 
     // Guardrail: Hard Scrub maps to ensure only enabled languages have data
     if (restQuestionData.type === "CODE") {
@@ -90,17 +98,7 @@ export async function createQuestion(
         throw new Error("At least one language must be selected for coding questions");
       }
       
-      const allowed = new Set(restQuestionData.languages);
-      if (restQuestionData.starterCodes) {
-        restQuestionData.starterCodes = Object.fromEntries(
-          Object.entries(restQuestionData.starterCodes).filter(([lang]) => allowed.has(lang))
-        );
-      }
-      if (restQuestionData.solutions) {
-        restQuestionData.solutions = Object.fromEntries(
-          Object.entries(restQuestionData.solutions).filter(([lang]) => allowed.has(lang))
-        );
-      }
+      // We will re-assemble solutions and hidden test cases into the secret doc below
     }
 
     const cleanData = Object.fromEntries(
@@ -113,11 +111,23 @@ export async function createQuestion(
       updated_at: FieldValue.serverTimestamp(),
     });
 
-    if (correctAnswers) {
-      await ref.collection("grading").doc("secret").set({
-        correctAnswers,
-        updated_at: FieldValue.serverTimestamp(),
-      });
+    // ── Isolated Secret Storage ───────────────────────
+    const secretData: any = {
+      updated_at: FieldValue.serverTimestamp(),
+    };
+    if (correctAnswers) secretData.correctAnswers = correctAnswers;
+    if (solutions) {
+      const allowed = new Set(restQuestionData.languages || []);
+      secretData.solutions = Object.fromEntries(
+        Object.entries(solutions).filter(([lang]) => allowed.has(lang))
+      );
+    }
+    if (hiddenTestCases) {
+      secretData.hiddenTestCases = hiddenTestCases;
+    }
+
+    if (Object.keys(secretData).length > 1) { // more than just updated_at
+      await ref.collection("grading").doc("secret").set(secretData);
     }
 
     return { success: true, data: { id: ref.id } };
@@ -142,27 +152,12 @@ export async function updateQuestion(
       `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions/${questionId}`,
     );
 
-    const { correctAnswers, ...restQuestionData } = question;
+    const { correctAnswers, solutions, hiddenTestCases, ...restQuestionData } = question;
 
     // Guardrail: Hard Scrub for updates
     if (restQuestionData.type === "CODE") {
-      // For updates, we check if languages is provided. If it is, it must not be empty.
       if (restQuestionData.languages && restQuestionData.languages.length === 0) {
         throw new Error("At least one language must be selected for coding questions");
-      }
-
-      if (restQuestionData.languages) {
-        const allowed = new Set(restQuestionData.languages);
-        if (restQuestionData.starterCodes) {
-          restQuestionData.starterCodes = Object.fromEntries(
-            Object.entries(restQuestionData.starterCodes).filter(([lang]) => allowed.has(lang))
-          );
-        }
-        if (restQuestionData.solutions) {
-          restQuestionData.solutions = Object.fromEntries(
-            Object.entries(restQuestionData.solutions).filter(([lang]) => allowed.has(lang))
-          );
-        }
       }
     }
 
@@ -177,14 +172,22 @@ export async function updateQuestion(
       });
     }
 
-    if (correctAnswers !== undefined) {
-      await ref.collection("grading").doc("secret").set(
-        {
-          correctAnswers,
-          updated_at: FieldValue.serverTimestamp(),
-        },
-        { merge: true },
-      );
+    // ── Isolated Secret Storage ───────────────────────
+    const secretData: any = {
+      updated_at: FieldValue.serverTimestamp(),
+    };
+    if (correctAnswers !== undefined) secretData.correctAnswers = correctAnswers;
+    if (solutions !== undefined) {
+      // In updates, we might not have 'languages' in the payload. 
+      // We fetch current languages if needed or just save.
+      secretData.solutions = solutions;
+    }
+    if (hiddenTestCases !== undefined) {
+      secretData.hiddenTestCases = hiddenTestCases;
+    }
+
+    if (Object.keys(secretData).length > 1) {
+      await ref.collection("grading").doc("secret").set(secretData, { merge: true });
     }
 
     return { success: true };
@@ -245,19 +248,23 @@ export async function migrateQuestionsToSecretSubcollection(
         for (const qDoc of questionsSnap.docs) {
           const qData = qDoc.data();
 
-          if (qData.correctAnswers) {
-            // Write correctAnswers to grading/secret subcollection
+          if (qData.correctAnswers || qData.solutions || qData.hiddenTestCases) {
+            // Write secrets to grading/secret subcollection
             await qDoc.ref.collection("grading").doc("secret").set(
               {
-                correctAnswers: qData.correctAnswers,
+                ...(qData.correctAnswers ? { correctAnswers: qData.correctAnswers } : {}),
+                ...(qData.solutions ? { solutions: qData.solutions } : {}),
+                ...(qData.hiddenTestCases ? { hiddenTestCases: qData.hiddenTestCases } : {}),
                 updated_at: FieldValue.serverTimestamp(),
               },
               { merge: true },
             );
 
-            // Remove correctAnswers from the public question document
+            // Remove secrets from the public question document
             await qDoc.ref.update({
               correctAnswers: FieldValue.delete(),
+              solutions: FieldValue.delete(),
+              hiddenTestCases: FieldValue.delete(),
             });
 
             count++;
@@ -339,7 +346,7 @@ export async function bulkCreateQuestionsAndGroups(
 
       // 3. Create question
       const qRef = adminDb.collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`).doc();
-      const { correctAnswers, groupName, ...rest } = pq;
+      const { correctAnswers, solutions, hiddenTestCases, groupName, ...rest } = pq;
 
       batch.set(qRef, {
         ...rest,
@@ -350,11 +357,15 @@ export async function bulkCreateQuestionsAndGroups(
       });
 
       // 4. Handle secret grading
-      if (correctAnswers && correctAnswers.length > 0) {
-          batch.set(qRef.collection("grading").doc("secret"), {
-              correctAnswers,
-              updated_at: FieldValue.serverTimestamp(),
-          });
+      const secretData: any = {
+        updated_at: FieldValue.serverTimestamp(),
+      };
+      if (correctAnswers) secretData.correctAnswers = correctAnswers;
+      if (solutions) secretData.solutions = solutions;
+      if (hiddenTestCases) secretData.hiddenTestCases = hiddenTestCases;
+
+      if (Object.keys(secretData).length > 1) {
+          batch.set(qRef.collection("grading").doc("secret"), secretData);
       }
 
       questionsCount++;
