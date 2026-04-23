@@ -36,34 +36,39 @@ export default function CodeDetailView({
   }
 
   return (
-    <div className="mt-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] overflow-hidden animate-in fade-in zoom-in-95 duration-300">
+    <div 
+      className="mt-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] overflow-hidden animate-in fade-in zoom-in-95 duration-300"
+      onClick={(e) => e.stopPropagation()}
+    >
       {/* Header Tabs */}
-      <div className="flex border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)]/50">
+      <div className="flex items-center border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)]/50 overflow-x-auto scrollbar-hide">
         <button
           onClick={() => setActiveTab('code')}
-          className={`px-4 py-2.5 text-[10px] font-black uppercase flex items-center gap-2 transition-all ${
+          className={`px-4 py-2.5 text-[10px] font-black uppercase flex items-center gap-2 transition-all shrink-0 whitespace-nowrap ${
             activeTab === 'code' 
               ? "bg-[var(--color-bg-secondary)] text-[var(--color-primary)] border-b-2 border-[var(--color-primary)]" 
               : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
           }`}
         >
           <HiOutlineCode className="w-3.5 h-3.5" />
-          Implementation
+          <span className="hidden sm:inline">Implementation</span>
+          <span className="sm:hidden">Code</span>
         </button>
         <button
           onClick={() => setActiveTab('tests')}
-          className={`px-4 py-2.5 text-[10px] font-black uppercase flex items-center gap-2 transition-all ${
+          className={`px-4 py-2.5 text-[10px] font-black uppercase flex items-center gap-2 transition-all shrink-0 whitespace-nowrap ${
             activeTab === 'tests' 
               ? "bg-[var(--color-bg-secondary)] text-[var(--color-primary)] border-b-2 border-[var(--color-primary)]" 
               : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
           }`}
         >
           <HiOutlineBeaker className="w-3.5 h-3.5" />
-          Test Cases ({publicTestCases.length + hiddenTestCases.length})
+          <span className="hidden sm:inline">Test Cases ({publicTestCases.length + hiddenTestCases.length})</span>
+          <span className="sm:hidden">Tests ({publicTestCases.length + hiddenTestCases.length})</span>
         </button>
 
         {/* Constraints (Desktop) */}
-        <div className="ml-auto hidden sm:flex items-center gap-4 px-4">
+        <div className="ml-auto hidden sm:flex items-center gap-4 px-4 shrink-0">
           {constraints?.timeLimit && (
             <div className="flex items-center gap-1.5 text-[10px] text-[var(--color-text-secondary)] font-bold">
               <HiOutlineClock className="w-3 h-3 text-amber-500" />
@@ -143,13 +148,13 @@ export default function CodeDetailView({
         ) : (
           <div className="space-y-4">
             {/* Test Case Table */}
-            <div className="rounded-xl border border-[var(--color-border)] overflow-hidden bg-[var(--color-bg)]">
-              <table className="w-full text-left border-collapse">
+            <div className="rounded-xl border border-[var(--color-border)] overflow-x-auto custom-scrollbar bg-[var(--color-bg)]">
+              <table className="w-full min-w-[400px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[var(--color-bg-tertiary)] border-b border-[var(--color-border)]">
-                    <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] w-12 text-center">Type</th>
-                    <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)]">Input</th>
-                    <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)]">Expected Output</th>
+                    <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] w-12 text-center whitespace-nowrap">Type</th>
+                    <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">Input</th>
+                    <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">Expected Output</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--color-border)]">
