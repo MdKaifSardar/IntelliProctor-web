@@ -20,6 +20,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+import CodeDetailView from "../ui/CodeDetailView";
 
 interface QuestionTerminalProps {
   orgId: string;
@@ -288,9 +289,15 @@ export default function QuestionTerminal({
                                         </div>
                                     )}
                                     {q.type === "CODE" && (
-                                        <div className="flex items-center gap-2 mt-1">
-                                            <HiOutlineLightningBolt className="w-3 h-3 text-amber-500" />
-                                            <span className="text-[9px] font-bold text-[var(--color-text-secondary)]">Languages: {q.languages?.join(", ")}</span>
+                                        <div className="space-y-2">
+                                            <CodeDetailView 
+                                                languages={q.languages}
+                                                starterCodes={q.starterCodes}
+                                                solutions={q.solutions}
+                                                publicTestCases={q.publicTestCases}
+                                                hiddenTestCases={q.hiddenTestCases}
+                                                constraints={q.constraints}
+                                            />
                                         </div>
                                     )}
                                     <div className="mt-3 flex items-center justify-between">
