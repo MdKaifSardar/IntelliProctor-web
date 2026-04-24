@@ -22,7 +22,25 @@ export interface RiskEvent {
 import { Question, QuestionDifficulty } from "@/lib/models/question";
 
 export interface AnsweredQuestion extends Question {
-  answer: string | string[] | null;
+  answer: string | string[] | {
+    type: "CODE";
+    active_work: { lang: string; code: string }[];
+    evaluations: { 
+      lang: string; 
+      score: number; 
+      logs: string; 
+      timestamp: string;
+      testCasesPassed?: number;
+      totalTestCases?: number;
+    }[];
+    best_evaluation?: {
+      lang: string;
+      score: number;
+      logs: string;
+      timestamp: string;
+    } | null;
+    final_score?: number;
+  } | null;
   score?: number | null;
 }
 

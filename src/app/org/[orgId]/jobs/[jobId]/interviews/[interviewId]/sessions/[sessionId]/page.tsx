@@ -573,9 +573,59 @@ export default function SessionReportPage() {
         ) : (
           <div className="space-y-6">
             {report.questions.map((q, idx) => {
-              const ansString = Array.isArray(q.answer)
-                ? q.answer.join(", ")
-                : (q.answer ?? "No answer provided");
+              // --- POLYGLOT-SAFE RENDERING LOGIC ---
+              let ansString: string | React.ReactNode = "No answer provided";
+              
+              if (q.answer) {
+                if (Array.isArray(q.answer)) {
+                  // Multi-select
+                  ansString = q.answer.join(", ");
+                } else if (typeof q.answer === "object" && (q.answer as any).type === "CODE") {
+                  // Coding Question (New Schema)
+                  const codeAns = q.answer as any;
+                  const best = codeAns.best_evaluation;
+                  const active = codeAns.active_work || [];
+                  
+                  ansString = (
+                    <div className="space-y-4">
+                      {best ? (
+                        <div className="p-3 rounded-lg bg-green-500/5 border border-green-500/20">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-[10px] font-bold text-green-500 uppercase tracking-wider">
+                              Best Submission ({best.lang})
+                            </span>
+                            <span className="text-[10px] font-mono text-green-500/70">
+                              Score: {best.score}%
+                            </span>
+                          </div>
+                          <pre className="text-xs font-mono text-[var(--color-text)] opacity-90 overflow-x-auto">
+                            {best.code || active.find((a: any) => a.lang === best.lang)?.code || "Code not found"}
+                          </pre>
+                        </div>
+                      ) : null}
+
+                      <div className="space-y-3">
+                        <span className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                          All Drafts ({active.length})
+                        </span>
+                        {active.map((work: any) => (
+                          <div key={work.lang} className="relative group">
+                             <div className="absolute top-2 right-3 text-[9px] font-mono text-[var(--color-text-secondary)] group-hover:text-[var(--color-text)] transition uppercase">
+                               {work.lang}
+                             </div>
+                             <pre className="p-3 rounded-md bg-black/20 text-[11px] font-mono text-[var(--color-text-secondary)] overflow-x-auto border border-[var(--color-border)]/50">
+                               {work.code}
+                             </pre>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                } else {
+                  // Simple String (MCQ/Text)
+                  ansString = String(q.answer);
+                }
+              }
 
               let autoVerify = null;
               if (scores[q.id] === undefined) {
