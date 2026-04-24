@@ -584,40 +584,79 @@ export default function SessionReportPage() {
                   // Coding Question (New Schema)
                   const codeAns = q.answer as any;
                   const best = codeAns.best_evaluation;
+                  const evaluations = codeAns.evaluations || [];
                   const active = codeAns.active_work || [];
                   
                   ansString = (
-                    <div className="space-y-4">
+                    <div className="space-y-6">
+                      {/* 1. Best Submission Highlight */}
                       {best ? (
-                        <div className="p-3 rounded-lg bg-green-500/5 border border-green-500/20">
-                          <div className="flex items-center justify-between mb-2">
-                            <span className="text-[10px] font-bold text-green-500 uppercase tracking-wider">
-                              Best Submission ({best.lang})
-                            </span>
-                            <span className="text-[10px] font-mono text-green-500/70">
-                              Score: {best.score}%
-                            </span>
+                        <div className="p-4 rounded-xl bg-green-500/5 border border-green-500/20 shadow-sm">
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center gap-2">
+                              <span className="p-1 rounded bg-green-500 text-white">
+                                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7"></path></svg>
+                              </span>
+                              <span className="text-xs font-bold text-green-500 uppercase tracking-widest">
+                                Best Submission
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3">
+                               <span className="text-[10px] font-mono text-green-500/60 uppercase">{best.lang}</span>
+                               <span className="text-sm font-bold text-green-500">{best.score}%</span>
+                            </div>
                           </div>
-                          <pre className="text-xs font-mono text-[var(--color-text)] opacity-90 overflow-x-auto">
+                          <pre className="text-xs font-mono text-[var(--color-text)] bg-black/40 p-3 rounded-lg overflow-x-auto border border-white/5 leading-relaxed">
                             {best.code || active.find((a: any) => a.lang === best.lang)?.code || "Code not found"}
                           </pre>
                         </div>
-                      ) : null}
+                      ) : (
+                        <div className="p-4 rounded-xl bg-yellow-500/5 border border-yellow-500/20 text-center">
+                          <span className="text-xs text-yellow-500 font-medium">No formal submissions evaluated yet.</span>
+                        </div>
+                      )}
 
-                      <div className="space-y-3">
-                        <span className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-wider">
-                          All Drafts ({active.length})
-                        </span>
-                        {active.map((work: any) => (
-                          <div key={work.lang} className="relative group">
-                             <div className="absolute top-2 right-3 text-[9px] font-mono text-[var(--color-text-secondary)] group-hover:text-[var(--color-text)] transition uppercase">
-                               {work.lang}
-                             </div>
-                             <pre className="p-3 rounded-md bg-black/20 text-[11px] font-mono text-[var(--color-text-secondary)] overflow-x-auto border border-[var(--color-border)]/50">
-                               {work.code}
-                             </pre>
+                      {/* 2. All Scored Evaluations */}
+                      {evaluations.length > 0 && (
+                        <div className="space-y-3">
+                          <h4 className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-widest px-1">
+                            Evaluated Attempts ({evaluations.length})
+                          </h4>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {evaluations.map((ev: any) => (
+                              <div key={ev.lang} className="p-3 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] hover:border-[var(--color-primary)]/30 transition-colors">
+                                <div className="flex justify-between items-center mb-1">
+                                  <span className="text-[10px] font-mono text-[var(--color-text)] uppercase">{ev.lang}</span>
+                                  <span className={`text-[10px] font-bold ${ev.score >= 80 ? 'text-green-500' : 'text-yellow-500'}`}>
+                                    {ev.score}%
+                                  </span>
+                                </div>
+                                <div className="text-[9px] text-[var(--color-text-secondary)] truncate opacity-70">
+                                  {new Date(ev.timestamp).toLocaleString()}
+                                </div>
+                              </div>
+                            ))}
                           </div>
-                        ))}
+                        </div>
+                      )}
+
+                      {/* 3. Drafts */}
+                      <div className="space-y-3">
+                        <h4 className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-widest px-1">
+                          Current Drafts ({active.length})
+                        </h4>
+                        <div className="space-y-3">
+                          {active.map((work: any) => (
+                            <div key={work.lang} className="relative group">
+                               <div className="absolute top-2 right-3 text-[9px] font-mono text-[var(--color-text-secondary)] group-hover:text-[var(--color-text)] transition uppercase bg-black/40 px-2 py-0.5 rounded border border-white/5">
+                                 {work.lang}
+                               </div>
+                               <pre className="p-3 rounded-lg bg-black/20 text-[11px] font-mono text-[var(--color-text-secondary)] overflow-x-auto border border-[var(--color-border)]/50 group-hover:border-[var(--color-primary)]/20 transition-colors">
+                                 {work.code}
+                               </pre>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   );
