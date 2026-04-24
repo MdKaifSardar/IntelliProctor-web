@@ -111,111 +111,99 @@ export async function POST(req: Request) {
 
     const gradingSnapshotMap = secretSnap.data()?.questions || {};
 
+    // 5. Merge Answers and Calculate Scores
+    const finalAnswers = { ...(sessionData.answers || {}) };
     let verifiedScore = 0;
     let maxScore = 0;
     const scores: Record<string, number> = {};
-
-    // 4b. Grade Snapshot
+    
     for (const snapshotItem of snapshotArray) {
       const qId = snapshotItem.id;
       const points = snapshotItem.points ?? 10;
       const qType = snapshotItem.type;
-
       maxScore += points;
 
-      const candidateAnswer = answers[qId];
-      const hasAnswer =
-        candidateAnswer !== undefined &&
-        candidateAnswer !== null &&
-        candidateAnswer !== "";
+      const incomingAnswer = answers[qId];
+      if (incomingAnswer === undefined) continue;
 
-      if (hasAnswer && (qType === "MCQ" || qType === "MULTI_SELECT")) {
-        // Fetch secrets from the SESSION snapshot map
-        const questionSecrets = gradingSnapshotMap[qId] || {};
-        const correctAnswers = questionSecrets.correctAnswers;
+      if (qType === "CODE") {
+        // Merge Logic for Coding Questions
+        const existing = finalAnswers[qId] || { type: "CODE", active_work: [], evaluations: [] };
+        const merged = {
+          ...existing,
+          active_work: incomingAnswer.active_work || existing.active_work || [],
+          // Preserve evaluations (only updated via specific Submit Language calls)
+        };
+        
+        finalAnswers[qId] = merged;
 
-        if (correctAnswers) {
-          if (qType === "MCQ") {
-            if (correctAnswers.includes(candidateAnswer)) {
-              verifiedScore += points;
-              scores[qId] = points;
-            } else {
-              scores[qId] = 0;
-            }
-          } else if (qType === "MULTI_SELECT") {
-            const selectedAnswers: string[] = Array.isArray(candidateAnswer)
-              ? candidateAnswer
-              : [candidateAnswer];
-
-            const totalCorrect = correctAnswers.length;
-            if (totalCorrect > 0) {
-              let correctSelections = 0;
-              let incorrectSelections = 0;
-
-              for (const ans of selectedAnswers) {
-                if (correctAnswers.includes(ans)) {
-                  correctSelections++;
-                } else {
-                  incorrectSelections++;
-                }
-              }
-
-              // Multi-select robust partial credit algorithm
-              const pointsPerAnswer = points / totalCorrect;
-              let qScore =
-                correctSelections * pointsPerAnswer -
-                incorrectSelections * pointsPerAnswer;
-
-              qScore = Math.max(0, Math.min(points, qScore));
-              qScore = Math.round(qScore * 10) / 10; // Avoid floating point chaos
-
-              verifiedScore += qScore;
-              scores[qId] = qScore;
-            } else {
-              scores[qId] = 0;
-            }
-          }
+        // Grade based on best_evaluation
+        if (merged.best_evaluation) {
+          const qScore = (merged.best_evaluation.score / 100) * points;
+          verifiedScore += qScore;
+          scores[qId] = qScore;
         } else {
-          // Secret missing: fallback to graceful 0
           scores[qId] = 0;
         }
       } else {
-        // No answer provided or manual-grade type
-        if (qType === "MCQ" || qType === "MULTI_SELECT") {
-          scores[qId] = 0; // Graded as 0
-        } else {
-          // DO NOT write to scores mapping. Natively "Pending Scoring".
+        // Simple overwrite for MCQ/Text
+        finalAnswers[qId] = incomingAnswer;
+
+        // Existing Grading Logic for MCQ/Multi-select
+        const hasAnswer = incomingAnswer !== undefined && incomingAnswer !== null && incomingAnswer !== "";
+        if (hasAnswer && (qType === "MCQ" || qType === "MULTI_SELECT")) {
+          const questionSecrets = gradingSnapshotMap[qId] || {};
+          const correctAnswers = questionSecrets.correctAnswers;
+          if (correctAnswers) {
+            if (qType === "MCQ") {
+              if (correctAnswers.includes(incomingAnswer)) {
+                verifiedScore += points;
+                scores[qId] = points;
+              } else {
+                scores[qId] = 0;
+              }
+            } else if (qType === "MULTI_SELECT") {
+              const selectedAnswers: string[] = Array.isArray(incomingAnswer) ? incomingAnswer : [incomingAnswer];
+              const totalCorrect = correctAnswers.length;
+              if (totalCorrect > 0) {
+                let correctSelections = 0;
+                let incorrectSelections = 0;
+                for (const ans of selectedAnswers) {
+                  if (correctAnswers.includes(ans)) correctSelections++;
+                  else incorrectSelections++;
+                }
+                const pointsPerAnswer = points / totalCorrect;
+                let qScore = correctSelections * pointsPerAnswer - incorrectSelections * pointsPerAnswer;
+                qScore = Math.max(0, Math.min(points, qScore));
+                qScore = Math.round(qScore * 10) / 10;
+                verifiedScore += qScore;
+                scores[qId] = qScore;
+              }
+            }
+          }
         }
       }
     }
 
-    // 5. Calculate Final Risk Score based on Telemetry
+    // 6. Calculate Final Risk Score based on Telemetry
     let riskScore = 0;
     const riskEvents = sessionData.risk_events || [];
     if (riskEvents.length > 0) {
-      // Very basic scoring heuristic. Can be tweaked later.
-      const weights: Record<string, number> = {
-        HIGH: 20,
-        MEDIUM: 10,
-        LOW: 5,
-      };
-
+      const weights: Record<string, number> = { HIGH: 20, MEDIUM: 10, LOW: 5 };
       let totalPenalty = 0;
       for (const event of riskEvents) {
         const sev = event.severity?.toUpperCase() || "MEDIUM";
         totalPenalty += weights[sev] || 10;
       }
-
-      // Cap risk at 100%
       riskScore = Math.min(100, totalPenalty);
     }
 
-    // 6. Securely Update the Database
+    // 7. Securely Update the Database
     await sessionRef.update({
       status: "COMPLETED",
       completed_at: FieldValue.serverTimestamp(),
       updated_at: FieldValue.serverTimestamp(),
-      answers: answers,
+      answers: finalAnswers,
       snapshot: snapshotArray,
       scores: scores,
       verified_score: verifiedScore,
