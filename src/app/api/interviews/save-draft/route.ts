@@ -69,19 +69,24 @@ export async function POST(req: Request) {
       );
     }
 
-    // 4. Perform Atomic Update on the nested answer object
-    const existingAnswers = sessionData.answers || {};
-    const existingQ = existingAnswers[questionId] || { type: "CODE", active_work: [], evaluations: [] };
+    // 4. Industrial-Grade Guards
+    // A. Size Guard (Prevent Firestore Document Overflow)
+    const totalSize = active_work.reduce((acc, curr) => acc + curr.code.length, 0);
+    if (totalSize > 500000) { // 500KB limit
+      return NextResponse.json({ error: "Draft too large" }, { status: 413 });
+    }
 
-    const updatedQ = {
-      ...existingQ,
-      type: "CODE",
-      active_work: active_work,
-      updated_at: new Date().toISOString(),
-    };
+    // B. Cooldown Guard (Rate Limiting)
+    const lastUpdate = sessionData.answers?.[questionId]?.updated_at;
+    if (lastUpdate && (Date.now() - new Date(lastUpdate).getTime() < 2000)) {
+      return NextResponse.json({ error: "Wait 2s between saves" }, { status: 429 });
+    }
 
+    // 5. Atomic Update (Prevents overwriting scores/evaluations)
     await sessionRef.update({
-      [`answers.${questionId}`]: updatedQ,
+      [`answers.${questionId}.active_work`]: active_work,
+      [`answers.${questionId}.type`]: "CODE",
+      [`answers.${questionId}.updated_at`]: new Date().toISOString(),
       updated_at: FieldValue.serverTimestamp(),
     });
 
