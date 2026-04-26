@@ -13,6 +13,7 @@ export interface StandardExecutionResult {
   time?: string;
   memory?: string;
   token?: string; // Async queue ID / Request ID
+  testResults?: any[];
 }
 
 export interface ExecutionRequest {

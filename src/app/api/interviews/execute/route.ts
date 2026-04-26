@@ -3,6 +3,7 @@ import { adminAuth, adminDb } from "@/lib/db/db";
 import { generateCallbackSignature } from "@/lib/utils/security";
 import { CompilerFactory } from "@/lib/compiler/engine-factory";
 import { SessionUpdater } from "@/lib/compiler/session-updater";
+import { TestHarness } from "@/lib/compiler/test-harness";
 import crypto from "crypto";
 
 export async function POST(req: Request) {
@@ -39,7 +40,28 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Interview is not in progress" }, { status: 403 });
     }
 
-    // 4. SERVER-SIDE BUSY CHECK (Security Guard)
+    // 4. Fetch Question Data & Secrets for Test Cases
+    const questionRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions/${questionId}`
+    );
+    const [questionSnap, secretSnap] = await Promise.all([
+      questionRef.get(),
+      questionRef.collection("grading").doc("secret").get(),
+    ]);
+
+    if (!questionSnap.exists) {
+      return NextResponse.json({ error: "Question not found" }, { status: 404 });
+    }
+
+    const qData = questionSnap.data()!;
+    const sData: any = secretSnap.data() || {};
+
+    // 5. Select Test Cases (Run: Public only, Submit: All)
+    const publicCases = qData.publicTestCases || [];
+    const hiddenCases = sData.hiddenTestCases || [];
+    const activeTestCases = isSubmit ? [...publicCases, ...hiddenCases] : publicCases;
+
+    // 6. SERVER-SIDE BUSY CHECK
     const questionMeta = sessionData.answers?.[questionId]?.meta;
     if (questionMeta?.is_evaluating === true) {
       return NextResponse.json({ 
@@ -47,23 +69,33 @@ export async function POST(req: Request) {
       }, { status: 429 });
     }
 
-    // 5. Rate Limiting (Simple 5s cooldown)
+    // 7. Rate Limiting
     const lastSubmitAt = questionMeta?.last_submit_at;
     if (lastSubmitAt && (Date.now() - new Date(lastSubmitAt).getTime() < 5000)) {
        return NextResponse.json({ error: "Please wait 5 seconds between runs" }, { status: 429 });
     }
 
-    // 6. Prepare Execution
+    // 8. Prepare Execution & Wrap Code
     const requestId = crypto.randomUUID();
     const signature = generateCallbackSignature(sessionId, questionId);
     
+    const wrappedCode = TestHarness.wrapCode(
+      code, 
+      lang, 
+      activeTestCases.map((tc: any, i: number) => ({
+        id: tc.id || `tc_${i}`,
+        input: tc.input,
+        output: tc.output || tc.expected || ""
+      }))
+    );
+
     const engine = CompilerFactory.getEngine();
     const updater = new SessionUpdater(orgId, jobId, interviewId, sessionId);
 
-    // 7. Trigger Execution (Async)
-    const result = await engine.execute({
+    // 9. Trigger Execution
+    await engine.execute({
       language: lang,
-      code: code,
+      code: wrappedCode,
       isSubmit: isSubmit || false,
       requestId: requestId,
       metadata: {
@@ -72,10 +104,9 @@ export async function POST(req: Request) {
       }
     });
 
-    // 8. Update Firestore state to PENDING/EVALUATING
+    // 10. Update state to PENDING
     await updater.markAsEvaluating(questionId, requestId);
 
-    // Log the submission time
     await sessionRef.update({
        [`answers.${questionId}.meta.last_submit_at`]: new Date().toISOString(),
     });
