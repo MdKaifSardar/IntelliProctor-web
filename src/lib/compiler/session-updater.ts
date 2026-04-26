@@ -40,7 +40,6 @@ export class SessionUpdater {
 
   /**
    * Processes the execution result and updates Firestore.
-   * Only proceeds if the incoming token matches the 'active_token'.
    */
   async applyResult(questionId: string, result: StandardExecutionResult, isSubmit: boolean) {
     const sessionDoc = await this.sessionRef.get();
@@ -51,19 +50,63 @@ export class SessionUpdater {
 
     // TOKEN LOCK CHECK
     if (result.token && activeToken && result.token !== activeToken) {
-      console.warn(`[TokenLock] Rejecting stale callback for session ${this.sessionId}. Incoming: ${result.token}, Expected: ${activeToken}`);
-      return false; // Stale result
+      console.warn(`[TokenLock] Rejecting stale callback for session ${this.sessionId}.`);
+      return false;
     }
 
-    const logs = (result.stdout + "\n" + result.stderr).trim() || result.compile_output || "";
-    
-    // Simple scoring: exitCode 0 = 100%, else 0%
-    const score = result.exitCode === 0 ? 100 : 0;
+    // --- HARNESS PARSING ---
+    let testResults = result.testResults || [];
+    let formattedLogs = "";
+    let finalScore = result.exitCode === 0 ? 100 : 0;
+
+    const rawOutput = result.stdout || "";
+    const MARKER_START = "<<<INTELLI_RESULT_START>>>";
+    const MARKER_END = "<<<INTELLI_RESULT_END>>>";
+
+    if (rawOutput.includes(MARKER_START)) {
+      try {
+        const startIdx = rawOutput.indexOf(MARKER_START) + MARKER_START.length;
+        const endIdx = rawOutput.indexOf(MARKER_END);
+        const jsonStr = rawOutput.substring(startIdx, endIdx).trim();
+        testResults = JSON.parse(jsonStr);
+
+        // Calculate score based on test cases
+        const total = testResults.length;
+        const passed = testResults.filter((r: any) => r.passed).length;
+        finalScore = total > 0 ? Math.round((passed / total) * 100) : (result.exitCode === 0 ? 100 : 0);
+
+        // Build a beautiful log for the candidate
+        formattedLogs += `>>> EXECUTING TEST CASES\n`;
+        testResults.forEach((res: any, i: number) => {
+          const status = res.passed ? "✅ PASSED" : "❌ FAILED";
+          formattedLogs += `Test ${i + 1}: ${status}\n`;
+          if (!res.passed) {
+            if (res.error) {
+               formattedLogs += `   Error: ${res.error}\n`;
+            } else {
+               // Only show inputs/outputs for Public test cases in a real pro scenario
+               // For now, we show them for feedback
+               formattedLogs += `   Input: ${res.input || 'N/A'}\n`;
+               formattedLogs += `   Expected: ${res.expected}\n`;
+               formattedLogs += `   Actual: ${res.actual}\n`;
+            }
+          }
+        });
+        formattedLogs += `------------------------\n`;
+        formattedLogs += `SUMMARY: ${passed}/${total} Passed (${finalScore}%)\n`;
+      } catch (err) {
+        console.error("Failed to parse harness results:", err);
+        formattedLogs = rawOutput; // Fallback
+      }
+    } else {
+      formattedLogs = (result.stdout + "\n" + result.stderr).trim() || result.compile_output || "No output.";
+    }
 
     const newEval = {
       type: isSubmit ? "SUBMIT" : "RUN",
-      score,
-      logs,
+      score: finalScore,
+      logs: formattedLogs,
+      testResults,
       time: result.time,
       memory: result.memory,
       timestamp: new Date().toISOString(),
@@ -77,20 +120,18 @@ export class SessionUpdater {
         status: result.status,
         time: result.time,
         memory: result.memory,
-        score,
+        score: finalScore,
       },
       updated_at: FieldValue.serverTimestamp(),
     };
 
-    // Add to evaluations history
     updatePayload[`answers.${questionId}.evaluations`] = FieldValue.arrayUnion(newEval);
 
-    // Update best evaluation if this is a submission
     if (isSubmit) {
       const currentBest = data.answers?.[questionId]?.final_score || 0;
-      if (score >= currentBest) {
+      if (finalScore >= currentBest) {
         updatePayload[`answers.${questionId}.best_evaluation`] = newEval;
-        updatePayload[`answers.${questionId}.final_score`] = score;
+        updatePayload[`answers.${questionId}.final_score`] = finalScore;
       }
     }
 

@@ -38,11 +38,11 @@ export class OnlineCompilerAdapter implements ICompilerEngine {
     const callbackUrl = `${appUrl}/api/interviews/callback?orgId=${orgId}&jobId=${jobId}&interviewId=${interviewId}&sessionId=${sessionId}&questionId=${questionId}&sig=${signature}&submit=${req.isSubmit}`;
 
     try {
-      const response = await fetch(`${this.baseUrl}/api/run-code/`, {
+      const response = await fetch(`${this.baseUrl}/api/run-code`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${this.apiKey}`,
+          "Authorization": this.apiKey,
         },
         body: JSON.stringify({
           compiler: this.mapLanguage(req.language),
