@@ -76,10 +76,17 @@ function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: an
     groupId, 
     difficulty, 
     order, 
+    // Metadata below is preserved in ...safeQuestionData unless explicitly destructured
     ...safeQuestionData 
   } = q as any;
   
-  const publicSnapshot = { id, ...safeQuestionData };
+  const publicSnapshot = { 
+    id, 
+    ...safeQuestionData,
+    // Explicitly ensure coding metadata is present
+    entryPoints: q.entryPoints || {},
+    returnTypes: q.returnTypes || {}
+  };
 
   if (shuffleOptions && publicSnapshot.options && publicSnapshot.options.length > 0) {
     publicSnapshot.options = [...publicSnapshot.options].sort(() => Math.random() - 0.5);
