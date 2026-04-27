@@ -35,10 +35,12 @@ import {
   HiOutlineTag,
   HiOutlineMenuAlt2,
   HiOutlineChevronDown,
+  HiOutlineChevronUp,
   HiOutlineRefresh,
   HiOutlineCode,
   HiOutlineArrowsExpand
 } from "react-icons/hi";
+import { getTruncatedLabel } from "@/lib/utils/label-utils";
 
 
 interface CoPilotChatProps {
@@ -103,7 +105,7 @@ export default function CoPilotChat({
    const [isMobile, setIsMobile] = useState(typeof window !== "undefined" ? window.innerWidth < 1024 : false);
    const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
    const [isMounted, setIsMounted] = useState(false);
- 
+  
    // Modal States
    const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; sessionId: string | null }>({
      isOpen: false,
@@ -111,10 +113,10 @@ export default function CoPilotChat({
    });
    const [clearModalOpen, setClearModalOpen] = useState(false);
    const [isUpdatingModel, setIsUpdatingModel] = useState(false);
- 
+  
    const [taggedGroupIds, setTaggedGroupIds] = useState<Set<string>>(new Set());
    const [taggedQuestionIds, setTaggedQuestionIds] = useState<Set<string>>(new Set());
-
+   const [isContextPanelOpen, setIsContextPanelOpen] = useState(false);
 
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -678,7 +680,7 @@ export default function CoPilotChat({
                       <div className="absolute left-0 bottom-full mb-2 w-56 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-2xl shadow-2xl p-1.5 animate-in slide-in-from-bottom-2 duration-200 z-[1110] backdrop-blur-md">
                         <p className="px-2.5 py-1.5 text-[9px] font-black uppercase text-[var(--color-text-secondary)] border-b border-[var(--color-border)] mb-1">Select Engine</p>
                         <div className="max-h-48 overflow-y-auto custom-scrollbar">
-                          {SUPPORTED_MODELS.map(model => (
+                           {SUPPORTED_MODELS.map(model => (
                             <button
                               key={model.id}
                               onClick={() => {
@@ -712,47 +714,69 @@ export default function CoPilotChat({
              </div>
 
              <div className="relative flex items-end gap-3 translate-z-0">
-                <div className="relative flex-1 group ring-1 ring-[var(--color-border)] hover:ring-indigo-500/30 rounded-2xl transition-all overflow-hidden bg-[var(--color-bg-secondary)] focus-within:ring-indigo-500/50 focus-within:shadow-xl focus-within:shadow-indigo-500/5 min-h-[56px] flex flex-col justify-center">
-                   {/* Context Indicators in Search */}
-                   {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0) && (
-                     <div className="flex flex-wrap gap-1.5 px-3 pt-3 overflow-y-auto max-h-24 custom-scrollbar">
+                {/* 
+                  CONTEXT HUB (FLOATING OVERLAY) 
+                  Glassmorphism panel for managing active references
+                */}
+                {isContextPanelOpen && (taggedGroupIds.size > 0 || taggedQuestionIds.size > 0) && (
+                  <div className="absolute bottom-full left-0 right-0 mb-3 bg-[var(--color-bg)]/90 backdrop-blur-xl border border-[var(--color-border)] rounded-2xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom-2 duration-200 z-50 max-h-64 flex flex-col">
+                    <div className="px-4 py-3 border-b border-[var(--color-border)] flex items-center justify-between bg-[var(--color-bg-tertiary)]/50">
+                       <span className="text-[10px] font-black uppercase tracking-widest text-[var(--color-text-secondary)]">Active Context</span>
+                       <button 
+                        onClick={() => {
+                          setTaggedGroupIds(new Set());
+                          setTaggedQuestionIds(new Set());
+                          setIsContextPanelOpen(false);
+                        }}
+                        className="text-[9px] font-bold text-red-500 hover:bg-red-500/5 px-2 py-1 rounded-lg transition-colors"
+                       >
+                         Clear All
+                       </button>
+                    </div>
+                    <div className="p-3 overflow-y-auto custom-scrollbar flex flex-wrap gap-2">
                         {Array.from(taggedGroupIds).map(gid => (
-                          <div key={gid} className="px-2 py-1 rounded-lg bg-indigo-500 text-white text-[9px] font-bold flex items-center gap-1.5 shadow-sm">
-                             <HiOutlineTag className="w-3 h-3" />
-                             {existingGroups.find(g => g.id === gid)?.name || "Target Group"}
+                          <div key={gid} className="px-2.5 py-1.5 rounded-xl bg-indigo-500 text-white text-[10px] font-bold flex items-center gap-2 shadow-sm animate-in zoom-in-95">
+                             <HiOutlineTag className="w-3.5 h-3.5" />
+                             <span className="truncate max-w-[120px]">{existingGroups.find(g => g.id === gid)?.name || "Target Group"}</span>
                              <button onClick={() => {
                                setTaggedGroupIds(prev => {
                                  const next = new Set(prev);
                                  next.delete(gid);
                                  return next;
                                });
-                             }} className="cursor-pointer">
-                               <HiOutlineX className="w-3 h-3 hover:scale-110 transition" />
+                             }} className="hover:scale-110 transition active:scale-95">
+                               <HiOutlineX className="w-3.5 h-3.5" />
                              </button>
                           </div>
                         ))}
                         {Array.from(taggedQuestionIds).filter(qid => {
                           const q = existingQuestions.find(item => item.id === qid);
                           return !taggedGroupIds.has(q?.groupId || "");
-                        }).map(qid => (
-                          <div key={qid} className="px-2 py-1 rounded-lg bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] text-[9px] font-bold flex items-center gap-1.5 shadow-sm">
-                             <HiOutlineCode className="w-3 h-3" />
-                             {existingQuestions.find(q => q.id === qid)?.text || "Target Question"}
-                             <button onClick={() => {
-                               setTaggedQuestionIds(prev => {
-                                 const next = new Set(prev);
-                                 next.delete(qid);
-                                 return next;
-                               });
-                             }} className="cursor-pointer">
-                               <HiOutlineX className="w-3 h-3 hover:scale-110 transition" />
-                             </button>
-                          </div>
-                        ))}
-                     </div>
-                   )}
+                        }).map(qid => {
+                          const qText = existingQuestions.find(q => q.id === qid)?.text || "Target Question";
+                          return (
+                            <div key={qid} className="px-2.5 py-1.5 rounded-xl bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] text-[10px] font-bold flex items-center gap-2 shadow-sm animate-in zoom-in-95">
+                               <HiOutlineCode className="w-3.5 h-3.5 text-indigo-500" />
+                               <span className="whitespace-normal break-words max-w-[180px] leading-tight">
+                                 {getTruncatedLabel(qText)}
+                               </span>
+                               <button onClick={() => {
+                                 setTaggedQuestionIds(prev => {
+                                   const next = new Set(prev);
+                                   next.delete(qid);
+                                   return next;
+                                 });
+                               }} className="text-[var(--color-text-secondary)] hover:text-red-500 transition active:scale-90">
+                                 <HiOutlineX className="w-3.5 h-3.5" />
+                               </button>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
 
-
+                <div className="relative flex-1 group ring-1 ring-[var(--color-border)] hover:ring-indigo-500/30 rounded-2xl transition-all overflow-hidden bg-[var(--color-bg-secondary)] focus-within:ring-indigo-500/50 focus-within:shadow-xl focus-within:shadow-indigo-500/5 min-h-[56px] flex flex-col justify-center">
                    <textarea 
                      value={input}
                      onChange={(e) => setInput(e.target.value)}
@@ -767,10 +791,25 @@ export default function CoPilotChat({
                      rows={1}
                    />
                    <div className="absolute right-3 bottom-3 flex items-center gap-2">
+                      {/* Context Hub Toggle (Arrow Icon) */}
+                      {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0) && (
+                        <button 
+                          onClick={() => setIsContextPanelOpen(prev => !prev)}
+                          className={`p-2 rounded-xl transition-all cursor-pointer relative ${isContextPanelOpen ? 'bg-indigo-500 text-white shadow-lg' : 'text-indigo-500 bg-indigo-500/10 hover:bg-indigo-500/20'}`}
+                          title={isContextPanelOpen ? "Close Context Hub" : "View Active References"}
+                        >
+                          {isContextPanelOpen ? <HiOutlineChevronDown className="w-4 h-4" /> : <HiOutlineChevronUp className="w-4 h-4" />}
+                          <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-[8px] font-black text-white ring-2 ring-[var(--color-bg)] shadow-md animate-in zoom-in-50">
+                            {taggedGroupIds.size + taggedQuestionIds.size}
+                          </span>
+                        </button>
+                      )}
+
+                      {/* Reference Bank Toggle (PaperClip) */}
                       <button 
                         onClick={() => setIsTerminalOpen(prev => !prev)}
                         className={`p-2 rounded-xl transition-all cursor-pointer ${isTerminalOpen ? 'bg-indigo-500 text-white shadow-lg' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-indigo-500'}`}
-                        title="Attach Context from Question Bank"
+                        title="Open Question Bank"
                       >
                         <HiOutlinePaperClip className="w-4 h-4" />
                       </button>
@@ -913,4 +952,3 @@ export default function CoPilotChat({
     </div>
   );
 }
-
