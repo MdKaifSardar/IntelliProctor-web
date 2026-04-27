@@ -133,6 +133,8 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
             solutions={question.solutions}
             publicTestCases={question.publicTestCases}
             hiddenTestCases={question.hiddenTestCases}
+            entryPoints={question.entryPoints}
+            returnTypes={question.returnTypes}
             constraints={question.constraints}
           />
         )}

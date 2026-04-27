@@ -296,6 +296,8 @@ export default function QuestionTerminal({
                                                 solutions={q.solutions}
                                                 publicTestCases={q.publicTestCases}
                                                 hiddenTestCases={q.hiddenTestCases}
+                                                entryPoints={q.entryPoints}
+                                                returnTypes={q.returnTypes}
                                                 constraints={q.constraints}
                                             />
                                         </div>
