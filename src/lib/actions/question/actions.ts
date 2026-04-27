@@ -57,6 +57,8 @@ export async function listQuestions(
           correctAnswers: correctAnswers,
           languages: d.languages,
           starterCodes: d.starterCodes,
+          entryPoints: d.entryPoints || {},
+          returnTypes: d.returnTypes || {},
           solutions: solutions,
           hiddenTestCases: hiddenTestCases,
           publicTestCases: d.publicTestCases,

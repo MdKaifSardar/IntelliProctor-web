@@ -40,25 +40,24 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Interview is not in progress" }, { status: 403 });
     }
 
-    // 4. Fetch Question Data & Secrets for Test Cases
-    const questionRef = adminDb.doc(
-      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions/${questionId}`
-    );
-    const [questionSnap, secretSnap] = await Promise.all([
-      questionRef.get(),
-      questionRef.collection("grading").doc("secret").get(),
+    // 4. Fetch Question Data from Session Snapshot (Immutable)
+    const [secretSnap] = await Promise.all([
+      sessionRef.collection("grading").doc("secret").get(),
     ]);
 
-    if (!questionSnap.exists) {
-      return NextResponse.json({ error: "Question not found" }, { status: 404 });
+    // Extract the question definition from the session snapshot
+    const qData = sessionData.snapshot?.find((q: any) => q.id === questionId);
+
+    if (!qData) {
+      return NextResponse.json({ error: "Question not found in session snapshot" }, { status: 404 });
     }
 
-    const qData = questionSnap.data()!;
     const sData: any = secretSnap.data() || {};
+    const questionSecrets = sData.questions?.[questionId] || {};
 
     // 5. Select Test Cases (Run: Public only, Submit: All)
     const publicCases = qData.publicTestCases || [];
-    const hiddenCases = sData.hiddenTestCases || [];
+    const hiddenCases = questionSecrets.hiddenTestCases || [];
     const activeTestCases = isSubmit ? [...publicCases, ...hiddenCases] : publicCases;
 
     // 6. SERVER-SIDE BUSY CHECK
