@@ -75,31 +75,39 @@ export class SessionUpdater {
         const passed = testResults.filter((r: any) => r.passed).length;
         finalScore = total > 0 ? Math.round((passed / total) * 100) : (result.exitCode === 0 ? 100 : 0);
 
-        // Build a beautiful log for the candidate
-        formattedLogs += `>>> EXECUTING TEST CASES\n`;
+        // Build a professional log for the candidate
+        formattedLogs += `[SYSTEM] Initiating execution...\n`;
+        formattedLogs += `[SYSTEM] Running ${total} test cases...\n\n`;
+        
         testResults.forEach((res: any, i: number) => {
-          const status = res.passed ? "✅ PASSED" : "❌ FAILED";
-          formattedLogs += `Test ${i + 1}: ${status}\n`;
+          const status = res.passed ? "✅ [PASS]" : "❌ [FAIL]";
+          formattedLogs += `${status} Test Case #${i + 1}\n`;
           if (!res.passed) {
             if (res.error) {
-               formattedLogs += `   Error: ${res.error}\n`;
+               formattedLogs += `   |-> ⚠️ Runtime Error: ${res.error}\n`;
             } else {
-               // Only show inputs/outputs for Public test cases in a real pro scenario
-               // For now, we show them for feedback
-               formattedLogs += `   Input: ${res.input || 'N/A'}\n`;
-               formattedLogs += `   Expected: ${res.expected}\n`;
-               formattedLogs += `   Actual: ${res.actual}\n`;
+               formattedLogs += `   |-> Expected: ${res.expected}\n`;
+               formattedLogs += `   |-> Actual:   ${res.actual}\n`;
             }
           }
         });
-        formattedLogs += `------------------------\n`;
-        formattedLogs += `SUMMARY: ${passed}/${total} Passed (${finalScore}%)\n`;
+        
+        formattedLogs += `\n================================\n`;
+        formattedLogs += `FINAL STATUS: ${finalScore === 100 ? 'SUCCESS' : 'FAILURE'}\n`;
+        formattedLogs += `SCORE: ${finalScore}/100\n`;
+        formattedLogs += `TESTS: ${passed}/${total} passed\n`;
+        formattedLogs += `================================\n`;
       } catch (err) {
         console.error("Failed to parse harness results:", err);
-        formattedLogs = rawOutput; // Fallback
+        formattedLogs = `[ERROR] Failed to parse execution results.\n\nRAW OUTPUT:\n${rawOutput}`;
       }
     } else {
-      formattedLogs = (result.stdout + "\n" + result.stderr).trim() || result.compile_output || "No output.";
+      // Compilation errors or crashes without markers
+      if (result.compile_output) {
+        formattedLogs = `[COMPILATION ERROR]\n${result.compile_output}`;
+      } else {
+        formattedLogs = `[SYSTEM ERROR / CRASH]\n${(result.stdout + "\n" + result.stderr).trim() || "No output captured."}`;
+      }
     }
 
     const newEval = {
