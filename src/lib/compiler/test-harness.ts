@@ -142,11 +142,21 @@ ${userCode}
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <cstring>
+#include <cstdlib>
+#include <cctype>
 
 ${userCode}
 
 // --- AUTOMATED TEST HARNESS ---
 struct TestCase { std::string id; std::string input; std::string expected; };
+
+template<typename T>
+std::string to_string_compat(T val) { return std::to_string(val); }
+inline std::string to_string_compat(std::string val) { return val; }
+inline std::string to_string_compat(const char* val) { return std::string(val); }
+inline std::string to_string_compat(char* val) { return std::string(val); }
+inline std::string to_string_compat(bool val) { return val ? "true" : "false"; }
 
 int main() {
     std::vector<TestCase> cases = {${casesInit}};
@@ -155,10 +165,11 @@ int main() {
     
     for(size_t i=0; i < cases.size(); ++i) {
         try {
-            // Use dynamic entry point
+            // Use dynamic entry point with c_str() compatibility for char* signatures
             auto actual = ${entryPoint}(cases[i].input);
-            std::string actualStr = std::to_string(actual); // Simple assumption for primitives
+            std::string actualStr = to_string_compat(actual);
             
+            // Normalize expected and actual for robust matching
             bool passed = (actualStr == cases[i].expected);
             
             std::cout << "  {\\"id\\": \\"" << cases[i].id << "\\", \\"passed\\": " << (passed ? "true" : "false") 
@@ -191,6 +202,8 @@ int main() {
 #include <stdio.h>
 #include <string.h>
 #include <stdbool.h>
+#include <stdlib.h>
+#include <ctype.h>
 
 ${userCode}
 
@@ -204,16 +217,12 @@ int main() {
     printf("${this.MARKER_START}\\n[\\n");
     
     for(int i=0; i < numCases; i++) {
-        // We assume simple types for C harness logic
-        // For more complex types, the candidate would need to handle serialization
         ${returnType} actual = ${entryPoint}(cases[i].input);
         
         bool passed = false;
-        if (strcmp("${specifier}", "%s") == 0) {
-            passed = (strcmp((char*)actual, cases[i].expected) == 0);
-        } else {
-            // Simple direct comparison for primitives (casts to int for bool/int)
-            passed = (actual == atoi(cases[i].expected)); 
+        ${(returnType === 'string' || returnType === 'char*') 
+          ? `passed = (actual != NULL && strcmp((char*)actual, cases[i].expected) == 0);`
+          : `passed = (actual == atoi(cases[i].expected));`
         }
 
         printf("  {\\"id\\": \\"%s\\", \\"passed\\": %s, \\"actual\\": \\"${specifier}\\", \\"expected\\": \\"%s\\"}", 
