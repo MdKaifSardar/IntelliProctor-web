@@ -15,6 +15,7 @@ interface QuestionFormProps {
 }
 
 const SUPPORTED_LANGUAGES = [
+  { id: "c", name: "C" },
   { id: "cpp", name: "C++" },
   { id: "python", name: "Python" },
   { id: "javascript", name: "JavaScript" },
@@ -42,6 +43,8 @@ export default function QuestionForm({
   const [selectedEditingLang, setSelectedEditingLang] = useState(initialData?.languages?.[0] || "cpp");
   const [publicTestCases, setPublicTestCases] = useState<{input: string, output: string}[]>(initialData?.publicTestCases || []);
   const [hiddenTestCases, setHiddenTestCases] = useState<{input: string, output: string}[]>(initialData?.hiddenTestCases || []);
+  const [entryPoints, setEntryPoints] = useState<Record<string, string>>(initialData?.entryPoints || {});
+  const [returnTypes, setReturnTypes] = useState<Record<string, string>>(initialData?.returnTypes || {});
   const [points, setPoints] = useState<number>(initialData?.points || 10);
 
   const handleToggleCorrect = (opt: string) => {
@@ -114,6 +117,8 @@ export default function QuestionForm({
         languages,
         starterCodes: Object.fromEntries(Object.entries(starterCodes).filter(([l]) => languages.includes(l))),
         solutions: Object.fromEntries(Object.entries(solutions).filter(([l]) => languages.includes(l))),
+        entryPoints: Object.fromEntries(Object.entries(entryPoints).filter(([l]) => languages.includes(l))),
+        returnTypes: Object.fromEntries(Object.entries(returnTypes).filter(([l]) => languages.includes(l))),
         publicTestCases,
         hiddenTestCases
       } : {})
@@ -303,6 +308,35 @@ export default function QuestionForm({
                       )}
                     </button>
                   ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
+                      Entry Point ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
+                    </label>
+                    <input
+                      type="text"
+                      value={entryPoints[selectedEditingLang] || ""}
+                      onChange={(e) => setEntryPoints(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
+                      disabled={isUpdating}
+                      placeholder="e.g. isPalindrome"
+                      className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
+                      Return Type ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
+                    </label>
+                    <input
+                      type="text"
+                      value={returnTypes[selectedEditingLang] || ""}
+                      onChange={(e) => setReturnTypes(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
+                      disabled={isUpdating}
+                      placeholder="e.g. int, bool, char*"
+                      className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                    />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

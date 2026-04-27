@@ -14,6 +14,8 @@ interface CodeDetailViewProps {
   solutions?: Record<string, string>;
   publicTestCases?: TestCase[];
   hiddenTestCases?: TestCase[];
+  entryPoints?: Record<string, string>;
+  returnTypes?: Record<string, string>;
   constraints?: {
     timeLimit?: number;
     memoryLimit?: number;
@@ -24,6 +26,8 @@ export default function CodeDetailView({
   languages = [],
   starterCodes = {},
   solutions = {},
+  entryPoints = {},
+  returnTypes = {},
   publicTestCases = [],
   hiddenTestCases = [],
   constraints
@@ -105,6 +109,22 @@ export default function CodeDetailView({
                 ))}
               </div>
             )}
+
+            {/* Entry Point & Return Type Metadata */}
+            <div className="grid grid-cols-2 gap-3">
+              {entryPoints[selectedLang] && (
+                <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-2.5">
+                  <label className="text-[8px] font-black text-[var(--color-text-secondary)] uppercase block mb-1">Entry Point</label>
+                  <code className="text-[10px] font-bold text-[var(--color-primary)] font-mono">{entryPoints[selectedLang]}</code>
+                </div>
+              )}
+              {returnTypes[selectedLang] && (
+                <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-2.5">
+                  <label className="text-[8px] font-black text-[var(--color-text-secondary)] uppercase block mb-1">Return Type</label>
+                  <code className="text-[10px] font-bold text-indigo-500 font-mono">{returnTypes[selectedLang]}</code>
+                </div>
+              )}
+            </div>
 
             {/* Code Sections */}
             <div className="space-y-3">
