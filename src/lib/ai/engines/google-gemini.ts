@@ -42,6 +42,8 @@ STRICT CONSTRAINTS:
     - "languages": An array of programming languages supported for this question. You have FULL FREEDOM to choose languages (e.g., Python, C++, Java, JS) based on user requirements.
     - "starterCodes": A map where each key is a language from the "languages" array, and the value is a boilerplate template for that language.
     - "solutions": A map where each key is a language from the "languages" array, and the value is a working reference solution.
+    - "entryPoints": A map where each key is a language and the value is the function name to call (e.g. {"python": "is_palindrome", "cpp": "isPalindrome"}).
+    - "returnTypes": A map where each key is a language and the value is the C-style return type (e.g. {"c": "int", "java": "boolean"}).
     - "publicTestCases": At least 2 sample test cases visible to the user.
     - "hiddenTestCases": At least 3 complex edge cases for grading (invisible to user).
 `;

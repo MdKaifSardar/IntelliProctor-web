@@ -30,6 +30,8 @@ export const QuestionSchema = z.object({
   order: z.number().int().default(0),
   points: z.number().default(10),
   groupId: z.string(),
+  entryPoints: z.record(z.string(), z.string()).optional(),
+  returnTypes: z.record(z.string(), z.string()).optional(),
 })
   .superRefine((data, ctx) => {
     if (data.type === "CODE") {
