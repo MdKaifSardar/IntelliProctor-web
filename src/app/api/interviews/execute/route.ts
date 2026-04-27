@@ -79,6 +79,10 @@ export async function POST(req: Request) {
     const requestId = crypto.randomUUID();
     const signature = generateCallbackSignature(sessionId, questionId);
     
+    // Extract language-specific metadata (entryPoint, returnType)
+    const entryPoint = qData.entryPoints?.[lang];
+    const returnType = qData.returnTypes?.[lang];
+
     const wrappedCode = TestHarness.wrapCode(
       code, 
       lang, 
@@ -86,7 +90,9 @@ export async function POST(req: Request) {
         id: tc.id || `tc_${i}`,
         input: tc.input,
         output: tc.output || tc.expected || ""
-      }))
+      })),
+      entryPoint,
+      returnType
     );
 
     const engine = CompilerFactory.getEngine();

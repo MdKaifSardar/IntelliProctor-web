@@ -1,7 +1,7 @@
 /**
  * TestHarness Utility
  * Responsible for wrapping candidate code with test case execution logic.
- * Support for: Python, C++, Java, JavaScript, Go.
+ * Support for: Python, C++, C, Java, JavaScript, Go.
  */
 
 export interface TestCase {
@@ -14,29 +14,38 @@ export class TestHarness {
   private static readonly MARKER_START = "<<<INTELLI_RESULT_START>>>";
   private static readonly MARKER_END = "<<<INTELLI_RESULT_END>>>";
 
-  static wrapCode(userCode: string, language: string, testCases: TestCase[]): string {
+  static wrapCode(
+    userCode: string, 
+    language: string, 
+    testCases: TestCase[], 
+    entryPoint?: string, 
+    returnType?: string
+  ): string {
     const casesJson = JSON.stringify(testCases);
+    const lang = language.toLowerCase();
 
-    switch (language.toLowerCase()) {
+    switch (lang) {
       case "python":
       case "python3":
-        return this.pythonHarness(userCode, casesJson);
+        return this.pythonHarness(userCode, casesJson, entryPoint || "solution");
       case "javascript":
       case "nodejs":
-        return this.javascriptHarness(userCode, casesJson);
+        return this.javascriptHarness(userCode, casesJson, entryPoint || "solution");
       case "cpp":
       case "c++":
-        return this.cppHarness(userCode, testCases);
+        return this.cppHarness(userCode, testCases, entryPoint || "solution");
+      case "c":
+        return this.cHarness(userCode, testCases, entryPoint || "solution", returnType || "int");
       case "java":
-        return this.javaHarness(userCode, testCases);
+        return this.javaHarness(userCode, testCases, entryPoint || "solution");
       case "go":
-        return this.goHarness(userCode, testCases);
+        return this.goHarness(userCode, testCases, entryPoint || "solution");
       default:
         return userCode; // Fallback to raw code
     }
   }
 
-  private static pythonHarness(userCode: string, casesJson: string): string {
+  private static pythonHarness(userCode: string, casesJson: string, entryPoint: string): string {
     return `
 ${userCode}
 
@@ -50,15 +59,13 @@ def _run_tests():
     
     for i, tc in enumerate(test_cases):
         try:
-            # We assume a function named 'solution' exists. 
-            # If the user code doesn't use 'solution', this will catch the NameError.
-            # Convert input string to actual type if it looks like JSON
             try:
                 inp = json.loads(tc['input'])
             except:
                 inp = tc['input']
                 
-            actual = solution(inp)
+            # Use dynamic entry point
+            actual = ${entryPoint}(inp)
             expected = tc['output'].strip()
             passed = str(actual).strip() == expected
             
@@ -71,7 +78,7 @@ def _run_tests():
         except Exception as e:
             results.append({
                 "id": tc.get('id', str(i)),
-                "passed": false,
+                "passed": False,
                 "error": str(e)
             })
             
@@ -84,7 +91,7 @@ if __name__ == "__main__":
 `;
   }
 
-  private static javascriptHarness(userCode: string, casesJson: string): string {
+  private static javascriptHarness(userCode: string, casesJson: string, entryPoint: string): string {
     return `
 ${userCode}
 
@@ -98,7 +105,8 @@ ${userCode}
             let inp;
             try { inp = JSON.parse(tc.input); } catch(e) { inp = tc.input; }
             
-            const actual = solution(inp);
+            // Use dynamic entry point
+            const actual = ${entryPoint}(inp);
             const expected = tc.output.trim();
             const passed = String(actual).trim() === expected;
             
@@ -124,9 +132,7 @@ ${userCode}
 `;
   }
 
-  private static cppHarness(userCode: string, testCases: TestCase[]): string {
-    // C++ is harder to genericize without knowing function signature.
-    // We assume a 'solution' function that takes a string and returns a string for maximum flexibility.
+  private static cppHarness(userCode: string, testCases: TestCase[], entryPoint: string): string {
     const casesInit = testCases.map(tc => 
       `{"${tc.id || ''}", "${tc.input.replace(/"/g, '\\"')}", "${tc.output.replace(/"/g, '\\"').trim()}"}`
     ).join(", ");
@@ -149,12 +155,14 @@ int main() {
     
     for(size_t i=0; i < cases.size(); ++i) {
         try {
-            // We assume: std::string solution(std::string)
-            std::string actual = solution(cases[i].input);
-            bool passed = (actual == cases[i].expected);
+            // Use dynamic entry point
+            auto actual = ${entryPoint}(cases[i].input);
+            std::string actualStr = std::to_string(actual); // Simple assumption for primitives
+            
+            bool passed = (actualStr == cases[i].expected);
             
             std::cout << "  {\\"id\\": \\"" << cases[i].id << "\\", \\"passed\\": " << (passed ? "true" : "false") 
-                      << ", \\"actual\\": \\"" << actual << "\\", \\"expected\\": \\"" << cases[i].expected << "\\"}";
+                      << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << cases[i].expected << "\\"}";
             if(i < cases.size() - 1) std::cout << ",";
             std::cout << std::endl;
         } catch (...) {
@@ -169,7 +177,59 @@ int main() {
 `;
   }
 
-  private static javaHarness(userCode: string, testCases: TestCase[]): string {
+  private static cHarness(userCode: string, testCases: TestCase[], entryPoint: string, returnType: string): string {
+    const casesInit = testCases.map(tc => 
+      `{"${tc.id || ''}", "${tc.input.replace(/"/g, '\\"')}", "${tc.output.replace(/"/g, '\\"').trim()}"}`
+    ).join(", ");
+
+    // Determine printf specifier based on return type
+    let specifier = "%d";
+    if (returnType === "string" || returnType === "char*") specifier = "%s";
+    if (returnType === "float" || returnType === "double") specifier = "%f";
+
+    return `
+#include <stdio.h>
+#include <string.h>
+#include <stdbool.h>
+
+${userCode}
+
+// --- AUTOMATED TEST HARNESS ---
+typedef struct { char* id; char* input; char* expected; } TestCase;
+
+int main() {
+    TestCase cases[] = {${casesInit}};
+    int numCases = ${testCases.length};
+    
+    printf("${this.MARKER_START}\\n[\\n");
+    
+    for(int i=0; i < numCases; i++) {
+        // We assume simple types for C harness logic
+        // For more complex types, the candidate would need to handle serialization
+        ${returnType} actual = ${entryPoint}(cases[i].input);
+        
+        bool passed = false;
+        if (strcmp("${specifier}", "%s") == 0) {
+            passed = (strcmp((char*)actual, cases[i].expected) == 0);
+        } else {
+            // Simple direct comparison for primitives (casts to int for bool/int)
+            passed = (actual == atoi(cases[i].expected)); 
+        }
+
+        printf("  {\\"id\\": \\"%s\\", \\"passed\\": %s, \\"actual\\": \\"${specifier}\\", \\"expected\\": \\"%s\\"}", 
+               cases[i].id, passed ? "true" : "false", actual, cases[i].expected);
+               
+        if(i < numCases - 1) printf(",\\n");
+        else printf("\\n");
+    }
+    
+    printf("]\\n${this.MARKER_END}\\n");
+    return 0;
+}
+`;
+  }
+
+  private static javaHarness(userCode: string, testCases: TestCase[], entryPoint: string): string {
     const casesInit = testCases.map(tc => 
       `new String[]{"${tc.id || ''}", "${tc.input.replace(/"/g, '\\"')}", "${tc.output.replace(/"/g, '\\"').trim()}"}`
     ).join(", ");
@@ -177,7 +237,6 @@ int main() {
     return `
 import java.util.*;
 
-// User solution might be a class or just methods
 ${userCode}
 
 public class Main {
@@ -186,15 +245,17 @@ public class Main {
         System.out.println("${this.MARKER_START}");
         System.out.print("[");
         
-        Solution sol = new Solution(); // Expecting a Solution class from candidate
+        Solution sol = new Solution();
         
         for(int i=0; i < cases.length; i++) {
             try {
-                String actual = sol.solution(cases[i][1]);
-                boolean passed = actual.equals(cases[i][2]);
+                // Use dynamic entry point
+                Object actual = sol.${entryPoint}(cases[i][1]);
+                String actualStr = String.valueOf(actual);
+                boolean passed = actualStr.equals(cases[i][2]);
                 
                 System.out.print("{\\"id\\": \\"" + cases[i][0] + "\\", \\"passed\\": " + passed + 
-                                 ", \\"actual\\": \\"" + actual + "\\", \\"expected\\": \\"" + cases[i][2] + "\\"}");
+                                 ", \\"actual\\": \\"" + actualStr + "\\", \\"expected\\": \\"" + cases[i][2] + "\\"}");
                 if(i < cases.length - 1) System.out.print(",");
             } catch (Exception e) {
                 System.out.print("{\\"id\\": \\"" + cases[i][0] + "\\", \\"passed\\": false, \\"error\\": \\"" + e.getMessage() + "\\" }");
@@ -207,7 +268,7 @@ public class Main {
 `;
   }
 
-  private static goHarness(userCode: string, testCases: TestCase[]): string {
+  private static goHarness(userCode: string, testCases: TestCase[], entryPoint: string): string {
     const casesInit = testCases.map(tc => 
       `{"${tc.id || ''}", "${tc.input.replace(/"/g, '\\"')}", "${tc.output.replace(/"/g, '\\"').trim()}"}`
     ).join(", ");
@@ -228,10 +289,12 @@ func main() {
 	fmt.Println("${this.MARKER_START}")
 	fmt.Print("[")
 	for i, tc := range cases {
-		actual := solution(tc.input) // Expecting a solution(string) string
-		passed := actual == tc.expected
+		// Use dynamic entry point
+		actual := ${entryPoint}(tc.input) 
+		actualStr := fmt.Sprintf("%v", actual)
+		passed := actualStr == tc.expected
 		fmt.Printf("{\\"id\\": \\"%s\\", \\"passed\\": %v, \\"actual\\": \\"%s\\", \\"expected\\": \\"%s\\"}", 
-			tc.id, passed, actual, tc.expected)
+			tc.id, passed, actualStr, tc.expected)
 		if i < len(cases)-1 {
 			fmt.Print(",")
 		}
