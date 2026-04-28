@@ -817,9 +817,14 @@ export default function CoPilotChat({
                             }}
                             className={`w-full text-left px-2.5 py-2.5 rounded-xl flex flex-col gap-0.5 transition-all cursor-pointer ${activeSession?.modelId === model.id ? "bg-indigo-500 text-white shadow-lg" : "hover:bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"}`}
                           >
-                            <span className="text-[11px] font-bold">
-                              {model.name}
-                            </span>
+                            <div className="flex items-center gap-1.5 justify-between">
+                              <span className="text-[11px] font-bold truncate">
+                                {model.name}
+                              </span>
+                              <span className={`text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-sm shrink-0 ${activeSession?.modelId === model.id ? "bg-white/20 text-white" : "bg-[var(--color-border)] text-[var(--color-text-secondary)]"}`}>
+                                {model.provider}
+                              </span>
+                            </div>
                             <span
                               className={`text-[8px] line-clamp-1 ${activeSession?.modelId === model.id ? "text-white/60" : "opacity-60"}`}
                             >

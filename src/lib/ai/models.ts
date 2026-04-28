@@ -3,10 +3,11 @@ export interface AIModel {
   name: string;
   description: string;
   tier: "Flash" | "Pro" | "Lite";
-  provider: "Google";
+  provider: "Google" | "OpenRouter" | "Groq";
 }
 
 export const SUPPORTED_MODELS: AIModel[] = [
+  // --- Google Gemini Models ---
   {
     id: "gemini-3.0-flash",
     name: "Gemini 3 Flash",
@@ -34,6 +35,38 @@ export const SUPPORTED_MODELS: AIModel[] = [
     description: "Proven efficiency for fast responses.",
     tier: "Lite",
     provider: "Google"
+  },
+  
+  // --- OpenRouter Models ---
+  {
+    id: "google/gemini-2.0-flash-lite-preview-02-05:free", // Example OpenRouter Free model
+    name: "Gemini 2.0 Flash Lite",
+    description: "Free fast model routed via OpenRouter.",
+    tier: "Lite",
+    provider: "OpenRouter"
+  },
+  {
+    id: "meta-llama/llama-3-8b-instruct:free", // Example OpenRouter Free model
+    name: "Llama 3 8B Instruct",
+    description: "Free fast open-source model via OpenRouter.",
+    tier: "Flash",
+    provider: "OpenRouter"
+  },
+
+  // --- Groq Models ---
+  {
+    id: "llama3-8b-8192", // Example Groq model
+    name: "Llama 3 8B",
+    description: "Ultra-fast LPU inference via Groq.",
+    tier: "Flash",
+    provider: "Groq"
+  },
+  {
+    id: "mixtral-8x7b-32768", // Example Groq model
+    name: "Mixtral 8x7B",
+    description: "Powerful MOE model running at lightning speed.",
+    tier: "Pro",
+    provider: "Groq"
   }
 ];
 
