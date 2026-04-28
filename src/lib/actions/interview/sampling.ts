@@ -68,43 +68,68 @@ export function sampleQuestions(
  * Splits a question into public and sensitive components.
  */
 function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: any, sensitiveData: any } {
-  const { 
-    id,
-    correctAnswers, 
-    hiddenTestCases, 
-    solution,
-    groupId, 
-    difficulty, 
-    order, 
-    // Metadata below is preserved in ...safeQuestionData unless explicitly destructured
-    ...safeQuestionData 
-  } = q as any;
-  
-  const publicSnapshot = { 
-    id, 
-    ...safeQuestionData,
-    // Explicitly ensure coding metadata is present
-    entryPoints: q.entryPoints || {},
-    returnTypes: q.returnTypes || {}
+  // 1. Common Base Data (Guaranteed for all types)
+  const baseData: any = {
+    id: q.id,
+    type: q.type,
+    text: q.text,
+    points: q.points ?? 10,
+    order: q.order ?? 0,
+    difficulty: q.difficulty || "medium",
+    groupId: q.groupId || "",
   };
 
-  if (shuffleOptions && publicSnapshot.options && publicSnapshot.options.length > 0) {
-    publicSnapshot.options = [...publicSnapshot.options].sort(() => Math.random() - 0.5);
+  const sensitiveData: any = {
+    updated_at: new Date().toISOString(),
+  };
+
+  // 2. Type-Specific Logic (Strict White-Listing)
+  switch (q.type) {
+    case "CODE":
+      baseData.languages = q.languages || [];
+      baseData.starterCodes = q.starterCodes || {};
+      baseData.entryPoints = q.entryPoints || {};
+      baseData.returnTypes = q.returnTypes || {};
+      
+      // Sanitize Public Test Cases
+      baseData.publicTestCases = (q.publicTestCases || []).map((tc: any) => ({
+        input: tc.input || "",
+        output: tc.output || tc.expected || ""
+      }));
+
+      // Sensitive Coding Data
+      sensitiveData.hiddenTestCases = q.hiddenTestCases || [];
+      sensitiveData.solutions = q.solutions || {};
+      break;
+
+    case "MCQ":
+    case "MULTI_SELECT":
+      const options = q.options || [];
+      baseData.options = shuffleOptions 
+        ? [...options].sort(() => Math.random() - 0.5)
+        : options;
+
+      // Sensitive MCQ Data
+      sensitiveData.correctAnswers = q.correctAnswers || [];
+      break;
+
+    case "TEXT":
+      // Text questions only need the common base data
+      break;
+
+    default:
+      // Fallback for unknown types (safe default)
+      break;
   }
 
-  // Public data: Visible to the proctor/student
+  // Final cleanup: Remove any undefined values
   const publicData = Object.fromEntries(
-    Object.entries(publicSnapshot).filter(([_, v]) => v !== undefined)
+    Object.entries(baseData).filter(([_, v]) => v !== undefined)
   );
 
-  // Sensitive data: For grading engine only
-  const sensitiveData = Object.fromEntries(
-    Object.entries({
-      correctAnswers,
-      hiddenTestCases,
-      solutions: q.solutions // Map of solutions
-    }).filter(([_, v]) => v !== undefined)
+  const finalSensitiveData = Object.fromEntries(
+    Object.entries(sensitiveData).filter(([_, v]) => v !== undefined)
   );
 
-  return { publicData, sensitiveData };
+  return { publicData, sensitiveData: finalSensitiveData };
 }
