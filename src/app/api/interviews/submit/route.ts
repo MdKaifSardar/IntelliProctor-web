@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/db/db";
 import { FieldValue } from "firebase-admin/firestore";
+import { evaluateTextAnswer } from "@/lib/ai/grader";
 
 interface SubmitPayload {
   orgId: string;
@@ -117,6 +118,8 @@ export async function POST(req: Request) {
     let maxScore = 0;
     const scores: Record<string, number> = {};
     
+    const gradingPromises: Promise<void>[] = [];
+    
     for (const snapshotItem of snapshotArray) {
       const qId = snapshotItem.id;
       const points = snapshotItem.points ?? 10;
@@ -126,12 +129,25 @@ export async function POST(req: Request) {
       const incomingAnswer = answers[qId];
       if (incomingAnswer === undefined) continue;
 
+      // 5a. Universal "Early Return" for Skipped Questions
+      const hasAnswer = incomingAnswer !== null && incomingAnswer !== "" && (!Array.isArray(incomingAnswer) || incomingAnswer.length > 0);
+      
+      if (!hasAnswer && qType !== "CODE") {
+        scores[qId] = 0; // Auto-fail skipped questions
+        if (qType === "TEXT") {
+          finalAnswers[qId] = { text: "", ai_score: 0, ai_feedback: "Candidate skipped this question. Auto-scored as 0." };
+        } else {
+          finalAnswers[qId] = incomingAnswer || "";
+        }
+        continue;
+      }
+
       if (qType === "CODE") {
         // Merge Logic for Coding Questions
         const existing = finalAnswers[qId] || { type: "CODE", active_work: [], evaluations: [] };
         const merged = {
           ...existing,
-          active_work: incomingAnswer.active_work || existing.active_work || [],
+          active_work: incomingAnswer?.active_work || existing.active_work || [],
           // Preserve evaluations (only updated via specific Submit Language calls)
         };
         
@@ -145,45 +161,67 @@ export async function POST(req: Request) {
         } else {
           scores[qId] = 0;
         }
+      } else if (qType === "TEXT") {
+        // 5b. Parallel AI Text Evaluation
+        finalAnswers[qId] = { text: incomingAnswer }; // Placeholder
+        
+        gradingPromises.push(
+          evaluateTextAnswer(snapshotItem.text, incomingAnswer, points).then((result) => {
+            if (result.score !== null) {
+              verifiedScore += result.score;
+              scores[qId] = result.score;
+            } else {
+              scores[qId] = null as any; // Represents "Pending Review"
+            }
+            finalAnswers[qId] = {
+              text: incomingAnswer,
+              ai_score: result.score,
+              ai_feedback: result.feedback
+            };
+          })
+        );
       } else {
-        // Simple overwrite for MCQ/Text
+        // Simple overwrite for MCQ/Multi-select
         finalAnswers[qId] = incomingAnswer;
 
         // Existing Grading Logic for MCQ/Multi-select
-        const hasAnswer = incomingAnswer !== undefined && incomingAnswer !== null && incomingAnswer !== "";
-        if (hasAnswer && (qType === "MCQ" || qType === "MULTI_SELECT")) {
-          const questionSecrets = gradingSnapshotMap[qId] || {};
-          const correctAnswers = questionSecrets.correctAnswers;
-          if (correctAnswers) {
-            if (qType === "MCQ") {
-              if (correctAnswers.includes(incomingAnswer)) {
-                verifiedScore += points;
-                scores[qId] = points;
-              } else {
-                scores[qId] = 0;
+        const questionSecrets = gradingSnapshotMap[qId] || {};
+        const correctAnswers = questionSecrets.correctAnswers;
+        if (correctAnswers) {
+          if (qType === "MCQ") {
+            if (correctAnswers.includes(incomingAnswer)) {
+              verifiedScore += points;
+              scores[qId] = points;
+            } else {
+              scores[qId] = 0;
+            }
+          } else if (qType === "MULTI_SELECT") {
+            const selectedAnswers: string[] = Array.isArray(incomingAnswer) ? incomingAnswer : [incomingAnswer];
+            const totalCorrect = correctAnswers.length;
+            if (totalCorrect > 0) {
+              let correctSelections = 0;
+              let incorrectSelections = 0;
+              for (const ans of selectedAnswers) {
+                if (correctAnswers.includes(ans)) correctSelections++;
+                else incorrectSelections++;
               }
-            } else if (qType === "MULTI_SELECT") {
-              const selectedAnswers: string[] = Array.isArray(incomingAnswer) ? incomingAnswer : [incomingAnswer];
-              const totalCorrect = correctAnswers.length;
-              if (totalCorrect > 0) {
-                let correctSelections = 0;
-                let incorrectSelections = 0;
-                for (const ans of selectedAnswers) {
-                  if (correctAnswers.includes(ans)) correctSelections++;
-                  else incorrectSelections++;
-                }
-                const pointsPerAnswer = points / totalCorrect;
-                let qScore = correctSelections * pointsPerAnswer - incorrectSelections * pointsPerAnswer;
-                qScore = Math.max(0, Math.min(points, qScore));
-                qScore = Math.round(qScore * 10) / 10;
-                verifiedScore += qScore;
-                scores[qId] = qScore;
-              }
+              const pointsPerAnswer = points / totalCorrect;
+              let qScore = correctSelections * pointsPerAnswer - incorrectSelections * pointsPerAnswer;
+              qScore = Math.max(0, Math.min(points, qScore));
+              qScore = Math.round(qScore * 10) / 10;
+              verifiedScore += qScore;
+              scores[qId] = qScore;
             }
           }
+        } else {
+           // Fallback if no correct answers defined
+           scores[qId] = 0;
         }
       }
     }
+
+    // Await all background grading
+    await Promise.all(gradingPromises);
 
     // 6. Calculate Final Risk Score based on Telemetry
     let riskScore = 0;

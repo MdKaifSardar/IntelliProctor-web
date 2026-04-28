@@ -660,8 +660,28 @@ export default function SessionReportPage() {
                       </div>
                     </div>
                   );
+                } else if (typeof q.answer === "object" && q.answer !== null && !Array.isArray(q.answer)) {
+                  // New TEXT answer with AI Feedback
+                  const textAns = q.answer as any;
+                  ansString = (
+                    <div className="space-y-4 w-full">
+                      <div className="bg-[var(--color-bg)] rounded-lg p-3 border border-[var(--color-border)]/50">
+                        <span className="text-[10px] text-[var(--color-text-secondary)] uppercase font-bold tracking-wider block mb-2">Candidate's Text</span>
+                        <pre className="text-sm text-[var(--color-text)] whitespace-pre-wrap font-mono">{textAns.text || "No text provided"}</pre>
+                      </div>
+                      {textAns.ai_feedback && (
+                        <div className="p-3 rounded-lg bg-blue-500/5 border border-blue-500/20 shadow-sm mt-3">
+                          <span className="text-[10px] font-bold text-blue-500 uppercase tracking-widest block mb-2 flex items-center gap-1.5">
+                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                            AI Evaluation
+                          </span>
+                          <p className="text-sm text-[var(--color-text)] leading-relaxed">{textAns.ai_feedback}</p>
+                        </div>
+                      )}
+                    </div>
+                  );
                 } else {
-                  // Simple String (MCQ/Text)
+                  // Simple String (Legacy MCQ/Text)
                   ansString = String(q.answer);
                 }
               }
@@ -729,13 +749,19 @@ export default function SessionReportPage() {
                     </div>
                   </div>
 
-                  <div className="mt-4 p-3 rounded-lg bg-[var(--color-bg-tertiary)] border border-[var(--color-border)]">
-                    <span className="text-xs text-[var(--color-text-secondary)] uppercase block mb-1">
-                      Candidate's Answer
+                  <div className="mt-4 p-3 rounded-xl bg-[var(--color-bg-tertiary)] border border-[var(--color-border)]">
+                    <span className="text-[10px] text-[var(--color-text-secondary)] uppercase block mb-3 font-bold tracking-wider px-1">
+                      Candidate Data
                     </span>
-                    <pre className="text-sm text-[var(--color-text)] whitespace-pre-wrap font-mono relative overflow-x-auto">
-                      {ansString}
-                    </pre>
+                    <div className="relative w-full">
+                      {typeof ansString === "string" ? (
+                        <pre className="text-sm text-[var(--color-text)] whitespace-pre-wrap font-mono overflow-x-auto bg-[var(--color-bg)] p-3 rounded-lg border border-[var(--color-border)]/50">
+                          {ansString}
+                        </pre>
+                      ) : (
+                        ansString
+                      )}
+                    </div>
                   </div>
                 </div>
               );

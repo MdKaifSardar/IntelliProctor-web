@@ -39,33 +39,27 @@ export const SUPPORTED_MODELS: AIModel[] = [
   
   // --- OpenRouter Models ---
   {
-    id: "google/gemini-2.0-flash-lite-preview-02-05:free", // Example OpenRouter Free model
-    name: "Gemini 2.0 Flash Lite",
-    description: "Free fast model routed via OpenRouter.",
-    tier: "Lite",
-    provider: "OpenRouter"
-  },
-  {
-    id: "meta-llama/llama-3-8b-instruct:free", // Example OpenRouter Free model
-    name: "Llama 3 8B Instruct",
-    description: "Free fast open-source model via OpenRouter.",
+    id: "google/gemma-4-26b-a4b-it:free", 
+    name: "Gemma",
+    description: "Google's free open-weights model via OpenRouter.",
     tier: "Flash",
     provider: "OpenRouter"
   },
 
+
   // --- Groq Models ---
   {
-    id: "llama3-8b-8192", // Example Groq model
-    name: "Llama 3 8B",
-    description: "Ultra-fast LPU inference via Groq.",
-    tier: "Flash",
+    id: "openai/gpt-oss-120b",
+    name: "GPT OSS 120B",
+    description: "Ultra-fast large open-source model via Groq.",
+    tier: "Pro",
     provider: "Groq"
   },
   {
-    id: "mixtral-8x7b-32768", // Example Groq model
-    name: "Mixtral 8x7B",
-    description: "Powerful MOE model running at lightning speed.",
-    tier: "Pro",
+    id: "openai/gpt-oss-20b",
+    name: "GPT OSS 20B",
+    description: "Lightning fast smaller open-source model via Groq.",
+    tier: "Flash",
     provider: "Groq"
   }
 ];
