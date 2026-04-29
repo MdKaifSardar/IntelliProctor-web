@@ -8,6 +8,8 @@ import { getAIEngine } from "../../ai/engine-factory";
 import { fetchContextData } from "../../ai/context-resolver";
 import { AIChatMessage, AIResponse } from "../../ai/types";
 import { DEFAULT_MODEL_ID } from "../../ai/models";
+import { z } from "zod";
+import { AIProposedQuestionSchema } from "../../models/question";
 
 export interface AIChatSession {
   id: string;
@@ -70,6 +72,24 @@ export async function generateAICoPilotResponse(
 
     // 5. AI Generation
     const parsed = await engine.chat(history, userPrompt, contextStr);
+
+    // 5b. Runtime Schema Validation
+    if (parsed.intent === "QUESTIONS" && parsed.questions && parsed.questions.length > 0) {
+      const questionListSchema = z.array(AIProposedQuestionSchema);
+      const validation = questionListSchema.safeParse(parsed.questions);
+      
+      if (!validation.success) {
+        console.error("AI Schema Validation Failed:", JSON.stringify(validation.error.format(), null, 2));
+        throw new Error("AI returned a malformed response. Please try again or rephrase your prompt.");
+      }
+      
+      // Strict signature validation for CODE questions
+      for (const q of parsed.questions) {
+        if (q.type === "CODE" && !q.signature) {
+          throw new Error("AI failed to generate the required function signature for a CODE question. Please try again.");
+        }
+      }
+    }
 
     // 6. Persistence
     const now = new Date();

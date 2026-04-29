@@ -4,8 +4,12 @@ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 
 interface TestCase {
-  input: string;
-  output: string;
+  id?: string;
+  input?: string;
+  output?: string;
+  expectedOutput?: string;
+  inputs?: Record<string, string>;
+  expectedMutation?: string;
 }
 
 interface CodeDetailViewProps {
@@ -20,6 +24,7 @@ interface CodeDetailViewProps {
     timeLimit?: number;
     memoryLimit?: number;
   };
+  signature?: any;
 }
 
 export default function CodeDetailView({
@@ -30,7 +35,8 @@ export default function CodeDetailView({
   returnTypes = {},
   publicTestCases = [],
   hiddenTestCases = [],
-  constraints
+  constraints,
+  signature
 }: CodeDetailViewProps) {
   const [activeTab, setActiveTab] = useState<'code' | 'tests'>('code');
   const [selectedLang, setSelectedLang] = useState(languages[0] || '');
@@ -173,8 +179,18 @@ export default function CodeDetailView({
                 <thead>
                   <tr className="bg-[var(--color-bg-tertiary)] border-b border-[var(--color-border)]">
                     <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] w-12 text-center whitespace-nowrap">Type</th>
-                    <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">Input</th>
-                    <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">Expected Output</th>
+                    {signature?.args ? (
+                      signature.args.map((arg: any) => (
+                        <th key={arg.name} className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">
+                          {arg.name} <span className="lowercase font-normal opacity-70">({arg.type})</span>
+                        </th>
+                      ))
+                    ) : (
+                      <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">Input</th>
+                    )}
+                    <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">
+                      {signature?.returnType === 'void' ? `Mutates: ${signature.targetMutationArg}` : 'Expected Output'}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--color-border)]">
@@ -189,14 +205,24 @@ export default function CodeDetailView({
                           {test.isPublic ? "PUB" : "HID"}
                         </span>
                       </td>
-                      <td className="px-3 py-2">
-                        <code className="text-[10px] font-mono text-[var(--color-text)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded border border-[var(--color-border)] break-all block max-h-24 overflow-y-auto">
-                          {test.input}
-                        </code>
-                      </td>
+                      {signature?.args ? (
+                        signature.args.map((arg: any) => (
+                          <td key={arg.name} className="px-3 py-2">
+                            <code className="text-[10px] font-mono text-[var(--color-text)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded border border-[var(--color-border)] break-all block max-h-24 overflow-y-auto">
+                              {test.inputs?.[arg.name] || 'N/A'}
+                            </code>
+                          </td>
+                        ))
+                      ) : (
+                        <td className="px-3 py-2">
+                          <code className="text-[10px] font-mono text-[var(--color-text)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded border border-[var(--color-border)] break-all block max-h-24 overflow-y-auto">
+                            {test.input}
+                          </code>
+                        </td>
+                      )}
                       <td className="px-3 py-2">
                         <code className="text-[10px] font-mono text-emerald-600 bg-emerald-500/5 px-1.5 py-0.5 rounded border border-emerald-500/10 break-all block max-h-24 overflow-y-auto">
-                          {test.output}
+                          {signature?.returnType === 'void' ? test.expectedMutation : (test.output || test.expectedOutput)}
                         </code>
                       </td>
                     </tr>

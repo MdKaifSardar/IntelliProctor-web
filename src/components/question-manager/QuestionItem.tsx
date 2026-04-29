@@ -85,6 +85,18 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
           <span className="text-[10px] bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 text-[var(--color-text-secondary)] ml-auto sm:ml-0 font-bold">
             {question.points} pt
           </span>
+          {question.type === "CODE" && question.signature && (
+            <div className="flex flex-wrap gap-1.5 ml-2">
+               <div className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                 {question.signature.returnType} main({question.signature.args?.map((a: any) => `${a.name}: ${a.type}`).join(', ')})
+               </div>
+               {question.signature.targetMutationArg && (
+                 <div className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                   Mutates: {question.signature.targetMutationArg}
+                 </div>
+               )}
+            </div>
+          )}
           
           {question.type === "CODE" && (
             <button
@@ -136,6 +148,7 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
             entryPoints={question.entryPoints}
             returnTypes={question.returnTypes}
             constraints={question.constraints}
+            signature={question.signature}
           />
         )}
       </div>
@@ -168,6 +181,7 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
          prev.isLocked === next.isLocked &&
          prev.question.points === next.question.points &&
          JSON.stringify(prev.question.languages) === JSON.stringify(next.question.languages) &&
+         JSON.stringify(prev.question.signature) === JSON.stringify(next.question.signature) &&
          JSON.stringify(prev.question.publicTestCases) === JSON.stringify(next.question.publicTestCases);
 });
 
