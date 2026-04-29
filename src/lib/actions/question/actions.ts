@@ -4,6 +4,7 @@ import { adminDb } from "@/lib/db/db";
 import { requireAdmin, requireRole } from "@/lib/activity/org";
 import { FieldValue } from "firebase-admin/firestore";
 import { getQuestionSignature, validateAIQuestion } from "@/lib/ai/utils/normalization";
+import { SignatureValidator } from "../../ai/utils/signature-validator";
 
 interface ActionResult<T = null> {
   success: boolean;
@@ -57,16 +58,10 @@ export async function listQuestions(
           correctAnswers: correctAnswers,
           languages: d.languages,
           starterCodes: d.starterCodes,
-          entryPoints: d.entryPoints || {},
-          returnTypes: d.returnTypes || {},
-          solutions: solutions,
-          hiddenTestCases: hiddenTestCases,
-          publicTestCases: d.publicTestCases,
-          order: d.order,
           points: d.points ?? 10,
           groupId: d.groupId || "",
           difficulty: d.difficulty || "medium",
-          signature: d.signature,
+          signatures: d.signatures || (d.signature ? { "default": d.signature } : {}), // Fallback for list
           constraints: d.constraints,
         } as Question;
       }),
@@ -102,6 +97,16 @@ export async function createQuestion(
         throw new Error("At least one language must be selected for coding questions");
       }
       
+      // Strict signature validation for CODE questions
+      if (restQuestionData.signatures) {
+        const validation = SignatureValidator.validate(question as any);
+        if (!validation.isValid) {
+          throw new Error(`Signature mismatch: ${validation.error}`);
+        }
+        if (validation.patchedQuestion) {
+          restQuestionData.signatures = validation.patchedQuestion.signatures;
+        }
+      }
       // We will re-assemble solutions and hidden test cases into the secret doc below
     }
 
@@ -162,6 +167,16 @@ export async function updateQuestion(
     if (restQuestionData.type === "CODE") {
       if (restQuestionData.languages && restQuestionData.languages.length === 0) {
         throw new Error("At least one language must be selected for coding questions");
+      }
+      
+      if (restQuestionData.signatures) {
+        const validation = SignatureValidator.validate(question as any);
+        if (!validation.isValid) {
+          throw new Error(`Signature mismatch: ${validation.error}`);
+        }
+        if (validation.patchedQuestion) {
+          restQuestionData.signatures = validation.patchedQuestion.signatures;
+        }
       }
     }
 

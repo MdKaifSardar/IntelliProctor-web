@@ -18,25 +18,21 @@ interface CodeDetailViewProps {
   solutions?: Record<string, string>;
   publicTestCases?: TestCase[];
   hiddenTestCases?: TestCase[];
-  entryPoints?: Record<string, string>;
-  returnTypes?: Record<string, string>;
+  signatures?: Record<string, any>;
   constraints?: {
     timeLimit?: number;
     memoryLimit?: number;
   };
-  signature?: any;
 }
 
 export default function CodeDetailView({
   languages = [],
   starterCodes = {},
   solutions = {},
-  entryPoints = {},
-  returnTypes = {},
   publicTestCases = [],
   hiddenTestCases = [],
   constraints,
-  signature,
+  signatures = {},
   size = 'base'
 }: CodeDetailViewProps & { size?: 'xs' | 'sm' | 'base' }) {
   const [activeTab, setActiveTab] = useState<'code' | 'tests'>('code');
@@ -54,6 +50,9 @@ export default function CodeDetailView({
   if (languages.length === 0 && publicTestCases.length === 0 && hiddenTestCases.length === 0) {
     return null;
   }
+
+  // Resolve current language signature
+  const activeSig = signatures[selectedLang] || signatures['default'] || Object.values(signatures)[0];
 
   return (
     <div 
@@ -128,20 +127,20 @@ export default function CodeDetailView({
 
             {/* Technical Metadata */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {signature && (
+              {activeSig && (
                 <div className={`sm:col-span-2 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
-                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase block mb-1`}>Function Signature</label>
+                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase block mb-1`}>Function Signature ({selectedLang})</label>
                   <code className={`${s.data} font-bold text-indigo-500 font-mono break-all`}>
-                    {signature.returnType} {entryPoints[selectedLang] || Object.values(entryPoints)[0] || 'solution'}({signature.args?.map((a: any) => `${a.name}: ${a.type}`).join(', ')})
+                    {activeSig.returnType} {activeSig.name || 'solution'}({activeSig.args?.map((a: any) => `${a.name}: ${a.type}`).join(', ')})
                   </code>
                 </div>
               )}
               
-              {signature?.targetMutationArg && (
+              {activeSig?.targetMutationArg && (
                 <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
                   <label className={`${s.label} font-bold text-emerald-600 uppercase block mb-1`}>In-Place Mutation</label>
                   <code className={`${s.data} font-bold text-emerald-500 font-mono`}>
-                    Mutates: {signature.targetMutationArg}
+                    Mutates: {activeSig.targetMutationArg}
                   </code>
                 </div>
               )}
@@ -158,19 +157,6 @@ export default function CodeDetailView({
                   </div>
                 </div>
               )}
-
-              {entryPoints[selectedLang] && !signature && (
-                <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
-                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase block mb-1`}>Entry Point</label>
-                  <code className={`${s.data} font-bold text-[var(--color-primary)] font-mono`}>{entryPoints[selectedLang]}</code>
-                </div>
-              )}
-              {returnTypes[selectedLang] && !signature && (
-                <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
-                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase block mb-1`}>Return Type</label>
-                  <code className={`${s.data} font-bold text-indigo-500 font-mono`}>{returnTypes[selectedLang]}</code>
-                </div>
-              )}
             </div>
 
             {/* Code Sections */}
@@ -178,7 +164,7 @@ export default function CodeDetailView({
               {starterCodes[selectedLang] && (
                 <div>
                   <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase mb-1.5 block flex items-center gap-1.5`}>
-                    <HiOutlineTerminal className="w-3 h-3" /> Starter Template
+                    <HiOutlineTerminal className="w-3 h-3" /> Starter Template ({selectedLang})
                   </label>
                   <div className="rounded-xl overflow-hidden border border-[var(--color-border)] shadow-sm">
                     <SyntaxHighlighter
@@ -196,7 +182,7 @@ export default function CodeDetailView({
               {solutions[selectedLang] && (
                 <div>
                   <label className={`${s.label} font-bold text-emerald-600 uppercase mb-1.5 block flex items-center gap-1.5`}>
-                    <HiOutlineCheckCircle className="w-3 h-3" /> Reference Solution
+                    <HiOutlineCheckCircle className="w-3 h-3" /> Reference Solution ({selectedLang})
                   </label>
                   <div className="rounded-xl overflow-hidden border border-emerald-500/20 shadow-sm">
                     <SyntaxHighlighter
@@ -220,8 +206,8 @@ export default function CodeDetailView({
                 <thead>
                   <tr className="bg-[var(--color-bg-tertiary)] border-b border-[var(--color-border)]">
                     <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] w-12 text-center whitespace-nowrap">Type</th>
-                    {signature?.args ? (
-                      signature.args.map((arg: any) => (
+                    {activeSig?.args ? (
+                      activeSig.args.map((arg: any) => (
                         <th key={arg.name} className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">
                           {arg.name} <span className="lowercase font-normal opacity-70">({arg.type})</span>
                         </th>
@@ -230,7 +216,7 @@ export default function CodeDetailView({
                       <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">Input</th>
                     )}
                     <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">
-                      {signature?.returnType === 'void' ? `Mutates: ${signature.targetMutationArg}` : 'Expected Output'}
+                      {activeSig?.returnType === 'void' ? `Mutates: ${activeSig.targetMutationArg}` : 'Expected Output'}
                     </th>
                   </tr>
                 </thead>
@@ -246,8 +232,8 @@ export default function CodeDetailView({
                           {test.isPublic ? "PUB" : "HID"}
                         </span>
                       </td>
-                      {signature?.args ? (
-                        signature.args.map((arg: any) => (
+                      {activeSig?.args ? (
+                        activeSig.args.map((arg: any) => (
                           <td key={arg.name} className="px-3 py-2">
                             <code className="text-[10px] font-mono text-[var(--color-text)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded border border-[var(--color-border)] break-all block max-h-24 overflow-y-auto">
                               {test.inputs?.[arg.name] || 'N/A'}
@@ -263,7 +249,7 @@ export default function CodeDetailView({
                       )}
                       <td className="px-3 py-2">
                         <code className="text-[10px] font-mono text-emerald-600 bg-emerald-500/5 px-1.5 py-0.5 rounded border border-emerald-500/10 break-all block max-h-24 overflow-y-auto">
-                          {signature?.returnType === 'void' ? test.expectedMutation : (test.output || test.expectedOutput)}
+                          {activeSig?.returnType === 'void' ? test.expectedMutation : (test.output || test.expectedOutput)}
                         </code>
                       </td>
                     </tr>

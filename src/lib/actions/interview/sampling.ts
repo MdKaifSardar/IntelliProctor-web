@@ -88,9 +88,7 @@ function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: an
     case "CODE":
       baseData.languages = q.languages || [];
       baseData.starterCodes = q.starterCodes || {};
-      baseData.entryPoints = q.entryPoints || {};
-      baseData.returnTypes = q.returnTypes || {};
-      baseData.signature = q.signature || null;
+      baseData.signatures = q.signatures || {};
       
       // Sanitize Public Test Cases (Include new typed fields)
       baseData.publicTestCases = (q.publicTestCases || []).map((tc: any) => ({

@@ -200,6 +200,7 @@ const MessageBubble = memo(function MessageBubble({
                                             <ReactMarkdown 
                                                 remarkPlugins={[remarkGfm]}
                                                 components={{
+                                                    p: ({ node, ...props }) => <div className="mb-0" {...props} />,
                                                     code({node, inline, className, children, ref, ...props}: any) {
                                                         const match = /language-(\w+)/.exec(className || '');
                                                         return !inline && match ? (
@@ -252,10 +253,9 @@ const MessageBubble = memo(function MessageBubble({
                                 solutions={q.solutions}
                                 publicTestCases={q.publicTestCases}
                                 hiddenTestCases={q.hiddenTestCases}
-                                entryPoints={q.entryPoints}
-                                returnTypes={q.returnTypes}
+                                signatures={q.signatures}
                                 constraints={q.constraints}
-                                signature={q.signature} size="sm"
+                                size="sm"
                               />
                             </div>
                           )}

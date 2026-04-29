@@ -93,8 +93,7 @@ export function validateAIQuestion(q: any): any {
     if (!q.languages || !Array.isArray(q.languages) || q.languages.length === 0) {
       throw new Error(`Coding question "${q.text.substring(0, 20)}..." must have at least one language selected.`);
     }
-    validated.entryPoints = q.entryPoints || {};
-    validated.returnTypes = q.returnTypes || {};
+    validated.signatures = q.signatures || {};
   }
 
   return validated;
