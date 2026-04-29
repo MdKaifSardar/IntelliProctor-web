@@ -90,15 +90,25 @@ function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: an
       baseData.starterCodes = q.starterCodes || {};
       baseData.entryPoints = q.entryPoints || {};
       baseData.returnTypes = q.returnTypes || {};
+      baseData.signature = q.signature || null;
       
-      // Sanitize Public Test Cases
+      // Sanitize Public Test Cases (Include new typed fields)
       baseData.publicTestCases = (q.publicTestCases || []).map((tc: any) => ({
-        input: tc.input || "",
-        output: tc.output || tc.expected || ""
+        id: tc.id,
+        input: tc.input || "", // Legacy fallback
+        output: tc.output || tc.expected || "", // Legacy fallback
+        inputs: tc.inputs || {}, // New Typed Inputs
+        expectedMutation: tc.expectedMutation // New Void Mutation
       }));
 
-      // Sensitive Coding Data
-      sensitiveData.hiddenTestCases = q.hiddenTestCases || [];
+      // Sensitive Coding Data (Ensuring Hidden Cases are also sanitized)
+      sensitiveData.hiddenTestCases = (q.hiddenTestCases || []).map((tc: any) => ({
+        id: tc.id,
+        input: tc.input || "",
+        output: tc.output || tc.expected || "",
+        inputs: tc.inputs || {},
+        expectedMutation: tc.expectedMutation
+      }));
       sensitiveData.solutions = q.solutions || {};
       break;
 

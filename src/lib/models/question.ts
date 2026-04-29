@@ -30,7 +30,7 @@ export const TestCaseSchema = z.object({
   expectedMutation: z.string().optional(), // New Void Mutation Output
 });
 
-export const QuestionSchema = z.object({
+export const BaseQuestionSchema = z.object({
   id: z.string().optional(),
   type: QuestionTypeSchema,
   difficulty: QuestionDifficultySchema,
@@ -52,22 +52,23 @@ export const QuestionSchema = z.object({
   entryPoints: z.record(z.string(), z.string()).optional(), // Legacy
   returnTypes: z.record(z.string(), z.string()).optional(), // Legacy
   signature: FunctionSignatureSchema.optional(), // New strongly typed signature
-})
-  .superRefine((data, ctx) => {
-    if (data.type === "CODE") {
-      if (!data.languages || data.languages.length === 0) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "At least one language must be selected for coding questions",
-          path: ["languages"],
-        });
-      }
+});
+
+export const QuestionSchema = BaseQuestionSchema.superRefine((data, ctx) => {
+  if (data.type === "CODE") {
+    if (!data.languages || data.languages.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "At least one language must be selected for coding questions",
+        path: ["languages"],
+      });
     }
-  });
+  }
+});
 
 export type Question = Omit<z.infer<typeof QuestionSchema>, "id"> & { id: string };
 
-export const AIProposedQuestionSchema = QuestionSchema.omit({ 
+export const AIProposedQuestionSchema = BaseQuestionSchema.omit({ 
   id: true, 
   groupId: true, 
   order: true 

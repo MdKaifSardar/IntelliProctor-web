@@ -42,7 +42,7 @@ const MessageBubble = memo(function MessageBubble({
 
   return (
     <div className={`flex ${isUser ? "justify-end" : "justify-start"} mb-4 animate-in fade-in slide-in-from-bottom-2 duration-300`}>
-      <div className={`max-w-[85%] rounded-2xl p-4 ${
+      <div className={`max-w-full sm:max-w-[85%] rounded-2xl p-4 ${
         isUser 
           ? "bg-[var(--color-primary)] text-white rounded-tr-none" 
           : "bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] rounded-tl-none shadow-sm"
@@ -62,11 +62,11 @@ const MessageBubble = memo(function MessageBubble({
             remarkPlugins={[remarkGfm]}
             components={{
               p: ({ node, ...props }) => <div className="mb-3 last:mb-0 leading-relaxed" {...props} />,
-              strong: ({ node, ...props }) => <strong className="font-black text-indigo-400" {...props} />,
+              strong: ({ node, ...props }) => <strong className="font-bold text-indigo-400" {...props} />,
               ul: ({ node, ...props }) => <ul className="list-disc pl-5 mb-3 space-y-1" {...props} />,
               ol: ({ node, ...props }) => <ol className="list-decimal pl-5 mb-3 space-y-1" {...props} />,
               li: ({ node, ...props }) => <li className="pl-1" {...props} />,
-              h1: ({ node, ...props }) => <h1 className="text-lg font-black mt-4 mb-2" {...props} />,
+              h1: ({ node, ...props }) => <h1 className="text-lg font-bold mt-4 mb-2" {...props} />,
               h2: ({ node, ...props }) => <h2 className="text-md font-bold mt-3 mb-2 text-indigo-300" {...props} />,
               h3: ({ node, ...props }) => <h3 className="text-sm font-bold mt-2 mb-1" {...props} />,
               a: ({ node, ...props }) => <a className="text-indigo-400 underline hover:text-indigo-300 transition-colors" target="_blank" rel="noopener noreferrer" {...props} />,
@@ -132,27 +132,27 @@ const MessageBubble = memo(function MessageBubble({
                       onClick={() => !isInBank && onSelectQuestion?.(q, !isSelected)}
                     >
                       <div className="flex gap-3">
-                        <div className={`shrink-0 w-5 h-5 rounded border flex items-center justify-center transition ${
-                          isInBank
-                            ? "bg-emerald-500 border-emerald-500 text-white"
-                            : isSelected 
-                              ? "bg-[var(--color-primary)] border-[var(--color-primary)] text-white" 
-                              : "bg-[var(--color-bg)] border-[var(--color-border)] text-transparent group-hover:border-[var(--color-primary)]"
-                        }`}>
-                          {isInBank ? <HiOutlineDatabase className="w-3.5 h-3.5" /> : <HiOutlineCheck className="w-3.5 h-3.5" />}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
-                            <span className="px-1.5 py-0.5 rounded-full bg-[var(--color-bg)] border border-[var(--color-border)] text-[8px] font-black uppercase text-[var(--color-text-secondary)]">
-                              {q.type}
-                            </span>
-                            <span className="text-[8px] text-[var(--color-text-secondary)] font-bold uppercase truncate max-w-[100px]">
-                              {q.groupName}
-                            </span>
-                            {isInBank && (
-                                <span className="text-[8px] font-black uppercase text-emerald-600 animate-in fade-in zoom-in-95">In Bank</span>
-                            )}
+                          <div className={`shrink-0 w-5 h-5 rounded border flex items-center justify-center transition ${
+                            isInBank
+                              ? "bg-emerald-500 border-emerald-500 text-white"
+                              : isSelected 
+                                ? "bg-[var(--color-primary)] border-[var(--color-primary)] text-white" 
+                                : "bg-[var(--color-bg)] border-[var(--color-border)] text-transparent group-hover:border-[var(--color-primary)]"
+                          }`}>
+                            {isInBank ? <HiOutlineDatabase className="w-3.5 h-3.5" /> : <HiOutlineCheck className="w-3.5 h-3.5" />}
                           </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 mb-1">
+                              <span className="px-1.5 py-0.5 rounded-full bg-[var(--color-bg)] border border-[var(--color-border)] text-[8px] font-bold uppercase text-[var(--color-text-secondary)]">
+                                {q.type}
+                              </span>
+                              <span className="text-[8px] text-[var(--color-text-secondary)] font-bold uppercase truncate max-w-[100px]">
+                                {q.groupName}
+                              </span>
+                              {isInBank && (
+                                  <span className="text-[8px] font-bold uppercase text-emerald-600 animate-in fade-in zoom-in-95">In Bank</span>
+                              )}
+                            </div>
                           <div className="text-xs font-semibold leading-relaxed pointer-events-none">
                             <ReactMarkdown
                               remarkPlugins={[remarkGfm]}
@@ -230,26 +230,14 @@ const MessageBubble = memo(function MessageBubble({
                         </div>
                       )}
 
-                      {/* Function Signature Rendering */}
-                      {q.type === "CODE" && q.signature && (
-                        <div className="ml-8 mt-1.5 flex flex-wrap gap-1.5">
-                           <div className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                             {q.signature.returnType} main({q.signature.args?.map((a: any) => `${a.name}: ${a.type}`).join(', ')})
-                           </div>
-                           {q.signature.targetMutationArg && (
-                             <div className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                               Mutates: {q.signature.targetMutationArg}
-                             </div>
-                           )}
-                        </div>
-                      )}
+
 
                       {/* Coding Details Accordion */}
                       {q.type === "CODE" && (
                         <div className="ml-8 mt-1">
                           <button
                             onClick={(e) => toggleCodeExpansion(e, `q-${i}`)}
-                            className="flex items-center gap-2 px-2 py-1 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] text-[9px] font-black uppercase text-[var(--color-primary)] hover:bg-[var(--color-bg-tertiary)] transition-all"
+                            className="flex items-center gap-2 px-2 py-1 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] text-[9px] font-bold uppercase text-[var(--color-primary)] hover:bg-[var(--color-bg-tertiary)] transition-all"
                           >
                             <HiOutlineBeaker className="w-3 h-3" />
                             {isExpanded ? "Hide Technical Specs" : "Show Technical Specs"}
@@ -267,7 +255,7 @@ const MessageBubble = memo(function MessageBubble({
                                 entryPoints={q.entryPoints}
                                 returnTypes={q.returnTypes}
                                 constraints={q.constraints}
-                                signature={q.signature}
+                                signature={q.signature} size="sm"
                               />
                             </div>
                           )}

@@ -73,13 +73,13 @@ export default function ReviewOverlay({
 
            <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1">
-                <span className="px-1.5 py-0.5 rounded-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[8px] font-black uppercase text-[var(--color-text-secondary)]">
+                <span className="px-1.5 py-0.5 rounded-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[8px] font-bold uppercase text-[var(--color-text-secondary)]">
                   {q.type}
                 </span>
                 {q.type === "CODE" && (
                    <button 
                     onClick={() => toggleExpansion(qId)}
-                    className="ml-auto text-[9px] font-black uppercase text-indigo-500 hover:underline flex items-center gap-1"
+                    className="ml-auto text-[9px] font-bold uppercase text-indigo-500 hover:underline flex items-center gap-1"
                    >
                      {isExpanded ? "Hide Specs" : "Review Specs"}
                      {isExpanded ? <HiChevronUp /> : <HiChevronDown />}
@@ -172,6 +172,9 @@ export default function ReviewOverlay({
                   publicTestCases={q.publicTestCases}
                   hiddenTestCases={q.hiddenTestCases}
                   constraints={q.constraints}
+                  entryPoints={q.entryPoints}
+                  returnTypes={q.returnTypes}
+                  signature={q.signature} size="sm"
                 />
               )}
            </div>
@@ -198,7 +201,7 @@ export default function ReviewOverlay({
           {/* New Groups Section */}
           {Object.keys(groupStatus.new).length > 0 && (
             <div className="mb-8">
-              <h3 className="text-xs font-black uppercase text-amber-500 mb-4 flex items-center gap-2">
+              <h3 className="text-xs font-bold uppercase text-amber-500 mb-4 flex items-center gap-2">
                 <HiOutlinePlusCircle className="w-4 h-4" />
                 New Groups to be Created
               </h3>
@@ -218,7 +221,7 @@ export default function ReviewOverlay({
           {/* Existing Groups Section */}
           {Object.keys(groupStatus.existing).length > 0 && (
             <div className="mb-4">
-              <h3 className="text-xs font-black uppercase text-indigo-500 mb-4 flex items-center gap-2">
+              <h3 className="text-xs font-bold uppercase text-indigo-500 mb-4 flex items-center gap-2">
                 <HiOutlineArrowRight className="w-4 h-4" />
                 Importing to Existing Groups
               </h3>

@@ -66,6 +66,8 @@ export async function listQuestions(
           points: d.points ?? 10,
           groupId: d.groupId || "",
           difficulty: d.difficulty || "medium",
+          signature: d.signature,
+          constraints: d.constraints,
         } as Question;
       }),
     );
