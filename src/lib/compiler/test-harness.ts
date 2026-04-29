@@ -99,18 +99,20 @@ export class TestHarness {
         argsStr.push(`arg_${arg.name}`);
       });
 
-      if (signature.returnType === "void") {
-        mainBody += `            ${entryPoint}(${argsStr.join(", ")});\n`;
-        const target = signature.targetMutationArg;
-        mainBody += `            std::string actualStr = to_string_compat(arg_${target});\n`;
-        mainBody += `            bool passed = (actualStr == "${tc.expectedMutation?.replace(/"/g, '\\"')}");\n`;
-        mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\"}";\n`;
-      } else {
-        mainBody += `            auto actual = ${entryPoint}(${argsStr.join(", ")});\n`;
-        mainBody += `            std::string actualStr = to_string_compat(actual);\n`;
-        mainBody += `            bool passed = (actualStr == "${tc.output?.replace(/"/g, '\\"')}");\n`;
-        mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\"}";\n`;
-      }
+        if (signature.returnType === "void") {
+            mainBody += `            ${entryPoint}(${argsStr.join(", ")});\n`;
+            const target = signature.targetMutationArg;
+            mainBody += `            std::string actualStr = to_string_compat(arg_${target});\n`;
+            mainBody += `            std::string expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"')}";\n`;
+            mainBody += `            bool passed = (actualStr == expectedStr);\n`;
+            mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
+        } else {
+            mainBody += `            auto actual = ${entryPoint}(${argsStr.join(", ")});\n`;
+            mainBody += `            std::string actualStr = to_string_compat(actual);\n`;
+            mainBody += `            std::string expectedStr = "${tc.output?.replace(/"/g, '\\"')}";\n`;
+            mainBody += `            bool passed = (actualStr == expectedStr);\n`;
+            mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
+        }
       
       mainBody += `        } catch (...) { std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": false, \\"error\\": \\"Runtime Error\\"}"; }\n`;
       if (i < testCases.length - 1) mainBody += `        std::cout << ",\\n";\n    }\n`;
@@ -162,14 +164,16 @@ ${mainBody}
         mainBody += `    ${entryPoint}(${argsStr.join(", ")})\n`;
         const target = signature.targetMutationArg;
         mainBody += `    actualStr = str(arg_${target}).replace("'", '"')\n`;
-        mainBody += `    passed = actualStr == '${tc.expectedMutation}'\n`;
+        mainBody += `    expectedStr = "${tc.expectedMutation}"\n`;
+        mainBody += `    passed = actualStr == expectedStr\n`;
       } else {
         mainBody += `    actual = ${entryPoint}(${argsStr.join(", ")})\n`;
         mainBody += `    actualStr = str(actual).replace("'", '"')\n`;
-        mainBody += `    passed = actualStr == '${tc.output}'\n`;
+        mainBody += `    expectedStr = "${tc.output}"\n`;
+        mainBody += `    passed = actualStr == expectedStr\n`;
       }
       
-      mainBody += `    print(f'  {{"id": "{tc.id}", "passed": {"true" if passed else "false"}, "actual": "{actualStr}"}}', end='')\n`;
+      mainBody += `    print(f'  {{"id": "{tc.id}", "passed": { "true" if passed else "false" }, "actual": "{actualStr}", "expected": "{expectedStr}"}}', end='')\n`;
       mainBody += `except Exception as e:\n    print(f'  {{"id": "{tc.id}", "passed": false, "error": "{str(e)}"}}', end='')\n`;
       
       if (i < testCases.length - 1) mainBody += `print(",")\n`;
@@ -211,18 +215,20 @@ ${mainBody}
         argsStr.push(`arg_${arg.name}`);
       });
 
-      if (signature.returnType === "void") {
-        mainBody += `            sol.${entryPoint}(${argsStr.join(", ")});\n`;
-        const target = signature.targetMutationArg;
-        mainBody += `            String actualStr = java.util.Arrays.toString(arg_${target});\n`;
-        mainBody += `            boolean passed = actualStr.replaceAll("\\\\s+","").equals("${tc.expectedMutation?.replace(/\s+/g, '')}");\n`;
-        mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\"}");\n`;
-      } else {
-        mainBody += `            Object actual = sol.${entryPoint}(${argsStr.join(", ")});\n`;
-        mainBody += `            String actualStr = String.valueOf(actual);\n`;
-        mainBody += `            boolean passed = actualStr.equals("${tc.output?.replace(/"/g, '\\"')}");\n`;
-        mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\"}");\n`;
-      }
+        if (signature.returnType === "void") {
+            mainBody += `            sol.${entryPoint}(${argsStr.join(", ")});\n`;
+            const target = signature.targetMutationArg;
+            mainBody += `            String actualStr = java.util.Arrays.toString(arg_${target});\n`;
+            mainBody += `            String expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"')}";\n`;
+            mainBody += `            boolean passed = actualStr.replaceAll("\\\\s+","").equals(expectedStr.replaceAll("\\\\s+",""));\n`;
+            mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\", \\"expected\\": \\"" + expectedStr + "\\"}");\n`;
+        } else {
+            mainBody += `            Object actual = sol.${entryPoint}(${argsStr.join(", ")});\n`;
+            mainBody += `            String actualStr = String.valueOf(actual);\n`;
+            mainBody += `            String expectedStr = "${tc.output?.replace(/"/g, '\\"')}";\n`;
+            mainBody += `            boolean passed = actualStr.equals(expectedStr);\n`;
+            mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\", \\"expected\\": \\"" + expectedStr + "\\"}");\n`;
+        }
       
       mainBody += `        } catch (Exception e) { System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": false, \\"error\\": \\"Runtime Error\\"}"); }\n`;
       if (i < testCases.length - 1) mainBody += `        System.out.println(",");\n`;
@@ -252,14 +258,16 @@ ${mainBody}
         mainBody += `    ${entryPoint}(${argsStr.join(", ")});\n`;
         const target = signature.targetMutationArg;
         mainBody += `    let actualStr = JSON.stringify(arg_${target});\n`;
-        mainBody += `    let passed = actualStr === '${tc.expectedMutation}';\n`;
+        mainBody += `    let expectedStr = ${JSON.stringify(tc.expectedMutation)};\n`;
+        mainBody += `    let passed = actualStr === expectedStr;\n`;
       } else {
         mainBody += `    let actual = ${entryPoint}(${argsStr.join(", ")});\n`;
         mainBody += `    let actualStr = JSON.stringify(actual);\n`;
-        mainBody += `    let passed = actualStr === '${tc.output}';\n`;
+        mainBody += `    let expectedStr = ${JSON.stringify(tc.output)};\n`;
+        mainBody += `    let passed = actualStr === expectedStr;\n`;
       }
       
-      mainBody += `    console.log(\`  {"id": "${tc.id}", "passed": \${passed}, "actual": \${JSON.stringify(actualStr)}}\`${i < testCases.length - 1 ? " + ','" : ""});\n`;
+      mainBody += `    console.log(\`  {"id": "${tc.id}", "passed": \${passed}, "actual": \${JSON.stringify(actualStr)}, "expected": \${JSON.stringify(expectedStr)}}\`${i < testCases.length - 1 ? " + ','" : ""});\n`;
       mainBody += `} catch (e) { console.log(\`  {"id": "${tc.id}", "passed": false, "error": "\${e.message}"}\`${i < testCases.length - 1 ? " + ','" : ""}); }\n`;
     });
     mainBody += `console.log("]");\nconsole.log("${this.MARKER_END}");\n`;

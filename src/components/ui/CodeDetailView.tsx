@@ -36,10 +36,20 @@ export default function CodeDetailView({
   publicTestCases = [],
   hiddenTestCases = [],
   constraints,
-  signature
-}: CodeDetailViewProps) {
+  signature,
+  size = 'base'
+}: CodeDetailViewProps & { size?: 'xs' | 'sm' | 'base' }) {
   const [activeTab, setActiveTab] = useState<'code' | 'tests'>('code');
   const [selectedLang, setSelectedLang] = useState(languages[0] || '');
+
+  // Define scales for robust reuse
+  const scales = {
+    xs: { label: 'text-[8px]', data: 'text-[10px]', tab: 'text-[9px]', code: '11px', padding: 'p-2' },
+    sm: { label: 'text-[9px]', data: 'text-[11px]', tab: 'text-[10px]', code: '12px', padding: 'p-2.5' },
+    base: { label: 'text-[10px]', data: 'text-xs', tab: 'text-xs', code: '13px', padding: 'p-3' }
+  };
+
+  const s = scales[size];
 
   if (languages.length === 0 && publicTestCases.length === 0 && hiddenTestCases.length === 0) {
     return null;
@@ -54,7 +64,7 @@ export default function CodeDetailView({
       <div className="flex items-center border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)]/50 overflow-x-auto scrollbar-hide">
         <button
           onClick={() => setActiveTab('code')}
-          className={`px-4 py-2.5 text-[10px] font-black uppercase flex items-center gap-2 transition-all shrink-0 whitespace-nowrap ${
+          className={`px-4 py-2.5 ${s.tab} font-bold uppercase flex items-center gap-2 transition-all shrink-0 whitespace-nowrap ${
             activeTab === 'code' 
               ? "bg-[var(--color-bg-secondary)] text-[var(--color-primary)] border-b-2 border-[var(--color-primary)]" 
               : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
@@ -66,7 +76,7 @@ export default function CodeDetailView({
         </button>
         <button
           onClick={() => setActiveTab('tests')}
-          className={`px-4 py-2.5 text-[10px] font-black uppercase flex items-center gap-2 transition-all shrink-0 whitespace-nowrap ${
+          className={`px-4 py-2.5 ${s.tab} font-bold uppercase flex items-center gap-2 transition-all shrink-0 whitespace-nowrap ${
             activeTab === 'tests' 
               ? "bg-[var(--color-bg-secondary)] text-[var(--color-primary)] border-b-2 border-[var(--color-primary)]" 
               : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
@@ -116,18 +126,49 @@ export default function CodeDetailView({
               </div>
             )}
 
-            {/* Entry Point & Return Type Metadata */}
-            <div className="grid grid-cols-2 gap-3">
-              {entryPoints[selectedLang] && (
-                <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-2.5">
-                  <label className="text-[8px] font-black text-[var(--color-text-secondary)] uppercase block mb-1">Entry Point</label>
-                  <code className="text-[10px] font-bold text-[var(--color-primary)] font-mono">{entryPoints[selectedLang]}</code>
+            {/* Technical Metadata */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {signature && (
+                <div className={`sm:col-span-2 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
+                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase block mb-1`}>Function Signature</label>
+                  <code className={`${s.data} font-bold text-indigo-500 font-mono break-all`}>
+                    {signature.returnType} {entryPoints[selectedLang] || Object.values(entryPoints)[0] || 'solution'}({signature.args?.map((a: any) => `${a.name}: ${a.type}`).join(', ')})
+                  </code>
                 </div>
               )}
-              {returnTypes[selectedLang] && (
-                <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-2.5">
-                  <label className="text-[8px] font-black text-[var(--color-text-secondary)] uppercase block mb-1">Return Type</label>
-                  <code className="text-[10px] font-bold text-indigo-500 font-mono">{returnTypes[selectedLang]}</code>
+              
+              {signature?.targetMutationArg && (
+                <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
+                  <label className={`${s.label} font-bold text-emerald-600 uppercase block mb-1`}>In-Place Mutation</label>
+                  <code className={`${s.data} font-bold text-emerald-500 font-mono`}>
+                    Mutates: {signature.targetMutationArg}
+                  </code>
+                </div>
+              )}
+
+              {languages.length > 0 && (
+                <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
+                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase block mb-1`}>Supported Languages</label>
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {languages.map(l => (
+                      <span key={l} className={`px-1.5 py-0.5 rounded ${s.label} font-bold uppercase bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)]`}>
+                        {l}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {entryPoints[selectedLang] && !signature && (
+                <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
+                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase block mb-1`}>Entry Point</label>
+                  <code className={`${s.data} font-bold text-[var(--color-primary)] font-mono`}>{entryPoints[selectedLang]}</code>
+                </div>
+              )}
+              {returnTypes[selectedLang] && !signature && (
+                <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
+                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase block mb-1`}>Return Type</label>
+                  <code className={`${s.data} font-bold text-indigo-500 font-mono`}>{returnTypes[selectedLang]}</code>
                 </div>
               )}
             </div>
@@ -136,7 +177,7 @@ export default function CodeDetailView({
             <div className="space-y-3">
               {starterCodes[selectedLang] && (
                 <div>
-                  <label className="text-[9px] font-black text-[var(--color-text-secondary)] uppercase mb-1.5 block flex items-center gap-1.5">
+                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase mb-1.5 block flex items-center gap-1.5`}>
                     <HiOutlineTerminal className="w-3 h-3" /> Starter Template
                   </label>
                   <div className="rounded-xl overflow-hidden border border-[var(--color-border)] shadow-sm">
@@ -144,7 +185,7 @@ export default function CodeDetailView({
                       style={vscDarkPlus}
                       language={selectedLang.toLowerCase()}
                       PreTag="div"
-                      customStyle={{ margin: 0, padding: '1rem', background: '#1e1e1e', fontSize: '11px', lineHeight: '1.6' }}
+                      customStyle={{ margin: 0, padding: s.padding, background: '#1e1e1e', fontSize: s.code, lineHeight: '1.6' }}
                     >
                       {starterCodes[selectedLang]}
                     </SyntaxHighlighter>
@@ -154,7 +195,7 @@ export default function CodeDetailView({
 
               {solutions[selectedLang] && (
                 <div>
-                  <label className="text-[9px] font-black text-emerald-600 uppercase mb-1.5 block flex items-center gap-1.5">
+                  <label className={`${s.label} font-bold text-emerald-600 uppercase mb-1.5 block flex items-center gap-1.5`}>
                     <HiOutlineCheckCircle className="w-3 h-3" /> Reference Solution
                   </label>
                   <div className="rounded-xl overflow-hidden border border-emerald-500/20 shadow-sm">
@@ -162,7 +203,7 @@ export default function CodeDetailView({
                       style={vscDarkPlus}
                       language={selectedLang.toLowerCase()}
                       PreTag="div"
-                      customStyle={{ margin: 0, padding: '1rem', background: '#1e1e1e', fontSize: '11px', lineHeight: '1.6' }}
+                      customStyle={{ margin: 0, padding: s.padding, background: '#1e1e1e', fontSize: s.code, lineHeight: '1.6' }}
                     >
                       {solutions[selectedLang]}
                     </SyntaxHighlighter>

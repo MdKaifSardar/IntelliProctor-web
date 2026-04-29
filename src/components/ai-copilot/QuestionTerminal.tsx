@@ -190,7 +190,7 @@ export default function QuestionTerminal({
                                 </div>
                                 <div className="flex-1 min-w-0">
                                     <div className="flex items-center gap-2 mb-1">
-                                        <span className={`text-[8px] uppercase font-black px-2 py-0.5 rounded-full border ${diffColors[q.difficulty]}`}>
+                                        <span className={`text-[8px] uppercase font-bold px-2 py-0.5 rounded-full border ${diffColors[q.difficulty]}`}>
                                             {q.difficulty}
                                         </span>
                                         {isQTagged && (
@@ -240,7 +240,7 @@ export default function QuestionTerminal({
 
                             {/* Question Details Accordion */}
                             {isQExpanded && (
-                                <div className="mt-3 pt-3 border-t border-[var(--color-border)] animate-in fade-in slide-in-from-top-1 duration-200">
+                                <div className="mt-3 animate-in fade-in slide-in-from-top-1 duration-200">
                                     {(q.type === "MCQ" || q.type === "MULTI_SELECT") && q.options && (
                                         <div className="space-y-1.5">
                                             <p className="text-[9px] font-bold text-[var(--color-text-secondary)] uppercase underline underline-offset-4 decoration-indigo-500/50 mb-2">Options</p>
@@ -289,7 +289,7 @@ export default function QuestionTerminal({
                                         </div>
                                     )}
                                     {q.type === "CODE" && (
-                                        <div className="space-y-2">
+                                        <div className="mt-2">
                                             <CodeDetailView 
                                                 languages={q.languages}
                                                 starterCodes={q.starterCodes}
@@ -299,12 +299,14 @@ export default function QuestionTerminal({
                                                 entryPoints={q.entryPoints}
                                                 returnTypes={q.returnTypes}
                                                 constraints={q.constraints}
+                                                signature={q.signature}
+                                                size="xs"
                                             />
                                         </div>
                                     )}
                                     <div className="mt-3 flex items-center justify-between">
-                                        <p className="text-[9px] font-black text-[var(--color-text-secondary)] uppercase">Ref ID: {q.id.substring(0,6)}</p>
-                                        <p className="text-[9px] font-black text-indigo-500">{q.points} Points</p>
+                                        <p className="text-[9px] font-bold text-[var(--color-text-secondary)] uppercase">Ref ID: {q.id.substring(0,6)}</p>
+                                        <p className="text-[9px] font-bold text-indigo-500">{q.points} Points</p>
                                     </div>
                                 </div>
                             )}

@@ -71,39 +71,22 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
     <div className="p-4 flex flex-col sm:flex-row gap-4 hover:bg-[var(--color-bg-secondary)] transition group/q">
       <div className="flex-1 min-w-0">
         <div className="flex flex-wrap items-center gap-2 mb-2">
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 flex items-center gap-1 border border-indigo-500/20">
+          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 flex items-center gap-1.5 border border-indigo-500/20 uppercase tracking-tight">
             {getTypeIcon(question.type)} {question.type}
           </span>
-          <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${diffColors[question.difficulty]}`}>
+          <span className={`text-xs uppercase font-bold px-2.5 py-0.5 rounded-full border ${diffColors[question.difficulty]}`}>
             {question.difficulty}
           </span>
-          {question.type === "CODE" && question.languages && (
-            <span className="text-[10px] text-[var(--color-text-secondary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 font-medium">
-              L: {question.languages.join(", ")}
-            </span>
-          )}
-          <span className="text-[10px] bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full px-2 py-0.5 text-[var(--color-text-secondary)] ml-auto sm:ml-0 font-bold">
+          <span className="text-xs bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full px-2.5 py-0.5 text-[var(--color-text-secondary)] ml-auto sm:ml-0 font-bold">
             {question.points} pt
           </span>
-          {question.type === "CODE" && question.signature && (
-            <div className="flex flex-wrap gap-1.5 ml-2">
-               <div className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                 {question.signature.returnType} main({question.signature.args?.map((a: any) => `${a.name}: ${a.type}`).join(', ')})
-               </div>
-               {question.signature.targetMutationArg && (
-                 <div className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                   Mutates: {question.signature.targetMutationArg}
-                 </div>
-               )}
-            </div>
-          )}
           
           {question.type === "CODE" && (
             <button
               onClick={() => setIsExpanded(!isExpanded)}
-              className="text-[9px] font-black uppercase text-indigo-500 hover:bg-indigo-500/5 px-2 py-0.5 rounded-md transition-all flex items-center gap-1"
+              className="text-xs font-bold uppercase text-indigo-500 hover:bg-indigo-500/5 px-2.5 py-1 rounded-lg transition-all flex items-center gap-1.5 border border-indigo-500/10"
             >
-              <HiOutlineBeaker className="w-3 h-3" />
+              <HiOutlineBeaker className="w-4 h-4" />
               {isExpanded ? "Hide Specs" : "View Specs"}
               {isExpanded ? <HiChevronUp /> : <HiChevronDown />}
             </button>
@@ -139,17 +122,20 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
 
         {/* Coding Specs Rendering */}
         {question.type === "CODE" && isExpanded && (
-           <CodeDetailView 
-            languages={question.languages}
-            starterCodes={question.starterCodes}
-            solutions={question.solutions}
-            publicTestCases={question.publicTestCases}
-            hiddenTestCases={question.hiddenTestCases}
-            entryPoints={question.entryPoints}
-            returnTypes={question.returnTypes}
-            constraints={question.constraints}
-            signature={question.signature}
-          />
+          <div className="mt-4">
+            <CodeDetailView 
+              languages={question.languages}
+              starterCodes={question.starterCodes}
+              solutions={question.solutions}
+              publicTestCases={question.publicTestCases}
+              hiddenTestCases={question.hiddenTestCases}
+              entryPoints={question.entryPoints}
+              returnTypes={question.returnTypes}
+              constraints={question.constraints}
+              signature={question.signature}
+              size="base"
+            />
+          </div>
         )}
       </div>
 
