@@ -23,10 +23,16 @@ Your response MUST be a single JSON object matching this TypeScript interface:
     correctAnswers?: string[];
     languages?: string[]; 
     starterCodes?: Record<string, string>;
-    publicTestCases?: { input: string; output: string }[];
-    hiddenTestCases?: { input: string; output: string }[];
+    signature?: {
+      returnType: "integer" | "float" | "string" | "boolean" | "integer_array" | "string_array" | "void";
+      args: { name: string; type: "integer" | "float" | "string" | "boolean" | "integer_array" | "string_array" }[];
+      targetMutationArg?: string; // Required if returnType is 'void'
+    };
+    publicTestCases?: { id?: string; inputs?: Record<string, string>; expectedOutput?: string; expectedMutation?: string }[];
+    hiddenTestCases?: { id?: string; inputs?: Record<string, string>; expectedOutput?: string; expectedMutation?: string }[];
     constraints?: { timeLimit: number; memoryLimit: number };
     solutions?: Record<string, string>;
+    entryPoints?: Record<string, string>; // Legacy (e.g. {"python": "is_palindrome", "cpp": "isPalindrome"})
   }[];
 }
 
@@ -39,8 +45,8 @@ STRICT CONSTRAINTS:
     - "languages": An array of programming languages supported for this question. You have FULL FREEDOM to choose languages (e.g., Python, C++, Java, JS) based on user requirements.
     - "starterCodes": A map where each key is a language from the "languages" array, and the value is a boilerplate template for that language.
     - "solutions": A map where each key is a language from the "languages" array, and the value is a working reference solution.
-    - "entryPoints": A map where each key is a language and the value is the function name to call (e.g. {"python": "is_palindrome", "cpp": "isPalindrome"}).
-    - "returnTypes": A map where each key is a language and the value is the C-style return type (e.g. {"c": "int", "java": "boolean"}).
-    - "publicTestCases": At least 2 sample test cases visible to the user.
-    - "hiddenTestCases": At least 3 complex edge cases for grading (invisible to user).
+    - "signature": A strongly-typed function signature object containing 'returnType', 'args' array (name and type), and an optional 'targetMutationArg' (REQUIRED if returnType is void).
+    - "entryPoints": A map where each key is a language and the value is the function name to call.
+    - "publicTestCases": At least 2 sample test cases visible to the user. Each test case MUST use the "inputs" map (key = arg name, value = stringified JSON representation of the value). If returnType is void, provide "expectedMutation". Otherwise, provide "expectedOutput".
+    - "hiddenTestCases": At least 3 complex edge cases for grading (invisible to user) following the exact same structure as publicTestCases.
 `;

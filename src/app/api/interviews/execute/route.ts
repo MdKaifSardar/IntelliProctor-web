@@ -88,10 +88,13 @@ export async function POST(req: Request) {
       activeTestCases.map((tc: any, i: number) => ({
         id: tc.id || `tc_${i}`,
         input: tc.input,
-        output: tc.output || tc.expected || ""
+        output: tc.output || tc.expected || "",
+        inputs: tc.inputs,
+        expectedMutation: tc.expectedMutation
       })),
       entryPoint,
-      returnType
+      returnType,
+      qData.signature
     );
 
     const engine = CompilerFactory.getEngine();

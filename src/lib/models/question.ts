@@ -6,9 +6,28 @@ export type QuestionType = z.infer<typeof QuestionTypeSchema>;
 export const QuestionDifficultySchema = z.enum(["easy", "medium", "hard"]);
 export type QuestionDifficulty = z.infer<typeof QuestionDifficultySchema>;
 
+export const DataTypeSchema = z.enum([
+  "integer", "float", "string", "boolean", 
+  "integer_array", "string_array"
+]);
+
+export const ArgumentSchema = z.object({
+  name: z.string(),
+  type: DataTypeSchema,
+});
+
+export const FunctionSignatureSchema = z.object({
+  returnType: z.union([DataTypeSchema, z.literal("void")]),
+  args: z.array(ArgumentSchema),
+  targetMutationArg: z.string().optional(),
+});
+
 export const TestCaseSchema = z.object({
-  input: z.string(),
-  output: z.string(),
+  id: z.string().optional(),
+  input: z.string().optional(), // Legacy raw input
+  output: z.string().optional(), // Legacy output or Return Type output
+  inputs: z.record(z.string(), z.string()).optional(), // New typed inputs mapping
+  expectedMutation: z.string().optional(), // New Void Mutation Output
 });
 
 export const QuestionSchema = z.object({
@@ -30,8 +49,9 @@ export const QuestionSchema = z.object({
   order: z.number().int().default(0),
   points: z.number().default(10),
   groupId: z.string(),
-  entryPoints: z.record(z.string(), z.string()).optional(),
-  returnTypes: z.record(z.string(), z.string()).optional(),
+  entryPoints: z.record(z.string(), z.string()).optional(), // Legacy
+  returnTypes: z.record(z.string(), z.string()).optional(), // Legacy
+  signature: FunctionSignatureSchema.optional(), // New strongly typed signature
 })
   .superRefine((data, ctx) => {
     if (data.type === "CODE") {

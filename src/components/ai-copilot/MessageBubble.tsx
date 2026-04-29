@@ -230,6 +230,20 @@ const MessageBubble = memo(function MessageBubble({
                         </div>
                       )}
 
+                      {/* Function Signature Rendering */}
+                      {q.type === "CODE" && q.signature && (
+                        <div className="ml-8 mt-1.5 flex flex-wrap gap-1.5">
+                           <div className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                             {q.signature.returnType} main({q.signature.args?.map((a: any) => `${a.name}: ${a.type}`).join(', ')})
+                           </div>
+                           {q.signature.targetMutationArg && (
+                             <div className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                               Mutates: {q.signature.targetMutationArg}
+                             </div>
+                           )}
+                        </div>
+                      )}
+
                       {/* Coding Details Accordion */}
                       {q.type === "CODE" && (
                         <div className="ml-8 mt-1">
@@ -253,6 +267,7 @@ const MessageBubble = memo(function MessageBubble({
                                 entryPoints={q.entryPoints}
                                 returnTypes={q.returnTypes}
                                 constraints={q.constraints}
+                                signature={q.signature}
                               />
                             </div>
                           )}
