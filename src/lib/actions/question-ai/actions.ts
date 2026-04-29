@@ -10,6 +10,7 @@ import { AIChatMessage, AIResponse } from "../../ai/types";
 import { DEFAULT_MODEL_ID } from "../../ai/models";
 import { z } from "zod";
 import { AIProposedQuestionSchema } from "../../models/question";
+import { SignatureValidator } from "../../ai/utils/signature-validator";
 
 export interface AIChatSession {
   id: string;
@@ -84,11 +85,24 @@ export async function generateAICoPilotResponse(
       }
       
       // Strict signature validation for CODE questions
-      for (const q of parsed.questions) {
-        if (q.type === "CODE" && !q.signature) {
-          throw new Error("AI failed to generate the required function signature for a CODE question. Please try again.");
+      const validatedQuestions: typeof parsed.questions = [];
+      for (let q of parsed.questions) {
+        if (q.type === "CODE") {
+          if (!q.signatures || Object.keys(q.signatures).length === 0) {
+            throw new Error("AI failed to generate language-specific signatures. Please try again.");
+          }
+          const validation = SignatureValidator.validate(q as any);
+          if (!validation.isValid) {
+            console.error("Signature Validation Failed:", validation.error);
+            throw new Error(`AI generated a broken code structure: ${validation.error}`);
+          }
+          // Use patched version if available (e.g. C-length fix)
+          validatedQuestions.push((validation.patchedQuestion as any) || q);
+        } else {
+          validatedQuestions.push(q);
         }
       }
+      parsed.questions = validatedQuestions;
     }
 
     // 6. Persistence

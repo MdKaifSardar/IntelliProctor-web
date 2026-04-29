@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { HiOutlineTrash, HiOutlinePlus, HiOutlineCheck, HiOutlineX } from "react-icons/hi";
 import { toast } from "react-hot-toast";
 import { Question, QuestionType, QuestionDifficulty } from "@/lib/models/question";
+import { SignatureValidator } from "@/lib/ai/utils/signature-validator";
 
 interface QuestionFormProps {
   groupId: string;
@@ -31,7 +32,7 @@ export default function QuestionForm({
   isUpdating,
   order
 }: QuestionFormProps) {
-  // 1. Internal Form State (Isolated from parent)
+  // 1. Internal Form State
   const [type, setType] = useState<QuestionType>(initialData?.type || "TEXT");
   const [difficulty, setDifficulty] = useState<QuestionDifficulty>(initialData?.difficulty || "medium");
   const [text, setText] = useState(initialData?.text || "");
@@ -43,10 +44,12 @@ export default function QuestionForm({
   const [selectedEditingLang, setSelectedEditingLang] = useState(initialData?.languages?.[0] || "cpp");
   const [publicTestCases, setPublicTestCases] = useState<any[]>(initialData?.publicTestCases || []);
   const [hiddenTestCases, setHiddenTestCases] = useState<any[]>(initialData?.hiddenTestCases || []);
-  const [entryPoints, setEntryPoints] = useState<Record<string, string>>(initialData?.entryPoints || {});
-  const [returnTypes, setReturnTypes] = useState<Record<string, string>>(initialData?.returnTypes || {});
   const [points, setPoints] = useState<number>(initialData?.points || 10);
-  const [signature, setSignature] = useState<any>(initialData?.signature);
+  
+  // NEW: Multi-signature state
+  const [signatures, setSignatures] = useState<Record<string, any>>(initialData?.signatures || {});
+
+  const currentSig = signatures[selectedEditingLang];
 
   const handleToggleCorrect = (opt: string) => {
     if (type === "MCQ") {
@@ -95,6 +98,31 @@ export default function QuestionForm({
           setSelectedEditingLang(lang);
           return false;
         }
+        if (!signatures[lang]) {
+          toast.error(`Please define a signature for ${lang}`);
+          setSelectedEditingLang(lang);
+          return false;
+        }
+      }
+
+      // Semantic Signature Validation
+      const validation = SignatureValidator.validate({
+        type,
+        signatures,
+        starterCodes,
+        solutions,
+        publicTestCases,
+        hiddenTestCases,
+      } as any);
+
+      if (!validation.isValid) {
+        toast.error(`Signature Mismatch: ${validation.error}`);
+        return false;
+      }
+
+      if (validation.patchedQuestion) {
+        setSignatures(validation.patchedQuestion.signatures || {});
+        toast.success("Signatures automatically patched for C array length compatibility.");
       }
     }
     return true;
@@ -118,15 +146,30 @@ export default function QuestionForm({
         languages,
         starterCodes: Object.fromEntries(Object.entries(starterCodes).filter(([l]) => languages.includes(l))),
         solutions: Object.fromEntries(Object.entries(solutions).filter(([l]) => languages.includes(l))),
-        entryPoints: Object.fromEntries(Object.entries(entryPoints).filter(([l]) => languages.includes(l))),
-        returnTypes: Object.fromEntries(Object.entries(returnTypes).filter(([l]) => languages.includes(l))),
         publicTestCases,
         hiddenTestCases,
-        signature
+        signatures: Object.fromEntries(Object.entries(signatures).filter(([l]) => languages.includes(l))),
       } : {})
     };
 
     await onSave(payload);
+  };
+
+  const updateCurrentSig = (update: any) => {
+    setSignatures(prev => ({
+      ...prev,
+      [selectedEditingLang]: { ...(prev[selectedEditingLang] || {}), ...update }
+    }));
+  };
+
+  const copyToAllLanguages = () => {
+    if (!currentSig) return;
+    const nextSigs: Record<string, any> = {};
+    languages.forEach(l => {
+      nextSigs[l] = { ...currentSig };
+    });
+    setSignatures(nextSigs);
+    toast.success("Signature copied to all enabled languages");
   };
 
   return (
@@ -290,297 +333,246 @@ export default function QuestionForm({
               </div>
             </div>
 
-            {/* SIGNATURE BUILDER */}
-            <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-xl p-4">
-               <div className="flex items-center justify-between mb-3">
-                 <label className="text-xs font-semibold text-[var(--color-text)] uppercase tracking-wide flex items-center gap-2">
-                   Function Signature <span className="px-1.5 py-0.5 rounded text-[8px] bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">Strongly Typed Engine</span>
-                 </label>
-                 {!signature && (
-                   <button 
-                     type="button" 
-                     onClick={() => setSignature({ returnType: "integer", args: [{ name: "nums", type: "integer_array" }] })}
-                     className="text-xs text-indigo-500 font-bold hover:underline"
-                   >
-                     + Enable Signature Engine
-                   </button>
-                 )}
-                 {signature && (
-                   <button 
-                     type="button" 
-                     onClick={() => setSignature(undefined)}
-                     className="text-[10px] text-red-500 hover:underline"
-                   >
-                     Revert to Legacy Mode
-                   </button>
-                 )}
-               </div>
-               
-               {signature && (
-                 <div className="space-y-4">
-                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                     <div>
-                       <label className="block text-[10px] font-black text-[var(--color-text-secondary)] uppercase mb-1">Return Type</label>
-                       <select
-                         value={signature.returnType}
-                         onChange={(e) => setSignature({...signature, returnType: e.target.value})}
-                         className="w-full bg-[var(--color-bg)] border border-[var(--color-border)] rounded px-2 py-1 text-xs"
-                       >
-                         {["integer", "float", "string", "boolean", "integer_array", "string_array", "void"].map(t => (
-                           <option key={t} value={t}>{t}</option>
-                         ))}
-                       </select>
+            <div className="space-y-4">
+              <div className="flex border-b border-[var(--color-border)]">
+                {SUPPORTED_LANGUAGES.filter(l => languages.includes(l.id)).map((lang) => (
+                  <button
+                    key={lang.id}
+                    type="button"
+                    onClick={() => setSelectedEditingLang(lang.id)}
+                    className={`px-4 py-2 text-xs font-semibold transition-colors relative ${
+                      selectedEditingLang === lang.id
+                        ? "text-[var(--color-text)]"
+                        : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                    }`}
+                  >
+                    {lang.name}
+                    {selectedEditingLang === lang.id && (
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--color-primary)]" />
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              {/* SIGNATURE BUILDER (Language Specific) */}
+              <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-xl p-4">
+                 <div className="flex items-center justify-between mb-3">
+                   <label className="text-xs font-semibold text-[var(--color-text)] uppercase tracking-wide flex items-center gap-2">
+                     Signature for {SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name}
+                   </label>
+                   {!currentSig ? (
+                     <button 
+                       type="button" 
+                       onClick={() => updateCurrentSig({ name: "solution", returnType: "integer", args: [{ name: "nums", type: "integer_array" }] })}
+                       className="text-xs text-indigo-500 font-bold hover:underline"
+                     >
+                       + Define Signature
+                     </button>
+                   ) : (
+                     <div className="flex gap-4">
+                        <button type="button" onClick={copyToAllLanguages} className="text-[10px] text-indigo-500 hover:underline">Sync to all languages</button>
+                        <button type="button" onClick={() => updateCurrentSig(undefined)} className="text-[10px] text-red-500 hover:underline">Remove</button>
                      </div>
-                     {signature.returnType === "void" && (
+                   )}
+                 </div>
+                 
+                 {currentSig && (
+                   <div className="space-y-4">
+                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                       <div>
+                         <label className="block text-[10px] font-black text-[var(--color-text-secondary)] uppercase mb-1">Function Name</label>
+                         <input
+                           type="text"
+                           value={currentSig.name}
+                           onChange={(e) => updateCurrentSig({ name: e.target.value })}
+                           placeholder="e.g. isPalindrome"
+                           className="w-full bg-[var(--color-bg)] border border-[var(--color-border)] rounded px-2 py-1 text-xs font-mono"
+                         />
+                       </div>
+                       <div>
+                         <label className="block text-[10px] font-black text-[var(--color-text-secondary)] uppercase mb-1">Return Type</label>
+                         <select
+                           value={currentSig.returnType}
+                           onChange={(e) => updateCurrentSig({ returnType: e.target.value })}
+                           className="w-full bg-[var(--color-bg)] border border-[var(--color-border)] rounded px-2 py-1 text-xs"
+                         >
+                           {["integer", "float", "string", "boolean", "integer_array", "string_array", "void"].map(t => (
+                             <option key={t} value={t}>{t}</option>
+                           ))}
+                         </select>
+                       </div>
+                     </div>
+                     
+                     {currentSig.returnType === "void" && (
                        <div>
                          <label className="block text-[10px] font-black text-emerald-500 uppercase mb-1">Target Mutation Argument</label>
                          <input
                            type="text"
-                           value={signature.targetMutationArg || ""}
-                           onChange={(e) => setSignature({...signature, targetMutationArg: e.target.value})}
+                           value={currentSig.targetMutationArg || ""}
+                           onChange={(e) => updateCurrentSig({ targetMutationArg: e.target.value })}
                            placeholder="e.g. nums"
                            className="w-full bg-[var(--color-bg)] border border-[var(--color-border)] rounded px-2 py-1 text-xs outline-none focus:border-emerald-500"
                          />
                        </div>
                      )}
-                   </div>
-                   
-                   <div>
-                     <div className="flex items-center justify-between mb-2">
-                       <label className="text-[10px] font-black text-[var(--color-text-secondary)] uppercase">Arguments</label>
-                       <button 
-                         type="button" 
-                         onClick={() => setSignature({...signature, args: [...(signature.args||[]), { name: `arg${signature.args?.length||0}`, type: "integer" }]})}
-                         className="text-[10px] text-indigo-500 font-bold"
-                       >
-                         + Add Arg
-                       </button>
+                     
+                     <div>
+                       <div className="flex items-center justify-between mb-2">
+                         <label className="text-[10px] font-black text-[var(--color-text-secondary)] uppercase">Arguments</label>
+                         <button 
+                           type="button" 
+                           onClick={() => updateCurrentSig({ args: [...(currentSig.args||[]), { name: `arg${currentSig.args?.length||0}`, type: "integer" }] })}
+                           className="text-[10px] text-indigo-500 font-bold"
+                         >
+                           + Add Arg
+                         </button>
+                       </div>
+                       <div className="space-y-2">
+                         {currentSig.args?.map((arg: any, i: number) => (
+                           <div key={i} className="flex gap-2 items-center">
+                             <input 
+                               type="text" 
+                               value={arg.name} 
+                               onChange={(e) => {
+                                 const next = [...currentSig.args];
+                                 next[i].name = e.target.value;
+                                 updateCurrentSig({ args: next });
+                               }} 
+                               className="flex-1 bg-[var(--color-bg)] border border-[var(--color-border)] rounded px-2 py-1 text-xs font-mono"
+                             />
+                             <select
+                               value={arg.type}
+                               onChange={(e) => {
+                                 const next = [...currentSig.args];
+                                 next[i].type = e.target.value;
+                                 updateCurrentSig({ args: next });
+                               }}
+                               className="flex-1 bg-[var(--color-bg)] border border-[var(--color-border)] rounded px-2 py-1 text-xs"
+                             >
+                               {["integer", "float", "string", "boolean", "integer_array", "string_array"].map(t => (
+                                 <option key={t} value={t}>{t}</option>
+                               ))}
+                             </select>
+                             <button type="button" onClick={() => updateCurrentSig({ args: currentSig.args.filter((_: any, idx: number) => idx !== i) })} className="text-red-500 p-1"><HiOutlineTrash size={14}/></button>
+                           </div>
+                         ))}
+                       </div>
                      </div>
-                     <div className="space-y-2">
-                       {signature.args?.map((arg: any, i: number) => (
-                         <div key={i} className="flex gap-2 items-center">
-                           <input 
-                             type="text" 
-                             value={arg.name} 
-                             onChange={(e) => {
-                               const next = [...signature.args];
-                               next[i].name = e.target.value;
-                               setSignature({...signature, args: next});
-                             }} 
-                             className="flex-1 bg-[var(--color-bg)] border border-[var(--color-border)] rounded px-2 py-1 text-xs font-mono"
-                             placeholder="Argument Name"
-                           />
-                           <select
-                             value={arg.type}
-                             onChange={(e) => {
-                               const next = [...signature.args];
-                               next[i].type = e.target.value;
-                               setSignature({...signature, args: next});
-                             }}
-                             className="flex-1 bg-[var(--color-bg)] border border-[var(--color-border)] rounded px-2 py-1 text-xs"
-                           >
-                             {["integer", "float", "string", "boolean", "integer_array", "string_array"].map(t => (
-                               <option key={t} value={t}>{t}</option>
-                             ))}
-                           </select>
-                           <button type="button" onClick={() => setSignature({...signature, args: signature.args.filter((_: any, idx: number) => idx !== i)})} className="text-red-500 p-1"><HiOutlineTrash size={14}/></button>
-                         </div>
-                       ))}
-                     </div>
                    </div>
-                 </div>
-               )}
-            </div>
+                 )}
+              </div>
 
-            {languages.length > 0 && (
-              <div className="space-y-4">
-                <div className="flex border-b border-[var(--color-border)]">
-                  {SUPPORTED_LANGUAGES.filter(l => languages.includes(l.id)).map((lang) => (
-                    <button
-                      key={lang.id}
-                      type="button"
-                      onClick={() => setSelectedEditingLang(lang.id)}
-                      className={`px-4 py-2 text-xs font-semibold transition-colors relative ${
-                        selectedEditingLang === lang.id
-                          ? "text-[var(--color-text)]"
-                          : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-                      }`}
-                    >
-                      {lang.name}
-                      {selectedEditingLang === lang.id && (
-                        <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--color-primary)]" />
-                      )}
-                    </button>
-                  ))}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
+                    Starter Code ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
+                  </label>
+                  <textarea
+                    value={starterCodes[selectedEditingLang] || ""}
+                    onChange={(e) => setStarterCodes(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
+                    rows={8}
+                    disabled={isUpdating}
+                    className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                  />
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-                      Entry Point ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
-                    </label>
-                    <input
-                      type="text"
-                      value={entryPoints[selectedEditingLang] || ""}
-                      onChange={(e) => setEntryPoints(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
-                      disabled={isUpdating}
-                      placeholder="e.g. isPalindrome"
-                      className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-                      Return Type ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
-                    </label>
-                    <input
-                      type="text"
-                      value={returnTypes[selectedEditingLang] || ""}
-                      onChange={(e) => setReturnTypes(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
-                      disabled={isUpdating}
-                      placeholder="e.g. int, bool, char*"
-                      className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-                      Starter Code ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
-                    </label>
-                    <textarea
-                      value={starterCodes[selectedEditingLang] || ""}
-                      onChange={(e) => setStarterCodes(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
-                      rows={6}
-                      disabled={isUpdating}
-                      className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
-                      Reference Solution ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
-                    </label>
-                    <textarea
-                      value={solutions[selectedEditingLang] || ""}
-                      onChange={(e) => setSolutions(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
-                      rows={6}
-                      disabled={isUpdating}
-                      className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1 uppercase tracking-wide">
+                    Reference Solution ({SUPPORTED_LANGUAGES.find(l => l.id === selectedEditingLang)?.name})
+                  </label>
+                  <textarea
+                    value={solutions[selectedEditingLang] || ""}
+                    onChange={(e) => setSolutions(prev => ({ ...prev, [selectedEditingLang]: e.target.value }))}
+                    rows={8}
+                    disabled={isUpdating}
+                    className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm font-mono outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                  />
                 </div>
               </div>
-            )}
+            </div>
 
             {/* Test Cases */}
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-              {/* Public */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide">Public Test Cases</label>
-                  <button type="button" onClick={() => setPublicTestCases([...publicTestCases, signature ? {inputs: {}} : {input: "", output: ""}])} className="text-xs text-[var(--color-primary)]">+ Case</button>
+                  <button type="button" onClick={() => setPublicTestCases([...publicTestCases, {inputs: {}}])} className="text-xs text-[var(--color-primary)]">+ Case</button>
                 </div>
                 {publicTestCases.map((tc, i) => (
                   <div key={i} className="flex flex-col gap-2 bg-[var(--color-bg-secondary)] p-2 rounded-lg border border-[var(--color-border)]">
                     <div className="flex justify-between items-center mb-1">
-                      <span className="text-[10px] font-bold text-[var(--color-text-secondary)]">Test Case {i+1}</span>
+                      <span className="text-[10px] font-bold text-[var(--color-text-secondary)]">Case {i+1}</span>
                       <button type="button" onClick={() => setPublicTestCases(publicTestCases.filter((_, idx) => idx !== i))} className="text-red-500 p-1"><HiOutlineTrash size={14}/></button>
                     </div>
-                    {signature?.args ? (
-                       signature.args.map((arg: any) => (
-                          <div key={arg.name} className="flex items-center gap-2">
-                             <span className="w-16 text-[9px] font-mono text-indigo-400 truncate">{arg.name}</span>
-                             <textarea 
-                                value={tc.inputs?.[arg.name] || ""} 
-                                onChange={e => {
-                                   const next = [...publicTestCases];
-                                   next[i].inputs = { ...(next[i].inputs || {}), [arg.name]: e.target.value };
-                                   setPublicTestCases(next);
-                                }} 
-                                placeholder={arg.type} 
-                                className="flex-1 text-[10px] bg-[var(--color-bg)] outline-none h-8 font-mono border border-[var(--color-border)] rounded px-1.5 focus:border-indigo-500 transition" 
-                             />
-                          </div>
-                       ))
-                    ) : (
-                       <textarea value={tc.input} onChange={e => {
-                         const next = [...publicTestCases];
-                         next[i].input = e.target.value;
-                         setPublicTestCases(next);
-                       }} placeholder="Legacy Input" className="w-full text-[10px] bg-[var(--color-bg)] outline-none h-10 font-mono border border-[var(--color-border)] rounded px-1.5 focus:border-indigo-500 transition" />
-                    )}
-                    
+                    {currentSig?.args?.map((arg: any) => (
+                      <div key={arg.name} className="flex items-center gap-2">
+                        <span className="w-16 text-[9px] font-mono text-indigo-400 truncate">{arg.name}</span>
+                        <textarea 
+                          value={tc.inputs?.[arg.name] || ""} 
+                          onChange={e => {
+                            const next = [...publicTestCases];
+                            next[i].inputs = { ...(next[i].inputs || {}), [arg.name]: e.target.value };
+                            setPublicTestCases(next);
+                          }} 
+                          placeholder={arg.type} 
+                          className="flex-1 text-[10px] bg-[var(--color-bg)] outline-none h-8 font-mono border border-[var(--color-border)] rounded px-1.5 focus:border-indigo-500" 
+                        />
+                      </div>
+                    ))}
                     <div className="flex items-center gap-2 mt-1">
-                      <span className="w-16 text-[9px] font-bold text-emerald-500 truncate">{signature?.returnType === 'void' ? 'Mutation' : 'Output'}</span>
+                      <span className="w-16 text-[9px] font-bold text-emerald-500 truncate">{currentSig?.returnType === 'void' ? 'Mutation' : 'Output'}</span>
                       <textarea 
-                         value={signature?.returnType === 'void' ? (tc.expectedMutation || "") : (tc.expectedOutput || tc.output || "")} 
+                         value={currentSig?.returnType === 'void' ? (tc.expectedMutation || "") : (tc.expectedOutput || "")} 
                          onChange={e => {
                             const next = [...publicTestCases];
-                            if (signature?.returnType === 'void') next[i].expectedMutation = e.target.value;
-                            else {
-                               next[i].expectedOutput = e.target.value;
-                               next[i].output = e.target.value; // For legacy compat
-                            }
+                            if (currentSig?.returnType === 'void') next[i].expectedMutation = e.target.value;
+                            else next[i].expectedOutput = e.target.value;
                             setPublicTestCases(next);
                          }} 
                          placeholder="Expected result" 
-                         className="flex-1 text-[10px] bg-emerald-500/5 outline-none h-8 font-mono border border-emerald-500/20 rounded px-1.5 focus:border-emerald-500 transition" 
+                         className="flex-1 text-[10px] bg-emerald-500/5 outline-none h-8 font-mono border border-emerald-500/20 rounded px-1.5 focus:border-emerald-500" 
                       />
                     </div>
                   </div>
                 ))}
               </div>
-              {/* Hidden */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide">Hidden Test Cases</label>
-                  <button type="button" onClick={() => setHiddenTestCases([...hiddenTestCases, signature ? {inputs: {}} : {input: "", output: ""}])} className="text-xs text-[var(--color-primary)]">+ Case</button>
+                  <button type="button" onClick={() => setHiddenTestCases([...hiddenTestCases, {inputs: {}}])} className="text-xs text-[var(--color-primary)]">+ Case</button>
                 </div>
                 {hiddenTestCases.map((tc, i) => (
                   <div key={i} className="flex flex-col gap-2 bg-[var(--color-bg-secondary)] p-2 rounded-lg border border-[var(--color-border)]">
                     <div className="flex justify-between items-center mb-1">
-                      <span className="text-[10px] font-bold text-[var(--color-text-secondary)]">Test Case {i+1}</span>
+                      <span className="text-[10px] font-bold text-[var(--color-text-secondary)]">Case {i+1}</span>
                       <button type="button" onClick={() => setHiddenTestCases(hiddenTestCases.filter((_, idx) => idx !== i))} className="text-red-500 p-1"><HiOutlineTrash size={14}/></button>
                     </div>
-                    {signature?.args ? (
-                       signature.args.map((arg: any) => (
-                          <div key={arg.name} className="flex items-center gap-2">
-                             <span className="w-16 text-[9px] font-mono text-indigo-400 truncate">{arg.name}</span>
-                             <textarea 
-                                value={tc.inputs?.[arg.name] || ""} 
-                                onChange={e => {
-                                   const next = [...hiddenTestCases];
-                                   next[i].inputs = { ...(next[i].inputs || {}), [arg.name]: e.target.value };
-                                   setHiddenTestCases(next);
-                                }} 
-                                placeholder={arg.type} 
-                                className="flex-1 text-[10px] bg-[var(--color-bg)] outline-none h-8 font-mono border border-[var(--color-border)] rounded px-1.5 focus:border-indigo-500 transition" 
-                             />
-                          </div>
-                       ))
-                    ) : (
-                       <textarea value={tc.input} onChange={e => {
-                         const next = [...hiddenTestCases];
-                         next[i].input = e.target.value;
-                         setHiddenTestCases(next);
-                       }} placeholder="Legacy Input" className="w-full text-[10px] bg-[var(--color-bg)] outline-none h-10 font-mono border border-[var(--color-border)] rounded px-1.5 focus:border-indigo-500 transition" />
-                    )}
-                    
+                    {currentSig?.args?.map((arg: any) => (
+                      <div key={arg.name} className="flex items-center gap-2">
+                        <span className="w-16 text-[9px] font-mono text-indigo-400 truncate">{arg.name}</span>
+                        <textarea 
+                          value={tc.inputs?.[arg.name] || ""} 
+                          onChange={e => {
+                            const next = [...hiddenTestCases];
+                            next[i].inputs = { ...(next[i].inputs || {}), [arg.name]: e.target.value };
+                            setHiddenTestCases(next);
+                          }} 
+                          placeholder={arg.type} 
+                          className="flex-1 text-[10px] bg-[var(--color-bg)] outline-none h-8 font-mono border border-[var(--color-border)] rounded px-1.5 focus:border-indigo-500" 
+                        />
+                      </div>
+                    ))}
                     <div className="flex items-center gap-2 mt-1">
-                      <span className="w-16 text-[9px] font-bold text-emerald-500 truncate">{signature?.returnType === 'void' ? 'Mutation' : 'Output'}</span>
+                      <span className="w-16 text-[9px] font-bold text-emerald-500 truncate">{currentSig?.returnType === 'void' ? 'Mutation' : 'Output'}</span>
                       <textarea 
-                         value={signature?.returnType === 'void' ? (tc.expectedMutation || "") : (tc.expectedOutput || tc.output || "")} 
+                         value={currentSig?.returnType === 'void' ? (tc.expectedMutation || "") : (tc.expectedOutput || "")} 
                          onChange={e => {
                             const next = [...hiddenTestCases];
-                            if (signature?.returnType === 'void') next[i].expectedMutation = e.target.value;
-                            else {
-                               next[i].expectedOutput = e.target.value;
-                               next[i].output = e.target.value; // For legacy compat
-                            }
+                            if (currentSig?.returnType === 'void') next[i].expectedMutation = e.target.value;
+                            else next[i].expectedOutput = e.target.value;
                             setHiddenTestCases(next);
                          }} 
                          placeholder="Expected result" 
-                         className="flex-1 text-[10px] bg-emerald-500/5 outline-none h-8 font-mono border border-emerald-500/20 rounded px-1.5 focus:border-emerald-500 transition" 
+                         className="flex-1 text-[10px] bg-emerald-500/5 outline-none h-8 font-mono border border-emerald-500/20 rounded px-1.5 focus:border-emerald-500" 
                       />
                     </div>
                   </div>

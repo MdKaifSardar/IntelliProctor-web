@@ -20,47 +20,53 @@ export class TestHarness {
     userCode: string, 
     language: string, 
     testCases: TestCase[], 
-    entryPoint?: string, 
-    returnType?: string,
-    signature?: any // FunctionSignatureSchema type
+    question: any // Now takes the whole question object for signature resolution
   ): string {
     const lang = language.toLowerCase();
+    
+    // 1. Resolve Signature & Entry Point (New Explicit Logic)
+    // We prioritize signatures[lang], then fall back to legacy fields for backward compatibility
+    const sig = (question.signatures?.[lang]) || (question.signature);
+    const entryPoint = sig?.name || (question.entryPoints?.[lang]) || "solution";
+    const returnType = (question.returnTypes?.[lang]) || (sig?.returnType) || "int";
 
-    // If using the new typed signature, use the unrolled AST generators
-    if (signature && signature.args && signature.args.length > 0) {
+    // 2. If using the new typed signature, use the unrolled AST generators
+    if (sig && sig.args && sig.args.length > 0) {
       switch (lang) {
         case "cpp":
         case "c++":
-          return this.cppASTHarness(userCode, testCases, entryPoint || "solution", signature);
+          return this.cppASTHarness(userCode, testCases, entryPoint, sig);
+        case "c":
+          return this.cASTHarness(userCode, testCases, entryPoint, returnType, sig);
         case "python":
         case "python3":
-          return this.pythonASTHarness(userCode, testCases, entryPoint || "solution", signature);
+          return this.pythonASTHarness(userCode, testCases, entryPoint, sig);
         case "java":
-          return this.javaASTHarness(userCode, testCases, entryPoint || "solution", signature);
+          return this.javaASTHarness(userCode, testCases, entryPoint, sig);
         case "javascript":
         case "nodejs":
-          return this.jsASTHarness(userCode, testCases, entryPoint || "solution", signature);
+          return this.jsASTHarness(userCode, testCases, entryPoint, sig);
       }
     }
 
-    // Legacy String-based Harness Fallbacks
+    // 3. Legacy String-based Harness Fallbacks
     const casesJson = JSON.stringify(testCases);
     switch (lang) {
       case "python":
       case "python3":
-        return this.pythonHarness(userCode, casesJson, entryPoint || "solution");
+        return this.pythonHarness(userCode, casesJson, entryPoint);
       case "javascript":
       case "nodejs":
-        return this.javascriptHarness(userCode, casesJson, entryPoint || "solution");
+        return this.javascriptHarness(userCode, casesJson, entryPoint);
       case "cpp":
       case "c++":
-        return this.cppHarness(userCode, testCases, entryPoint || "solution");
+        return this.cppHarness(userCode, testCases, entryPoint);
       case "c":
-        return this.cHarness(userCode, testCases, entryPoint || "solution", returnType || "int");
+        return this.cHarness(userCode, testCases, entryPoint, returnType);
       case "java":
-        return this.javaHarness(userCode, testCases, entryPoint || "solution");
+        return this.javaHarness(userCode, testCases, entryPoint);
       case "go":
-        return this.goHarness(userCode, testCases, entryPoint || "solution");
+        return this.goHarness(userCode, testCases, entryPoint);
       default:
         return userCode;
     }
@@ -144,6 +150,104 @@ ${mainBody}
 }
 `;
   }
+
+  private static cASTHarness(userCode: string, testCases: TestCase[], entryPoint: string, returnType: string, signature: any): string {
+    const typeMap: any = {
+      "integer": "int", "float": "double", "string": "char*", "boolean": "bool",
+      "integer_array": "int*", "string_array": "char**", "float_array": "double*"
+    };
+
+    const valSerializer = (type: string, val: string) => {
+      if (type === "string") return `"${val.replace(/"/g, '\\"')}"`;
+      if (type === "boolean") return val === "true" ? "true" : "false";
+      if (type.endsWith("_array")) {
+        try {
+          const arr = JSON.parse(val);
+          if (type === "string_array") return `{${arr.map((s: string) => `"${s.replace(/"/g, '\\"')}"`).join(', ')}}`;
+          return `{${arr.join(', ')}}`;
+        } catch { return "{}"; }
+      }
+      return val || "0";
+    };
+
+    let mainBody = `    printf("${this.MARKER_START}\\n[\\n");\n`;
+    
+    testCases.forEach((tc, i) => {
+      mainBody += `    {\n`;
+      const argsStr: string[] = [];
+      
+      signature.args.forEach((arg: any) => {
+        const val = tc.inputs?.[arg.name] || "0";
+        if (arg.type.endsWith("_array")) {
+            mainBody += `        ${typeMap[arg.type].replace('*', '')} arg_${arg.name}[] = ${valSerializer(arg.type, val)};\n`;
+            argsStr.push(`arg_${arg.name}`);
+        } else {
+            mainBody += `        ${typeMap[arg.type] || "int"} arg_${arg.name} = ${valSerializer(arg.type, val)};\n`;
+            argsStr.push(`arg_${arg.name}`);
+        }
+      });
+
+        if (signature.returnType === "void") {
+            mainBody += `        ${entryPoint}(${argsStr.join(", ")});\n`;
+            const target = signature.targetMutationArg;
+            const targetArg = signature.args.find((a: any) => a.name === target);
+            mainBody += `        char actualStr[1024] = {0};\n`;
+            if (targetArg && targetArg.type.endsWith("_array")) {
+                const arr = JSON.parse(tc.inputs?.[target] || "[]");
+                mainBody += `        serialize_array(arg_${target}, ${arr.length}, actualStr, "${targetArg.type}");\n`;
+            } else {
+                mainBody += `        sprintf(actualStr, "%d", (int)arg_${target});\n`;
+            }
+            mainBody += `        const char* expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"') || ''}";\n`;
+            mainBody += `        int passed = (strcmp(actualStr, expectedStr) == 0);\n`;
+            mainBody += `        printf("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": %s, \\"actual\\": \\"%s\\", \\"expected\\": \\"%s\\"}", passed ? "true" : "false", actualStr, expectedStr);\n`;
+        } else {
+            mainBody += `        ${typeMap[signature.returnType] || "int"} actual = ${entryPoint}(${argsStr.join(", ")});\n`;
+            mainBody += `        char actualStr[1024] = {0};\n`;
+            if (signature.returnType === "string" || signature.returnType === "char*") {
+                mainBody += `        sprintf(actualStr, "%s", actual);\n`;
+            } else {
+                mainBody += `        sprintf(actualStr, "%d", (int)actual);\n`;
+            }
+            mainBody += `        const char* expectedStr = "${tc.output?.replace(/"/g, '\\"') || ''}";\n`;
+            mainBody += `        int passed = (strcmp(actualStr, expectedStr) == 0);\n`;
+            mainBody += `        printf("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": %s, \\"actual\\": \\"%s\\", \\"expected\\": \\"%s\\"}", passed ? "true" : "false", actualStr, expectedStr);\n`;
+        }
+      
+      if (i < testCases.length - 1) mainBody += `        printf(",\\n");\n    }\n`;
+      else mainBody += `        printf("\\n");\n    }\n`;
+    });
+
+    mainBody += `    printf("]\\n${this.MARKER_END}\\n");\n`;
+
+    return `
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdbool.h>
+
+void serialize_array(void* arr, int len, char* buffer, const char* type) {
+    strcat(buffer, "[");
+    for(int i=0; i<len; i++) {
+        char temp[64];
+        if (strcmp(type, "integer_array") == 0) sprintf(temp, "%d", ((int*)arr)[i]);
+        else if (strcmp(type, "float_array") == 0) sprintf(temp, "%f", ((double*)arr)[i]);
+        else if (strcmp(type, "string_array") == 0) sprintf(temp, "\\"%s\\"", ((char**)arr)[i]);
+        strcat(buffer, temp);
+        if(i < len-1) strcat(buffer, ", ");
+    }
+    strcat(buffer, "]");
+}
+
+${userCode}
+
+int main() {
+${mainBody}
+    return 0;
+}
+`;
+  }
+
 
   private static pythonASTHarness(userCode: string, testCases: TestCase[], entryPoint: string, signature: any): string {
     let mainBody = `print("${this.MARKER_START}")\nprint("[")\n`;

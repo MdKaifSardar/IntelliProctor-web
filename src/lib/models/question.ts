@@ -17,6 +17,7 @@ export const ArgumentSchema = z.object({
 });
 
 export const FunctionSignatureSchema = z.object({
+  name: z.string().min(1, "Function name is required"),
   returnType: z.union([DataTypeSchema, z.literal("void")]),
   args: z.array(ArgumentSchema),
   targetMutationArg: z.string().optional(),
@@ -49,9 +50,7 @@ export const BaseQuestionSchema = z.object({
   order: z.number().int().default(0),
   points: z.number().default(10),
   groupId: z.string(),
-  entryPoints: z.record(z.string(), z.string()).optional(), // Legacy
-  returnTypes: z.record(z.string(), z.string()).optional(), // Legacy
-  signature: FunctionSignatureSchema.optional(), // New strongly typed signature
+  signatures: z.record(z.string(), FunctionSignatureSchema).optional(), // Replaced single signature with signatures map
 });
 
 export const QuestionSchema = BaseQuestionSchema.superRefine((data, ctx) => {

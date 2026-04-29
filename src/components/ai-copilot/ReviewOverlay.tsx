@@ -92,7 +92,7 @@ export default function ReviewOverlay({
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   components={{
-                    p: ({ node, ...props }) => <p className="mb-0 text-[10px]" {...props} />,
+                    p: ({ node, ...props }) => <div className="mb-2 last:mb-0" {...props} />,
                     code({ node, inline, className, children, ref, ...props }: any) {
                       const match = /language-(\w+)/.exec(className || '');
                       return !inline ? (
@@ -133,6 +133,7 @@ export default function ReviewOverlay({
                           <ReactMarkdown 
                             remarkPlugins={[remarkGfm]}
                             components={{
+                              p: ({ node, ...props }) => <div className="mb-0" {...props} />,
                               code({node, inline, className, children, ref, ...props}: any) {
                                 const match = /language-(\w+)/.exec(className || '');
                                 return !inline && match ? (
@@ -172,9 +173,8 @@ export default function ReviewOverlay({
                   publicTestCases={q.publicTestCases}
                   hiddenTestCases={q.hiddenTestCases}
                   constraints={q.constraints}
-                  entryPoints={q.entryPoints}
-                  returnTypes={q.returnTypes}
-                  signature={q.signature} size="sm"
+                  signatures={q.signatures} 
+                  size="sm"
                 />
               )}
            </div>

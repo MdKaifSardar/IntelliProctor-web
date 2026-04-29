@@ -39,6 +39,7 @@ const MarkdownRenderer = ({ children }: { children: string }) => (
   <ReactMarkdown 
     remarkPlugins={[remarkGfm]}
     components={{
+      p: ({ node, ...props }) => <div className="mb-2 last:mb-0" {...props} />,
       code({node, inline, className, children, ...props}: any) {
         const match = /language-(\w+)/.exec(className || "");
         return !inline && match ? (
@@ -129,10 +130,8 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
               solutions={question.solutions}
               publicTestCases={question.publicTestCases}
               hiddenTestCases={question.hiddenTestCases}
-              entryPoints={question.entryPoints}
-              returnTypes={question.returnTypes}
+              signatures={question.signatures}
               constraints={question.constraints}
-              signature={question.signature}
               size="base"
             />
           </div>
@@ -167,7 +166,7 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
          prev.isLocked === next.isLocked &&
          prev.question.points === next.question.points &&
          JSON.stringify(prev.question.languages) === JSON.stringify(next.question.languages) &&
-         JSON.stringify(prev.question.signature) === JSON.stringify(next.question.signature) &&
+         JSON.stringify(prev.question.signatures) === JSON.stringify(next.question.signatures) &&
          JSON.stringify(prev.question.publicTestCases) === JSON.stringify(next.question.publicTestCases);
 });
 
