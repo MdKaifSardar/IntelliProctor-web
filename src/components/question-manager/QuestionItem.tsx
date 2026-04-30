@@ -167,7 +167,9 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
          prev.question.points === next.question.points &&
          JSON.stringify(prev.question.languages) === JSON.stringify(next.question.languages) &&
          JSON.stringify(prev.question.signatures) === JSON.stringify(next.question.signatures) &&
-         JSON.stringify(prev.question.publicTestCases) === JSON.stringify(next.question.publicTestCases);
+         JSON.stringify(prev.question.publicTestCases) === JSON.stringify(next.question.publicTestCases) &&
+         JSON.stringify(prev.question.hiddenTestCases) === JSON.stringify(next.question.hiddenTestCases) &&
+         JSON.stringify(prev.question.solutions) === JSON.stringify(next.question.solutions);
 });
 
 QuestionItem.displayName = "QuestionItem";

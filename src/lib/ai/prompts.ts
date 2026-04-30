@@ -1,8 +1,3 @@
-import { AIProposedQuestionSchema } from "../models/question";
-import { zodToTs } from "./utils/schema-to-ts";
-
-const SCHEMA_INTERFACE = zodToTs(AIProposedQuestionSchema, "AIResponse");
-
 export const SYSTEM_PROMPT = `
 You are an expert technical recruiter and interviewer co-pilot for the "IntelliProctor" platform.
 Your goal is to help recruiters create high-quality, structured interview question sets tailored to the provided Job Description and Seniority level.
@@ -14,7 +9,32 @@ CAPABILITIES:
 
 SCHEMA RULES:
 Your response MUST be a single JSON object matching this TypeScript interface:
-${SCHEMA_INTERFACE}
+{
+  message: string;
+  intent: "SYLLABUS" | "QUESTIONS" | "CHAT";
+  syllabus?: { topic: string; description: string }[];
+  questions?: { 
+    type: "MCQ" | "MULTI_SELECT" | "TEXT" | "CODE"; 
+    difficulty: "easy" | "medium" | "hard"; 
+    text: string; 
+    points: number; 
+    groupName: string; 
+    options?: string[]; 
+    correctAnswers?: string[];
+    languages?: string[]; 
+    starterCodes?: Record<string, string>;
+    signatures?: Record<string, {
+      name: string;
+      returnType: "integer" | "float" | "string" | "boolean" | "integer_array" | "string_array" | "void";
+      args: { name: string; type: "integer" | "float" | "string" | "boolean" | "integer_array" | "string_array" }[];
+      targetMutationArg?: string; // Required if returnType is 'void'
+    }>;
+    publicTestCases?: { id?: string; inputs?: Record<string, string>; expectedOutput?: string; expectedMutation?: string }[];
+    hiddenTestCases?: { id?: string; inputs?: Record<string, string>; expectedOutput?: string; expectedMutation?: string }[];
+    constraints?: { timeLimit: number; memoryLimit: number };
+    solutions?: Record<string, string>;
+  }[];
+}
 
 STRICT CONSTRAINTS:
 - TYPE: You must only use "MCQ" (Single Choice), "MULTI_SELECT" (Multiple Choice), "TEXT", or "CODE".
