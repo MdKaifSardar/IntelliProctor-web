@@ -3,11 +3,14 @@ import { BlueprintRule } from "@/lib/actions/interview/actions";
 
 export interface DualSnapshot {
   publicSnapshot: any[];
-  gradingData: Record<string, {
-    correctAnswers?: string[];
-    hiddenTestCases?: any[];
-    solutions?: Record<string, string>;
-  }>;
+  gradingData: Record<
+    string,
+    {
+      correctAnswers?: string[];
+      hiddenTestCases?: any[];
+      solutions?: Record<string, string>;
+    }
+  >;
 }
 
 /**
@@ -18,29 +21,33 @@ export interface DualSnapshot {
 export function sampleQuestions(
   blueprint: BlueprintRule[],
   availableQuestions: Question[],
-  shuffleOptions: boolean = false
+  shuffleOptions: boolean = false,
 ): DualSnapshot {
   const result: Question[] = [];
-  
+
   if (!blueprint || blueprint.length === 0) {
     result.push(...availableQuestions);
   } else {
     // Group available questions for fast lookup
-    const pools: Record<string, Question[]> = availableQuestions.reduce((acc, q) => {
-      const gid = q.groupId || "untagged";
-      if (!acc[gid]) acc[gid] = [];
-      acc[gid].push(q);
-      return acc;
-    }, {} as Record<string, Question[]>);
+    const pools: Record<string, Question[]> = availableQuestions.reduce(
+      (acc, q) => {
+        const gid = q.groupId || "untagged";
+        if (!acc[gid]) acc[gid] = [];
+        acc[gid].push(q);
+        return acc;
+      },
+      {} as Record<string, Question[]>,
+    );
 
     // Process each blueprint rule
     for (const rule of blueprint) {
       const pool = pools[rule.groupId] || [];
-      
+
       if (pool.length < rule.count) {
-        const groupName = rule.groupId === "" ? "Untagged Questions" : rule.groupId;
+        const groupName =
+          rule.groupId === "" ? "Untagged Questions" : rule.groupId;
         throw new Error(
-          `Insufficient questions in group "${groupName}". Required: ${rule.count}, Available: ${pool.length}`
+          `Insufficient questions in group "${groupName}". Required: ${rule.count}, Available: ${pool.length}`,
         );
       }
 
@@ -67,7 +74,10 @@ export function sampleQuestions(
 /**
  * Splits a question into public and sensitive components.
  */
-function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: any, sensitiveData: any } {
+function prepareSnapshot(
+  q: Question,
+  shuffleOptions: boolean,
+): { publicData: any; sensitiveData: any } {
   // 1. Common Base Data (Guaranteed for all types)
   const baseData: any = {
     id: q.id,
@@ -88,26 +98,29 @@ function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: an
     case "CODE":
       baseData.languages = q.languages || [];
       baseData.starterCodes = q.starterCodes || {};
-      
+
       // Clean Signatures to remove undefined targetMutationArg
       baseData.signatures = Object.fromEntries(
         Object.entries(q.signatures || {}).map(([lang, sig]: [string, any]) => {
           const cleanSig = { ...sig };
-          if (cleanSig.targetMutationArg === undefined) delete cleanSig.targetMutationArg;
+          if (cleanSig.targetMutationArg === undefined)
+            delete cleanSig.targetMutationArg;
           return [lang, cleanSig];
-        })
+        }),
       );
-      
+
       const cleanTC = (tc: any) => {
-        const obj: any = {
-          id: tc.id || null,
-          input: tc.input || "", // Legacy fallback
-          output: tc.output || tc.expected || "", // Legacy fallback
-          inputs: tc.inputs || {}, // New Typed Inputs (Always present for consistency)
-        };
-        // Hard gate: Only add if defined to prevent Firestore crash
-        if (tc.expectedMutation !== undefined) obj.expectedMutation = tc.expectedMutation;
-        return obj;
+        // 1. Start with a full copy of all database fields (preserves 'output', etc.)
+        const obj: any = { ...tc };
+
+        // 2. Apply safe defaults for the execution engine
+        if (obj.id === undefined) obj.id = null;
+        if (obj.inputs === undefined) obj.inputs = {};
+
+        // 3. Remove any 'undefined' keys to satisfy Firestore
+        return Object.fromEntries(
+          Object.entries(obj).filter(([_, v]) => v !== undefined),
+        );
       };
 
       // Sanitize Public Test Cases
@@ -121,7 +134,7 @@ function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: an
     case "MCQ":
     case "MULTI_SELECT":
       const options = q.options || [];
-      baseData.options = shuffleOptions 
+      baseData.options = shuffleOptions
         ? [...options].sort(() => Math.random() - 0.5)
         : options;
 
@@ -140,11 +153,11 @@ function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: an
 
   // Final cleanup: Remove any undefined values
   const publicData = Object.fromEntries(
-    Object.entries(baseData).filter(([_, v]) => v !== undefined)
+    Object.entries(baseData).filter(([_, v]) => v !== undefined),
   );
 
   const finalSensitiveData = Object.fromEntries(
-    Object.entries(sensitiveData).filter(([_, v]) => v !== undefined)
+    Object.entries(sensitiveData).filter(([_, v]) => v !== undefined),
   );
 
   return { publicData, sensitiveData: finalSensitiveData };

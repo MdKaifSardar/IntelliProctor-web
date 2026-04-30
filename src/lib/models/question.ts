@@ -62,6 +62,14 @@ export const QuestionSchema = BaseQuestionSchema.superRefine((data, ctx) => {
         path: ["languages"],
       });
     }
+
+    if (!data.signatures || Object.keys(data.signatures).length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Signatures are required for coding questions",
+        path: ["signatures"],
+      });
+    }
   }
 });
 

@@ -99,7 +99,7 @@ export default function QuestionForm({
           return false;
         }
         if (!signatures[lang]) {
-          toast.error(`Please define a signature for ${lang}`);
+          toast.error(`Signature is mandatory for ${lang}. Please define it.`);
           setSelectedEditingLang(lang);
           return false;
         }
@@ -521,11 +521,11 @@ export default function QuestionForm({
                     <div className="flex items-center gap-2 mt-1">
                       <span className="w-16 text-[9px] font-bold text-emerald-500 truncate">{currentSig?.returnType === 'void' ? 'Mutation' : 'Output'}</span>
                       <textarea 
-                         value={currentSig?.returnType === 'void' ? (tc.expectedMutation || "") : (tc.expectedOutput || "")} 
+                         value={currentSig?.returnType === 'void' ? (tc.expectedMutation || "") : (tc.output || "")} 
                          onChange={e => {
                             const next = [...publicTestCases];
                             if (currentSig?.returnType === 'void') next[i].expectedMutation = e.target.value;
-                            else next[i].expectedOutput = e.target.value;
+                            else next[i].output = e.target.value;
                             setPublicTestCases(next);
                          }} 
                          placeholder="Expected result" 
@@ -564,11 +564,11 @@ export default function QuestionForm({
                     <div className="flex items-center gap-2 mt-1">
                       <span className="w-16 text-[9px] font-bold text-emerald-500 truncate">{currentSig?.returnType === 'void' ? 'Mutation' : 'Output'}</span>
                       <textarea 
-                         value={currentSig?.returnType === 'void' ? (tc.expectedMutation || "") : (tc.expectedOutput || "")} 
+                         value={currentSig?.returnType === 'void' ? (tc.expectedMutation || "") : (tc.output || "")} 
                          onChange={e => {
                             const next = [...hiddenTestCases];
                             if (currentSig?.returnType === 'void') next[i].expectedMutation = e.target.value;
-                            else next[i].expectedOutput = e.target.value;
+                            else next[i].output = e.target.value;
                             setHiddenTestCases(next);
                          }} 
                          placeholder="Expected result" 
