@@ -29,13 +29,19 @@ export class SessionUpdater {
    * Sets the 'is_evaluating' flag and the 'active_token' for a question.
    * This is our "Server-Side Busy Check" and "Token Lock" initialization.
    */
-  async markAsEvaluating(questionId: string, token: string) {
-    await this.sessionRef.update({
+  async markAsEvaluating(questionId: string, token: string, code?: string) {
+    const updatePayload: any = {
       [`answers.${questionId}.meta.is_evaluating`]: true,
       [`answers.${questionId}.meta.active_token`]: token,
       [`answers.${questionId}.meta.status`]: "PENDING",
       updated_at: FieldValue.serverTimestamp(),
-    });
+    };
+
+    if (code !== undefined) {
+      updatePayload[`answers.${questionId}.meta.pending_code`] = code;
+    }
+
+    await this.sessionRef.update(updatePayload);
   }
 
   /**
@@ -110,7 +116,9 @@ export class SessionUpdater {
       }
     }
 
-    const newEval = {
+    const pendingCode = data.answers?.[questionId]?.meta?.pending_code;
+
+    const newEval: any = {
       type: isSubmit ? "SUBMIT" : "RUN",
       score: finalScore,
       logs: formattedLogs,
@@ -120,6 +128,10 @@ export class SessionUpdater {
       timestamp: new Date().toISOString(),
       token: result.token,
     };
+
+    if (pendingCode) {
+      newEval.code = pendingCode;
+    }
 
     const updatePayload: any = {
       [`answers.${questionId}.meta.is_evaluating`]: false,
