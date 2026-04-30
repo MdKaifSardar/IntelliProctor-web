@@ -88,25 +88,33 @@ function prepareSnapshot(q: Question, shuffleOptions: boolean): { publicData: an
     case "CODE":
       baseData.languages = q.languages || [];
       baseData.starterCodes = q.starterCodes || {};
-      baseData.signatures = q.signatures || {};
       
-      // Sanitize Public Test Cases (Include new typed fields)
-      baseData.publicTestCases = (q.publicTestCases || []).map((tc: any) => ({
-        id: tc.id,
-        input: tc.input || "", // Legacy fallback
-        output: tc.output || tc.expected || "", // Legacy fallback
-        inputs: tc.inputs || {}, // New Typed Inputs
-        expectedMutation: tc.expectedMutation // New Void Mutation
-      }));
+      // Clean Signatures to remove undefined targetMutationArg
+      baseData.signatures = Object.fromEntries(
+        Object.entries(q.signatures || {}).map(([lang, sig]: [string, any]) => {
+          const cleanSig = { ...sig };
+          if (cleanSig.targetMutationArg === undefined) delete cleanSig.targetMutationArg;
+          return [lang, cleanSig];
+        })
+      );
+      
+      const cleanTC = (tc: any) => {
+        const obj: any = {
+          id: tc.id || null,
+          input: tc.input || "", // Legacy fallback
+          output: tc.output || tc.expected || "", // Legacy fallback
+          inputs: tc.inputs || {}, // New Typed Inputs (Always present for consistency)
+        };
+        // Hard gate: Only add if defined to prevent Firestore crash
+        if (tc.expectedMutation !== undefined) obj.expectedMutation = tc.expectedMutation;
+        return obj;
+      };
+
+      // Sanitize Public Test Cases
+      baseData.publicTestCases = (q.publicTestCases || []).map(cleanTC);
 
       // Sensitive Coding Data (Ensuring Hidden Cases are also sanitized)
-      sensitiveData.hiddenTestCases = (q.hiddenTestCases || []).map((tc: any) => ({
-        id: tc.id,
-        input: tc.input || "",
-        output: tc.output || tc.expected || "",
-        inputs: tc.inputs || {},
-        expectedMutation: tc.expectedMutation
-      }));
+      sensitiveData.hiddenTestCases = (q.hiddenTestCases || []).map(cleanTC);
       sensitiveData.solutions = q.solutions || {};
       break;
 
