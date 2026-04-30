@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { AIChatMessage, AIEngine, AIResponse, AIError } from "../types";
+import { AIResponseSchema } from "../../models/ai-response";
 import { SYSTEM_PROMPT } from "../prompts";
 import { extractJson } from "../utils";
 
@@ -60,9 +61,11 @@ export class GeminiEngine implements AIEngine {
       const sanitizedJson = extractJson(responseText);
       
       try {
-        return JSON.parse(sanitizedJson) as AIResponse;
+        const parsedJson = JSON.parse(sanitizedJson);
+        // Runtime Schema Validation
+        return AIResponseSchema.parse(parsedJson);
       } catch (parseErr) {
-        console.error("Gemini JSON Parse Error. Raw text:", responseText);
+        console.error("Gemini AI Response Validation Failed:", parseErr);
         throw {
           code: "INVALID_JSON",
           message: "AI returned an invalid data structure. Please try again with a simpler request.",

@@ -92,6 +92,25 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
               {isExpanded ? <HiChevronUp /> : <HiChevronDown />}
             </button>
           )}
+
+          {!isLocked && (
+            <div className="ml-auto flex items-center gap-1 opacity-100 sm:opacity-0 group-hover/q:opacity-100 transition shrink-0">
+              <button
+                onClick={() => onEdit(question)}
+                className="p-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 rounded-md transition"
+                title="Edit Question"
+              >
+                <HiOutlinePencil className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => onDelete(question.id)}
+                className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 rounded-md transition"
+                title="Delete Question"
+              >
+                <HiOutlineTrash className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="text-sm font-medium text-[var(--color-text)] prose [&_p]:text-sm dark:prose-invert max-w-none min-w-0">
@@ -137,25 +156,6 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
           </div>
         )}
       </div>
-
-      {!isLocked && (
-        <div className="flex items-center gap-1 opacity-100 sm:opacity-0 group-hover/q:opacity-100 transition self-start sm:self-auto shrink-0 border border-[var(--color-border)] sm:border-transparent rounded-lg p-0.5 bg-[var(--color-bg)] sm:bg-transparent shadow-sm sm:shadow-none">
-          <button
-            onClick={() => onEdit(question)}
-            className="p-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 rounded-md transition"
-            title="Edit Question"
-          >
-            <HiOutlinePencil className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => onDelete(question.id)}
-            className="p-1.5 text-[var(--color-text-secondary)] hover:text-red-500 hover:bg-red-500/10 rounded-md transition"
-            title="Delete Question"
-          >
-            <HiOutlineTrash className="w-4 h-4" />
-          </button>
-        </div>
-      )}
     </div>
   );
 }, (prev, next) => {

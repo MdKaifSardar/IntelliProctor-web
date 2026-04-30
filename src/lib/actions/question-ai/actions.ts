@@ -74,16 +74,8 @@ export async function generateAICoPilotResponse(
     // 5. AI Generation
     const parsed = await engine.chat(history, userPrompt, contextStr);
 
-    // 5b. Runtime Schema Validation
+    // 5b. Runtime Schema Validation (Centralized in Engine)
     if (parsed.intent === "QUESTIONS" && parsed.questions && parsed.questions.length > 0) {
-      const questionListSchema = z.array(AIProposedQuestionSchema);
-      const validation = questionListSchema.safeParse(parsed.questions);
-      
-      if (!validation.success) {
-        console.error("AI Schema Validation Failed:", JSON.stringify(validation.error.format(), null, 2));
-        throw new Error("AI returned a malformed response. Please try again or rephrase your prompt.");
-      }
-      
       // Strict signature validation for CODE questions
       const validatedQuestions: typeof parsed.questions = [];
       for (let q of parsed.questions) {
