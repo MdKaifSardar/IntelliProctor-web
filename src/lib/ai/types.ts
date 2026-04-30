@@ -1,4 +1,4 @@
-import { Question } from "../models/question";
+import { AIProposedQuestion } from "../models/question";
 
 export type AIIntent = "SYLLABUS" | "QUESTIONS" | "CHAT";
 
@@ -12,7 +12,7 @@ export interface AIResponse {
   message: string;
   intent: AIIntent;
   syllabus?: { topic: string; description: string }[];
-  questions?: Omit<Question, "id">[];
+  questions?: AIProposedQuestion[];
 }
 
 export type AIErrorCode =

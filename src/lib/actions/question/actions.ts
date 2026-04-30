@@ -12,7 +12,7 @@ interface ActionResult<T = null> {
   error?: string;
 }
 
-import { Question, QuestionType, QuestionDifficulty, AIProposedQuestion } from "@/lib/models/question";
+import { Question, QuestionType, QuestionDifficulty, AIProposedQuestion, BaseQuestionSchema } from "@/lib/models/question";
 
 export async function listQuestions(
   orgId: string,
@@ -85,6 +85,9 @@ export async function createQuestion(
 ): Promise<ActionResult<{ id: string }>> {
   try {
     await requireAdmin(orgId);
+    
+    // Server-side Schema Validation
+    BaseQuestionSchema.parse(question);
 
     const ref = adminDb
       .collection(
@@ -159,6 +162,9 @@ export async function updateQuestion(
 ): Promise<ActionResult> {
   try {
     await requireAdmin(orgId);
+
+    // Server-side Schema Validation
+    BaseQuestionSchema.partial().parse(question);
 
     const ref = adminDb.doc(
       `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions/${questionId}`,
