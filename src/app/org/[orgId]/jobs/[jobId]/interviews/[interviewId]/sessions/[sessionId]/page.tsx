@@ -65,6 +65,17 @@ export default function SessionReportPage() {
 
   const [showDecisionConfirm, setShowDecisionConfirm] = useState(false);
   const [pendingDecision, setPendingDecision] = useState<"ADVANCE" | "REJECT" | "OFFER" | "PENDING" | null>(null);
+  const [expandedEval, setExpandedEval] = useState<string | null>(null);
+  const [openQuestions, setOpenQuestions] = useState<Set<string>>(new Set());
+
+  const toggleQuestion = (id: string) => {
+    setOpenQuestions(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const handleDecisionClick = (decision: "ADVANCE" | "REJECT" | "OFFER" | "PENDING") => {
     setPendingDecision(decision);
@@ -580,87 +591,200 @@ export default function SessionReportPage() {
                 if (Array.isArray(q.answer)) {
                   // Multi-select
                   ansString = q.answer.join(", ");
-                } else if (typeof q.answer === "object" && (q.answer as any).type === "CODE") {
-                  // Coding Question (New Schema)
-                  const codeAns = q.answer as any;
-                  const best = codeAns.best_evaluation;
-                  const evaluations = codeAns.evaluations || [];
-                  const active = codeAns.active_work || [];
+                } else if (q.type === "CODE") {
+                    const ans = q.answer as any;
+                    const evaluations = ans?.evaluations || [];
+                    const active = ans?.active_work || [];
+                    const best = ans?.best_evaluation;
+                    const isQuestionOpen = openQuestions.has(q.id);
                   
-                  ansString = (
-                    <div className="space-y-6">
-                      {/* 1. Best Submission Highlight */}
-                      {best ? (
-                        <div className="p-4 rounded-xl bg-green-500/5 border border-green-500/20 shadow-sm">
-                          <div className="flex items-center justify-between mb-3">
-                            <div className="flex items-center gap-2">
-                              <span className="p-1 rounded bg-green-500 text-white">
-                                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7"></path></svg>
-                              </span>
-                              <span className="text-xs font-bold text-green-500 uppercase tracking-widest">
-                                Best Submission
-                              </span>
+                    ansString = (
+                      <div className="space-y-4">
+                        {/* Accordion Toggle Header */}
+                        <button 
+                          onClick={() => toggleQuestion(q.id)}
+                          className={`w-full flex items-center justify-between p-4 rounded-xl border transition-all ${
+                            isQuestionOpen 
+                              ? 'bg-[var(--color-primary)]/5 border-[var(--color-primary)] shadow-sm' 
+                              : 'bg-[var(--color-bg-secondary)] border-[var(--color-border)] hover:border-[var(--color-primary)]/30'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className={`p-2 rounded-lg ${isQuestionOpen ? 'bg-[var(--color-primary)] text-white' : 'bg-black/20 text-[var(--color-text-secondary)]'}`}>
+                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                              </svg>
                             </div>
-                            <div className="flex items-center gap-3">
-                               <span className="text-[10px] font-mono text-green-500/60 uppercase">{best.lang}</span>
-                               <span className="text-sm font-bold text-green-500">{best.score}%</span>
+                            <div className="text-left">
+                              <span className="text-xs font-bold text-[var(--color-text-secondary)] uppercase tracking-widest block leading-none mb-1">Coding Report</span>
+                              <span className="text-sm font-semibold text-[var(--color-text)]">
+                                {evaluations.length} Attempts • {best ? `${best.score}% Best Score` : 'No submissions'}
+                              </span>
                             </div>
                           </div>
-                          <pre className="text-xs font-mono text-[var(--color-text)] bg-black/40 p-3 rounded-lg overflow-x-auto border border-white/5 leading-relaxed">
-                            {best.code || active.find((a: any) => a.lang === best.lang)?.code || "Code not found"}
-                          </pre>
-                        </div>
-                      ) : (
-                        <div className="p-4 rounded-xl bg-yellow-500/5 border border-yellow-500/20 text-center">
-                          <span className="text-xs text-yellow-500 font-medium">No formal submissions evaluated yet.</span>
-                        </div>
-                      )}
+                          <div className="flex items-center gap-4">
+                             <div className="flex -space-x-2">
+                               {Array.from(new Set(evaluations.map((e: any) => e.lang).filter(Boolean))).map((lang: any) => (
+                                 <div key={lang} className="w-6 h-6 rounded-full bg-[var(--color-bg)] border border-[var(--color-border)] flex items-center justify-center text-[8px] font-bold uppercase text-[var(--color-text-secondary)] shadow-sm">
+                                   {String(lang || "").slice(0, 2)}
+                                 </div>
+                               ))}
+                             </div>
+                             <svg 
+                               className={`w-5 h-5 text-[var(--color-text-secondary)] transition-transform duration-300 ${isQuestionOpen ? 'rotate-180' : ''}`} 
+                               fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                             >
+                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" />
+                             </svg>
+                          </div>
+                        </button>
 
-                      {/* 2. All Scored Evaluations */}
-                      {evaluations.length > 0 && (
-                        <div className="space-y-3">
-                          <h4 className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-widest px-1">
-                            Evaluated Attempts ({evaluations.length})
-                          </h4>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {evaluations.map((ev: any) => (
-                              <div key={ev.lang} className="p-3 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] hover:border-[var(--color-primary)]/30 transition-colors">
-                                <div className="flex justify-between items-center mb-1">
-                                  <span className="text-[10px] font-mono text-[var(--color-text)] uppercase">{ev.lang}</span>
-                                  <span className={`text-[10px] font-bold ${ev.score >= 80 ? 'text-green-500' : 'text-yellow-500'}`}>
-                                    {ev.score}%
-                                  </span>
+                        {/* Accordion Content */}
+                        {isQuestionOpen && (
+                          <div className="space-y-6 pt-2 animate-in fade-in slide-in-from-top-2 duration-300">
+                            {/* 1. Best Submission Highlight */}
+                            {best ? (
+                              <div className="p-4 rounded-xl bg-green-500/5 border border-green-500/20 shadow-sm">
+                                <div className="flex items-center justify-between mb-3">
+                                  <div className="flex items-center gap-2">
+                                    <span className="p-1.5 rounded bg-green-500 text-white">
+                                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7"></path></svg>
+                                    </span>
+                                    <span className="text-xs font-bold text-green-500 uppercase tracking-widest">
+                                      Best Submission
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-3">
+                                     <span className="text-[10px] font-mono text-green-500/60 uppercase">{best.lang}</span>
+                                     <span className="text-sm font-bold text-green-500">{best.score}%</span>
+                                  </div>
                                 </div>
-                                <div className="text-[9px] text-[var(--color-text-secondary)] truncate opacity-70">
-                                  {new Date(ev.timestamp).toLocaleString()}
+                                <pre className="text-sm font-mono text-[var(--color-text)] bg-black/40 p-4 rounded-xl overflow-x-auto border border-white/5 leading-relaxed shadow-inner">
+                                  {best.code || active.find((a: any) => a.lang === best.lang)?.code || "Code not found"}
+                                </pre>
+                              </div>
+                            ) : (
+                              <div className="p-4 rounded-xl bg-yellow-500/5 border border-yellow-500/20 text-center">
+                                <span className="text-xs text-yellow-500 font-medium">No formal submissions evaluated yet.</span>
+                              </div>
+                            )}
+
+                            {/* 2. All Scored Evaluations */}
+                            {evaluations.length > 0 && (
+                              <div className="space-y-3">
+                                <h4 className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-widest px-1">
+                                  Evaluated Attempts ({evaluations.length})
+                                </h4>
+                                <div className="flex flex-col gap-3">
+                                  {evaluations.map((ev: any) => (
+                                    <div 
+                                      key={`${ev.lang}-${ev.timestamp}`} 
+                                      className={`p-4 rounded-xl border transition-all cursor-pointer ${
+                                        expandedEval === `${q.id}-${ev.timestamp}` 
+                                          ? 'bg-[var(--color-bg)] border-[var(--color-primary)] shadow-lg scale-[1.01]' 
+                                          : 'bg-[var(--color-bg-secondary)] border-[var(--color-border)] hover:border-[var(--color-primary)]/40 shadow-sm'
+                                      }`}
+                                      onClick={() => setExpandedEval(expandedEval === `${q.id}-${ev.timestamp}` ? null : `${q.id}-${ev.timestamp}`)}
+                                    >
+                                      <div className="flex justify-between items-center mb-2">
+                                        <div className="flex items-center gap-3">
+                                          <span className="text-xs font-mono font-bold text-[var(--color-text)] uppercase tracking-tight">{ev.lang}</span>
+                                          <span className={`text-sm font-black ${ev.score >= 80 ? 'text-green-500' : 'text-yellow-500'}`}>
+                                            {ev.score}%
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center gap-3">
+                                           <div className="text-[11px] font-medium text-[var(--color-text-secondary)] opacity-80">
+                                             {new Date(ev.timestamp).toLocaleString()}
+                                           </div>
+                                           <svg 
+                                             className={`w-4 h-4 text-[var(--color-text-secondary)] transition-transform duration-300 ${expandedEval === `${q.id}-${ev.timestamp}` ? 'rotate-180' : ''}`} 
+                                             fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                           >
+                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" />
+                                           </svg>
+                                        </div>
+                                      </div>
+                                      
+                                      {/* Expanded Details */}
+                                      {expandedEval === `${q.id}-${ev.timestamp}` && (
+                                        <div className="mt-4 pt-4 border-t border-[var(--color-border)] space-y-5 animate-in fade-in slide-in-from-top-2 duration-300">
+                                          {/* Code Snapshot */}
+                                          <div>
+                                            <div className="flex items-center justify-between mb-2">
+                                              <span className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-[0.1em]">Executed Code</span>
+                                              {ev.code && <span className="text-[9px] text-[var(--color-primary)] opacity-60 font-mono">Immutable Snapshot</span>}
+                                            </div>
+                                            <pre className="text-xs font-mono text-[var(--color-text)] bg-black/50 p-3 rounded-lg border border-white/5 overflow-x-auto max-h-60 leading-relaxed">
+                                              {ev.code || "Snapshot not available for legacy records"}
+                                            </pre>
+                                          </div>
+
+                                          {/* Test Results Breakdown */}
+                                          {ev.testResults && ev.testResults.length > 0 && (
+                                            <div>
+                                              <span className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-[0.1em] block mb-2">Test Case Results</span>
+                                              <div className="grid grid-cols-1 gap-2">
+                                                {ev.testResults.map((tr: any, i: number) => (
+                                                  <div key={i} className="flex items-center justify-between text-xs bg-black/30 p-2.5 rounded-lg border border-white/5">
+                                                    <span className="text-[var(--color-text-secondary)] font-medium">Test Case #{i + 1}</span>
+                                                    <div className="flex items-center gap-2">
+                                                      {tr.passed ? (
+                                                        <span className="text-green-500 font-bold flex items-center gap-1">
+                                                          <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd"></path></svg>
+                                                          PASSED
+                                                        </span>
+                                                      ) : (
+                                                        <span className="text-red-500 font-bold flex items-center gap-1">
+                                                          <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd"></path></svg>
+                                                          FAILED
+                                                        </span>
+                                                      )}
+                                                    </div>
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            </div>
+                                          )}
+
+                                          {/* Logs */}
+                                          <div>
+                                            <span className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-[0.1em] block mb-2">Detailed Logs</span>
+                                            <pre className="text-xs font-mono text-[var(--color-text-secondary)] bg-black/30 p-3 rounded-lg whitespace-pre-wrap max-h-40 overflow-y-auto border border-white/5 opacity-80">
+                                              {ev.logs || "No logs captured"}
+                                            </pre>
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
                                 </div>
                               </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                            )}
 
-                      {/* 3. Drafts */}
-                      <div className="space-y-3">
-                        <h4 className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-widest px-1">
-                          Current Drafts ({active.length})
-                        </h4>
-                        <div className="space-y-3">
-                          {active.map((work: any) => (
-                            <div key={work.lang} className="relative group">
-                               <div className="absolute top-2 right-3 text-[9px] font-mono text-[var(--color-text-secondary)] group-hover:text-[var(--color-text)] transition uppercase bg-black/40 px-2 py-0.5 rounded border border-white/5">
-                                 {work.lang}
-                               </div>
-                               <pre className="p-3 rounded-lg bg-black/20 text-[11px] font-mono text-[var(--color-text-secondary)] overflow-x-auto border border-[var(--color-border)]/50 group-hover:border-[var(--color-primary)]/20 transition-colors">
-                                 {work.code}
-                               </pre>
+                            {/* 3. Drafts */}
+                            <div className="space-y-3">
+                              <h4 className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-widest px-1">
+                                Current Drafts ({active.length})
+                              </h4>
+                              <div className="space-y-3">
+                                {active.map((work: any) => (
+                                  <div key={`${work.lang}-draft`} className="relative group">
+                                     <div className="absolute top-2 right-3 text-[9px] font-mono text-[var(--color-text-secondary)] group-hover:text-[var(--color-text)] transition uppercase bg-black/40 px-2 py-0.5 rounded border border-white/5">
+                                       {work.lang}
+                                     </div>
+                                     <pre className="p-4 rounded-xl bg-black/20 text-xs font-mono text-[var(--color-text-secondary)] overflow-x-auto border border-[var(--color-border)]/50 group-hover:border-[var(--color-primary)]/20 transition-colors leading-relaxed">
+                                       {work.code}
+                                     </pre>
+                                  </div>
+                                ))}
+                              </div>
                             </div>
-                          ))}
-                        </div>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  );
-                } else if (typeof q.answer === "object" && q.answer !== null && !Array.isArray(q.answer)) {
+                    );
+                  } else if (typeof q.answer === "object" && q.answer !== null && !Array.isArray(q.answer)) {
                   // New TEXT answer with AI Feedback
                   const textAns = q.answer as any;
                   ansString = (

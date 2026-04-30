@@ -30,14 +30,17 @@ export interface AnsweredQuestion extends Question {
       score: number; 
       logs: string; 
       timestamp: string;
+      code?: string;
       testCasesPassed?: number;
       totalTestCases?: number;
+      testResults?: any[];
     }[];
     best_evaluation?: {
       lang: string;
       score: number;
       logs: string;
       timestamp: string;
+      code?: string;
     } | null;
     final_score?: number;
   } | null;

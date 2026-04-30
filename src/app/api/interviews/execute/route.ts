@@ -107,7 +107,7 @@ export async function POST(req: Request) {
     });
 
     // 10. Update state to PENDING
-    await updater.markAsEvaluating(questionId, requestId);
+    await updater.markAsEvaluating(questionId, requestId, code);
 
     await sessionRef.update({
        [`answers.${questionId}.meta.last_submit_at`]: new Date().toISOString(),
