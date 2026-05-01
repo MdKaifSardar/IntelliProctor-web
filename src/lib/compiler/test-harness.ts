@@ -401,15 +401,19 @@ ${mainBody}
       if (signature.returnType === "void") {
         mainBody += `            ${callPrefix}${entryPoint}(${argsStr.join(", ")});\n`;
         const target = signature.targetMutationArg;
-        mainBody += `            String actualStr = java.util.Arrays.deepToString(new Object[]{arg_${target}}).replaceFirst("^\\\\[", "").replaceFirst("\\\\]$", "");\n`;
+        mainBody += `            Object actual = arg_${target};\n`;
+        mainBody += `            String actualStr = (actual == null) ? "null" : \n`;
+        mainBody += `                               (actual.getClass().isArray()) ? \n`;
+        mainBody += `                               java.util.Arrays.deepToString(new Object[]{actual}).substring(1, java.util.Arrays.deepToString(new Object[]{actual}).length() - 1) : \n`;
+        mainBody += `                               String.valueOf(actual);\n`;
         mainBody += `            String expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"')}";\n`;
         mainBody += `            boolean passed = actualStr.replaceAll("\\\\s+","").equals(expectedStr.replaceAll("\\\\s+",""));\n`;
         mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\", \\"expected\\": \\"" + expectedStr + "\\"}");\n`;
       } else {
-        mainBody += `            ${returnType} actual = ${callPrefix}${entryPoint}(${argsStr.join(", ")});\n`;
-        mainBody += `            String actualStr = (actual instanceof Object[]) ? java.util.Arrays.deepToString((Object[])actual) : \n`;
-        mainBody += `                               (actual instanceof int[]) ? java.util.Arrays.toString((int[])actual) : \n`;
-        mainBody += `                               (actual instanceof double[]) ? java.util.Arrays.toString((double[])actual) : \n`;
+        mainBody += `            Object actual = ${callPrefix}${entryPoint}(${argsStr.join(", ")});\n`;
+        mainBody += `            String actualStr = (actual == null) ? "null" : \n`;
+        mainBody += `                               (actual.getClass().isArray()) ? \n`;
+        mainBody += `                               java.util.Arrays.deepToString(new Object[]{actual}).substring(1, java.util.Arrays.deepToString(new Object[]{actual}).length() - 1) : \n`;
         mainBody += `                               String.valueOf(actual);\n`;
         mainBody += `            String expectedStr = "${tc.output?.replace(/"/g, '\\"')}";\n`;
         mainBody += `            boolean passed = actualStr.replaceAll("\\\\s+","").equals(expectedStr.replaceAll("\\\\s+",""));\n`;
@@ -721,11 +725,12 @@ func main() {
     // 1. Strip package declarations (causes issues with hoisted imports)
     let cleaned = code.replace(/package\s+[\w\.]+;/g, "");
 
-    // 2. Strip 'public' from class/interface/enum to allow nesting in Main.java
-    cleaned = cleaned.replace(/public\s+(class|interface|enum)\s+/g, "$1 ");
+    // 2. Strip 'public' and add 'static' to class/interface/enum to allow nesting in Main.java
+    // This uses a multiline-safe regex to target top-level declarations
+    cleaned = cleaned.replace(/^(?:\s*)(?:public\s+)?(class|interface|enum|record)\s+/gm, "static $1 ");
 
     // 3. Rename any 'Main' class to 'UserMain' to avoid collision with our harness
-    cleaned = cleaned.replace(/class\s+Main\b/g, "class UserMain");
+    cleaned = cleaned.replace(/static\s+class\s+Main\b/g, "static class UserMain");
 
     return cleaned;
   }
