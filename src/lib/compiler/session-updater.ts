@@ -34,6 +34,7 @@ export class SessionUpdater {
       [`answers.${questionId}.meta.is_evaluating`]: true,
       [`answers.${questionId}.meta.active_token`]: token,
       [`answers.${questionId}.meta.status`]: "PENDING",
+      [`answers.${questionId}.meta.evaluation_started_at`]: new Date().toISOString(),
       updated_at: FieldValue.serverTimestamp(),
     };
 
@@ -42,6 +43,17 @@ export class SessionUpdater {
     }
 
     await this.sessionRef.update(updatePayload);
+  }
+
+  async updateMeta(questionId: string, payload: any) {
+    await this.sessionRef.update(payload);
+  }
+
+  async saveCode(questionId: string, code: string) {
+    await this.sessionRef.update({
+      [`answers.${questionId}.meta.pending_code`]: code,
+      updated_at: FieldValue.serverTimestamp(),
+    });
   }
 
   /**

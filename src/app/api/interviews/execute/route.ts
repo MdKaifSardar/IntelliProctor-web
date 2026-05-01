@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/db/db";
+import { FieldValue } from "firebase-admin/firestore";
 import { generateCallbackSignature } from "@/lib/utils/security";
 import { CompilerFactory } from "@/lib/compiler/engine-factory";
 import { SessionUpdater } from "@/lib/compiler/session-updater";
@@ -60,9 +61,12 @@ export async function POST(req: Request) {
     const hiddenCases = questionSecrets.hiddenTestCases || [];
     const activeTestCases = isSubmit ? [...publicCases, ...hiddenCases] : publicCases;
 
-    // 6. SERVER-SIDE BUSY CHECK
+    // 6. SERVER-SIDE BUSY CHECK (With Self-Healing)
     const questionMeta = sessionData.answers?.[questionId]?.meta;
-    if (questionMeta?.is_evaluating === true) {
+    const startedAt = questionMeta?.evaluation_started_at;
+    const isStale = startedAt && (Date.now() - new Date(startedAt).getTime() > 120000); // 2 min timeout
+
+    if (questionMeta?.is_evaluating === true && !isStale) {
       return NextResponse.json({ 
         error: "An execution for this question is already in progress. Please wait." 
       }, { status: 429 });
@@ -94,7 +98,22 @@ export async function POST(req: Request) {
     const engine = CompilerFactory.getEngine();
     const updater = new SessionUpdater(orgId, jobId, interviewId, sessionId);
 
-    // 9. Trigger Execution
+    // 9. Update state to PENDING (Lock the session early)
+    const updatePayload: any = {
+      [`answers.${questionId}.meta.is_evaluating`]: true,
+      [`answers.${questionId}.meta.active_token`]: requestId,
+      [`answers.${questionId}.meta.status`]: "PENDING",
+      [`answers.${questionId}.meta.evaluation_started_at`]: new Date().toISOString(),
+      [`answers.${questionId}.meta.last_submit_at`]: new Date().toISOString(),
+      updated_at: FieldValue.serverTimestamp(),
+    };
+
+    await Promise.all([
+      updater.updateMeta(questionId, updatePayload),
+      updater.saveCode(questionId, code)
+    ]);
+
+    // 10. Trigger Execution
     await engine.execute({
       language: lang,
       code: wrappedCode,
@@ -104,13 +123,6 @@ export async function POST(req: Request) {
         orgId, jobId, interviewId, sessionId, questionId,
         signature
       }
-    });
-
-    // 10. Update state to PENDING
-    await updater.markAsEvaluating(questionId, requestId, code);
-
-    await sessionRef.update({
-       [`answers.${questionId}.meta.last_submit_at`]: new Date().toISOString(),
     });
 
     return NextResponse.json({ 

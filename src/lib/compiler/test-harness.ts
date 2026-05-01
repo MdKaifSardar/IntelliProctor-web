@@ -101,14 +101,22 @@ export class TestHarness {
       float_array: "std::vector<double>",
     };
 
-    const valSerializer = (type: string, val: string) => {
+    const getDefaultValue = (type: string) => {
+      if (type === "string") return "";
+      if (type === "boolean") return "false";
+      if (type.endsWith("_array")) return "[]";
+      return "0";
+    };
+
+    const valSerializer = (type: string, rawVal: any) => {
+      const val = (rawVal === undefined || rawVal === null) ? getDefaultValue(type) : String(rawVal);
       if (type === "string") return `"${val.replace(/"/g, '\\"')}"`;
-      if (type === "boolean") return val === "true" ? "true" : "false";
+      if (type === "boolean") return val.toLowerCase() === "true" ? "true" : "false";
       if (type.endsWith("_array")) {
         try {
-          const arr = JSON.parse(val);
+          const arr = Array.isArray(rawVal) ? rawVal : JSON.parse(val);
           if (type === "string_array")
-            return `{${arr.map((s: string) => `"${s.replace(/"/g, '\\"')}"`).join(", ")}}`;
+            return `{${arr.map((s: any) => `"${String(s).replace(/"/g, '\\"')}"`).join(", ")}}`;
           return `{${arr.join(", ")}}`;
         } catch {
           return "{}";
@@ -124,7 +132,8 @@ export class TestHarness {
       const argsStr: string[] = [];
 
       signature.args.forEach((arg: any) => {
-        const val = tc.inputs?.[arg.name] || "0";
+        const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
+        const val = valSerializer(arg.type, rawVal);
         mainBody += `            ${typeMap[arg.type] || "std::string"} arg_${arg.name} = ${valSerializer(arg.type, val)};\n`;
         argsStr.push(`arg_${arg.name}`);
       });
@@ -211,14 +220,22 @@ ${mainBody}
       float_array: "double*",
     };
 
-    const valSerializer = (type: string, val: string) => {
+    const getDefaultValue = (type: string) => {
+      if (type === "string") return "";
+      if (type === "boolean") return "false";
+      if (type.endsWith("_array")) return "[]";
+      return "0";
+    };
+
+    const valSerializer = (type: string, rawVal: any) => {
+      const val = (rawVal === undefined || rawVal === null) ? getDefaultValue(type) : String(rawVal);
       if (type === "string") return `"${val.replace(/"/g, '\\"')}"`;
-      if (type === "boolean") return val === "true" ? "true" : "false";
+      if (type === "boolean") return val.toLowerCase() === "true" ? "true" : "false";
       if (type.endsWith("_array")) {
         try {
-          const arr = JSON.parse(val);
+          const arr = Array.isArray(rawVal) ? rawVal : JSON.parse(val);
           if (type === "string_array")
-            return `{${arr.map((s: string) => `"${s.replace(/"/g, '\\"')}"`).join(", ")}}`;
+            return `{${arr.map((s: any) => `"${String(s).replace(/"/g, '\\"')}"`).join(", ")}}`;
           return `{${arr.join(", ")}}`;
         } catch {
           return "{}";
@@ -234,7 +251,8 @@ ${mainBody}
       const argsStr: string[] = [];
 
       signature.args.forEach((arg: any) => {
-        const val = tc.inputs?.[arg.name] || "0";
+        const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
+        const val = valSerializer(arg.type, rawVal);
         if (arg.type.endsWith("_array")) {
           mainBody += `        ${typeMap[arg.type].replace("*", "")} arg_${arg.name}[] = ${valSerializer(arg.type, val)};\n`;
           argsStr.push(`arg_${arg.name}`);
@@ -344,17 +362,33 @@ ${mainBody}
   ): string {
     let mainBody = `print("${this.MARKER_START}")\nprint("[")\n`;
 
+    const getDefaultValue = (type: string) => {
+      if (type === "string") return "";
+      if (type === "boolean") return "false";
+      if (type.endsWith("_array")) return "[]";
+      return "0";
+    };
+
+    const valSerializer = (type: string, rawVal: any) => {
+      const val = (rawVal === undefined || rawVal === null) ? getDefaultValue(type) : String(rawVal);
+      if (type === "boolean") return val.toLowerCase() === "true" ? "True" : "False";
+      if (type === "string") return `"${val.replace(/"/g, '\\"')}"`;
+      if (type.endsWith("_array")) {
+         try {
+           const arr = Array.isArray(rawVal) ? rawVal : JSON.parse(val);
+           return `[${arr.map((x: any) => type === "string_array" ? `"${String(x).replace(/"/g, '\\"')}"` : x).join(", ")}]`;
+         } catch { return "[]"; }
+      }
+      return val || "0";
+    };
+
     testCases.forEach((tc, i) => {
       mainBody += `try:\n`;
       const argsStr: string[] = [];
       signature.args.forEach((arg: any) => {
-        const val = tc.inputs?.[arg.name] || "0";
-        let parsedVal = val;
-        if (arg.type === "boolean")
-          parsedVal = val === "true" ? "True" : "False";
-        else if (arg.type === "string")
-          parsedVal = `"${val.replace(/"/g, '\\"')}"`;
-        mainBody += `    arg_${arg.name} = ${parsedVal}\n`;
+        const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
+        const val = valSerializer(arg.type, rawVal);
+        mainBody += `    arg_${arg.name} = ${val}\n`;
         argsStr.push(`arg_${arg.name}`);
       });
 
@@ -406,14 +440,22 @@ ${mainBody}
     const imports = userCode.match(importRegex) || [];
     const userCodeWithoutImports = userCode.replace(importRegex, "").trim();
 
-    const valSerializer = (type: string, val: string) => {
+    const getDefaultValue = (type: string) => {
+      if (type === "string") return "";
+      if (type === "boolean") return "false";
+      if (type.endsWith("_array")) return "[]";
+      return "0";
+    };
+
+    const valSerializer = (type: string, rawVal: any) => {
+      const val = (rawVal === undefined || rawVal === null) ? getDefaultValue(type) : String(rawVal);
       if (type === "string") return `"${val.replace(/"/g, '\\"')}"`;
-      if (type === "boolean") return val === "true" ? "true" : "false";
+      if (type === "boolean") return val.toLowerCase() === "true" ? "true" : "false";
       if (type.endsWith("_array")) {
         try {
-          const arr = JSON.parse(val);
+          const arr = Array.isArray(rawVal) ? rawVal : JSON.parse(val);
           if (type === "string_array")
-            return `new String[]{${arr.map((s: string) => `"${s.replace(/"/g, '\\"')}"`).join(", ")}}`;
+            return `new String[]{${arr.map((s: any) => `"${String(s).replace(/"/g, '\\"')}"`).join(", ")}}`;
           if (type === "integer_array") return `new int[]{${arr.join(", ")}}`;
           return `new double[]{${arr.join(", ")}}`;
         } catch {
@@ -435,7 +477,8 @@ ${mainBody}
       mainBody += `        try {\n`;
       const argsStr: string[] = [];
       signature.args.forEach((arg: any) => {
-        const val = tc.inputs?.[arg.name] || "0";
+        const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
+        const val = valSerializer(arg.type, rawVal);
         mainBody += `            ${typeMap[arg.type] || "String"} arg_${arg.name} = ${valSerializer(arg.type, val)};\n`;
         argsStr.push(`arg_${arg.name}`);
       });
@@ -499,14 +542,33 @@ ${mainBody}
   ): string {
     let mainBody = `console.log("${this.MARKER_START}");\nconsole.log("[");\n`;
 
+    const getDefaultValue = (type: string) => {
+      if (type === "string") return "";
+      if (type === "boolean") return "false";
+      if (type.endsWith("_array")) return "[]";
+      return "0";
+    };
+
+    const valSerializer = (type: string, rawVal: any) => {
+      const val = (rawVal === undefined || rawVal === null) ? getDefaultValue(type) : String(rawVal);
+      if (type === "string") return `"${val.replace(/"/g, '\\"')}"`;
+      if (type === "boolean") return val.toLowerCase() === "true" ? "true" : "false";
+      if (type.endsWith("_array")) {
+         try {
+           const arr = Array.isArray(rawVal) ? rawVal : JSON.parse(val);
+           return JSON.stringify(arr);
+         } catch { return "[]"; }
+      }
+      return val || "0";
+    };
+
     testCases.forEach((tc, i) => {
       mainBody += `try {\n`;
       const argsStr: string[] = [];
       signature.args.forEach((arg: any) => {
-        const val = tc.inputs?.[arg.name] || "0";
-        let parsedVal = val;
-        if (arg.type === "string") parsedVal = `"${val.replace(/"/g, '\\"')}"`;
-        mainBody += `    let arg_${arg.name} = ${parsedVal};\n`;
+        const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
+        const val = valSerializer(arg.type, rawVal);
+        mainBody += `    let arg_${arg.name} = ${val};\n`;
         argsStr.push(`arg_${arg.name}`);
       });
 
