@@ -134,13 +134,25 @@ export class TestHarness {
         const target = signature.targetMutationArg;
         mainBody += `            std::string actualStr = to_string_compat(arg_${target});\n`;
         mainBody += `            std::string expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"')}";\n`;
-        mainBody += `            bool passed = (actualStr == expectedStr);\n`;
+        mainBody += `            std::string actualClean = actualStr; std::string expectedClean = expectedStr;\n`;
+        
+        if (signature.targetMutationArg && (signature.args.find((a: any) => a.name === signature.targetMutationArg)?.type.endsWith("_array") || signature.args.find((a: any) => a.name === signature.targetMutationArg)?.type === "object")) {
+          mainBody += `            strip_whitespace(actualClean); strip_whitespace(expectedClean);\n`;
+        }
+        
+        mainBody += `            bool passed = (actualClean == expectedClean);\n`;
         mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
       } else {
         mainBody += `            auto actual = ${entryPoint}(${argsStr.join(", ")});\n`;
         mainBody += `            std::string actualStr = to_string_compat(actual);\n`;
         mainBody += `            std::string expectedStr = "${tc.output?.replace(/"/g, '\\"')}";\n`;
-        mainBody += `            bool passed = (actualStr == expectedStr);\n`;
+        mainBody += `            std::string actualClean = actualStr; std::string expectedClean = expectedStr;\n`;
+
+        if (signature.returnType.endsWith("_array") || signature.returnType === "object") {
+           mainBody += `            strip_whitespace(actualClean); strip_whitespace(expectedClean);\n`;
+        }
+
+        mainBody += `            bool passed = (actualClean == expectedClean);\n`;
         mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
       }
 
@@ -156,6 +168,8 @@ export class TestHarness {
 #include <iostream>
 #include <string>
 #include <vector>
+#include <algorithm>
+#include <cctype>
 
 ${userCode}
 
@@ -165,8 +179,12 @@ inline std::string to_string_compat(const char* val) { return std::string(val); 
 inline std::string to_string_compat(bool val) { return val ? "true" : "false"; }
 template<typename T> std::string to_string_compat(const std::vector<T>& vec) {
     std::string s = "[";
-    for(size_t i=0; i<vec.size(); ++i) { s += to_string_compat(vec[i]); if(i < vec.size()-1) s += ", "; }
+    for(size_t i=0; i<vec.size(); ++i) { s += to_string_compat(vec[i]); if(i < vec.size()-1) s += ","; }
     s += "]"; return s;
+}
+
+void strip_whitespace(std::string &s) {
+    s.erase(std::remove_if(s.begin(), s.end(), [](unsigned char ch) { return std::isspace(ch); }), s.end());
 }
 
 int main() {
@@ -230,7 +248,7 @@ ${mainBody}
         mainBody += `        ${entryPoint}(${argsStr.join(", ")});\n`;
         const target = signature.targetMutationArg;
         const targetArg = signature.args.find((a: any) => a.name === target);
-        mainBody += `        char actualStr[1024] = {0};\n`;
+        mainBody += `        char actualStr[4096] = {0};\n`;
         if (targetArg && targetArg.type.endsWith("_array")) {
           const arr = JSON.parse(tc.inputs?.[target] || "[]");
           mainBody += `        serialize_array(arg_${target}, ${arr.length}, actualStr, "${targetArg.type}");\n`;
@@ -238,11 +256,15 @@ ${mainBody}
           mainBody += `        sprintf(actualStr, "%d", (int)arg_${target});\n`;
         }
         mainBody += `        const char* expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"') || ""}";\n`;
-        mainBody += `        int passed = (strcmp(actualStr, expectedStr) == 0);\n`;
+        mainBody += `        char expectedClean[4096]; strcpy(expectedClean, expectedStr);\n`;
+        if (targetArg && (targetArg.type.includes("_array") || targetArg.type === "object")) {
+          mainBody += `        strip_whitespace(actualStr); strip_whitespace(expectedClean);\n`;
+        }
+        mainBody += `        int passed = (strcmp(actualStr, expectedClean) == 0);\n`;
         mainBody += `        printf("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": %s, \\"actual\\": \\"%s\\", \\"expected\\": \\"%s\\"}", passed ? "true" : "false", actualStr, expectedStr);\n`;
       } else {
         mainBody += `        ${typeMap[signature.returnType] || "int"} actual = ${entryPoint}(${argsStr.join(", ")});\n`;
-        mainBody += `        char actualStr[1024] = {0};\n`;
+        mainBody += `        char actualStr[4096] = {0};\n`;
         if (
           signature.returnType === "string" ||
           signature.returnType === "char*"
@@ -252,7 +274,11 @@ ${mainBody}
           mainBody += `        sprintf(actualStr, "%d", (int)actual);\n`;
         }
         mainBody += `        const char* expectedStr = "${tc.output?.replace(/"/g, '\\"') || ""}";\n`;
-        mainBody += `        int passed = (strcmp(actualStr, expectedStr) == 0);\n`;
+        mainBody += `        char expectedClean[4096]; strcpy(expectedClean, expectedStr);\n`;
+        if (signature.returnType.includes("_array") || signature.returnType === "object") {
+          mainBody += `        strip_whitespace(actualStr); strip_whitespace(expectedClean);\n`;
+        }
+        mainBody += `        int passed = (strcmp(actualStr, expectedClean) == 0);\n`;
         mainBody += `        printf("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": %s, \\"actual\\": \\"%s\\", \\"expected\\": \\"%s\\"}", passed ? "true" : "false", actualStr, expectedStr);\n`;
       }
 
@@ -268,16 +294,35 @@ ${mainBody}
 #include <string.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <ctype.h>
+
+void strip_whitespace(char* str) {
+    char* i = str;
+    char* j = str;
+    while(*j != 0) {
+        if(!isspace((unsigned char)*j)) {
+            *i = *j;
+            i++;
+        }
+        j++;
+    }
+    *i = 0;
+}
 
 void serialize_array(void* arr, int len, char* buffer, const char* type) {
+    if (len < 0) return;
     strcat(buffer, "[");
     for(int i=0; i<len; i++) {
-        char temp[64];
+        char temp[128];
         if (strcmp(type, "integer_array") == 0) sprintf(temp, "%d", ((int*)arr)[i]);
         else if (strcmp(type, "float_array") == 0) sprintf(temp, "%f", ((double*)arr)[i]);
         else if (strcmp(type, "string_array") == 0) sprintf(temp, "\\"%s\\"", ((char**)arr)[i]);
-        strcat(buffer, temp);
-        if(i < len-1) strcat(buffer, ", ");
+        else sprintf(temp, "0");
+        
+        if (strlen(buffer) + strlen(temp) + 4 < 4096) {
+            strcat(buffer, temp);
+            if(i < len-1) strcat(buffer, ",");
+        }
     }
     strcat(buffer, "]");
 }
