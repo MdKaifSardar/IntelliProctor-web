@@ -17,18 +17,23 @@ export class TestHarness {
   private static readonly MARKER_END = "<<<INTELLI_RESULT_END>>>";
 
   static wrapCode(
-    userCode: string, 
-    language: string, 
-    testCases: TestCase[], 
-    question: any // Now takes the whole question object for signature resolution
+    userCode: string,
+    language: string,
+    testCases: TestCase[],
+    question: any, // Now takes the whole question object for signature resolution
   ): string {
+    // Pre-processing: Clean user code based on language
+    if (language.toLowerCase() === "java") {
+      userCode = this.cleanJavaCode(userCode);
+    }
+
     const lang = language.toLowerCase();
-    
+
     // 1. Resolve Signature & Entry Point (New Explicit Logic)
     // We prioritize signatures[lang], then fall back to legacy fields for backward compatibility
-    const sig = (question.signatures?.[lang]) || (question.signature);
-    const entryPoint = sig?.name || (question.entryPoints?.[lang]) || "solution";
-    const returnType = (question.returnTypes?.[lang]) || (sig?.returnType) || "int";
+    const sig = question.signatures?.[lang] || question.signature;
+    const entryPoint = sig?.name || question.entryPoints?.[lang] || "solution";
+    const returnType = question.returnTypes?.[lang] || sig?.returnType || "int";
 
     // 2. If using the new typed signature, use the unrolled AST generators
     if (sig && sig.args && sig.args.length > 0) {
@@ -37,7 +42,13 @@ export class TestHarness {
         case "c++":
           return this.cppASTHarness(userCode, testCases, entryPoint, sig);
         case "c":
-          return this.cASTHarness(userCode, testCases, entryPoint, returnType, sig);
+          return this.cASTHarness(
+            userCode,
+            testCases,
+            entryPoint,
+            returnType,
+            sig,
+          );
         case "python":
         case "python3":
           return this.pythonASTHarness(userCode, testCases, entryPoint, sig);
@@ -74,10 +85,20 @@ export class TestHarness {
 
   // --- NEW AST GENERATORS (Unrolled Loops) ---
 
-  private static cppASTHarness(userCode: string, testCases: TestCase[], entryPoint: string, signature: any): string {
+  private static cppASTHarness(
+    userCode: string,
+    testCases: TestCase[],
+    entryPoint: string,
+    signature: any,
+  ): string {
     const typeMap: any = {
-      "integer": "int", "float": "double", "string": "std::string", "boolean": "bool",
-      "integer_array": "std::vector<int>", "string_array": "std::vector<std::string>", "float_array": "std::vector<double>"
+      integer: "int",
+      float: "double",
+      string: "std::string",
+      boolean: "bool",
+      integer_array: "std::vector<int>",
+      string_array: "std::vector<std::string>",
+      float_array: "std::vector<double>",
     };
 
     const valSerializer = (type: string, val: string) => {
@@ -86,42 +107,46 @@ export class TestHarness {
       if (type.endsWith("_array")) {
         try {
           const arr = JSON.parse(val);
-          if (type === "string_array") return `{${arr.map((s: string) => `"${s.replace(/"/g, '\\"')}"`).join(', ')}}`;
-          return `{${arr.join(', ')}}`;
-        } catch { return "{}"; }
+          if (type === "string_array")
+            return `{${arr.map((s: string) => `"${s.replace(/"/g, '\\"')}"`).join(", ")}}`;
+          return `{${arr.join(", ")}}`;
+        } catch {
+          return "{}";
+        }
       }
       return val || "0";
     };
 
     let mainBody = `    std::cout << "${this.MARKER_START}\\n[\\n";\n`;
-    
+
     testCases.forEach((tc, i) => {
       mainBody += `    {\n        try {\n`;
       const argsStr: string[] = [];
-      
+
       signature.args.forEach((arg: any) => {
         const val = tc.inputs?.[arg.name] || "0";
         mainBody += `            ${typeMap[arg.type] || "std::string"} arg_${arg.name} = ${valSerializer(arg.type, val)};\n`;
         argsStr.push(`arg_${arg.name}`);
       });
 
-        if (signature.returnType === "void") {
-            mainBody += `            ${entryPoint}(${argsStr.join(", ")});\n`;
-            const target = signature.targetMutationArg;
-            mainBody += `            std::string actualStr = to_string_compat(arg_${target});\n`;
-            mainBody += `            std::string expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"')}";\n`;
-            mainBody += `            bool passed = (actualStr == expectedStr);\n`;
-            mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
-        } else {
-            mainBody += `            auto actual = ${entryPoint}(${argsStr.join(", ")});\n`;
-            mainBody += `            std::string actualStr = to_string_compat(actual);\n`;
-            mainBody += `            std::string expectedStr = "${tc.output?.replace(/"/g, '\\"')}";\n`;
-            mainBody += `            bool passed = (actualStr == expectedStr);\n`;
-            mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
-        }
-      
+      if (signature.returnType === "void") {
+        mainBody += `            ${entryPoint}(${argsStr.join(", ")});\n`;
+        const target = signature.targetMutationArg;
+        mainBody += `            std::string actualStr = to_string_compat(arg_${target});\n`;
+        mainBody += `            std::string expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"')}";\n`;
+        mainBody += `            bool passed = (actualStr == expectedStr);\n`;
+        mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
+      } else {
+        mainBody += `            auto actual = ${entryPoint}(${argsStr.join(", ")});\n`;
+        mainBody += `            std::string actualStr = to_string_compat(actual);\n`;
+        mainBody += `            std::string expectedStr = "${tc.output?.replace(/"/g, '\\"')}";\n`;
+        mainBody += `            bool passed = (actualStr == expectedStr);\n`;
+        mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
+      }
+
       mainBody += `        } catch (...) { std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": false, \\"error\\": \\"Runtime Error\\"}"; }\n`;
-      if (i < testCases.length - 1) mainBody += `        std::cout << ",\\n";\n    }\n`;
+      if (i < testCases.length - 1)
+        mainBody += `        std::cout << ",\\n";\n    }\n`;
       else mainBody += `        std::cout << "\\n";\n    }\n`;
     });
 
@@ -151,10 +176,21 @@ ${mainBody}
 `;
   }
 
-  private static cASTHarness(userCode: string, testCases: TestCase[], entryPoint: string, returnType: string, signature: any): string {
+  private static cASTHarness(
+    userCode: string,
+    testCases: TestCase[],
+    entryPoint: string,
+    returnType: string,
+    signature: any,
+  ): string {
     const typeMap: any = {
-      "integer": "int", "float": "double", "string": "char*", "boolean": "bool",
-      "integer_array": "int*", "string_array": "char**", "float_array": "double*"
+      integer: "int",
+      float: "double",
+      string: "char*",
+      boolean: "bool",
+      integer_array: "int*",
+      string_array: "char**",
+      float_array: "double*",
     };
 
     const valSerializer = (type: string, val: string) => {
@@ -163,58 +199,65 @@ ${mainBody}
       if (type.endsWith("_array")) {
         try {
           const arr = JSON.parse(val);
-          if (type === "string_array") return `{${arr.map((s: string) => `"${s.replace(/"/g, '\\"')}"`).join(', ')}}`;
-          return `{${arr.join(', ')}}`;
-        } catch { return "{}"; }
+          if (type === "string_array")
+            return `{${arr.map((s: string) => `"${s.replace(/"/g, '\\"')}"`).join(", ")}}`;
+          return `{${arr.join(", ")}}`;
+        } catch {
+          return "{}";
+        }
       }
       return val || "0";
     };
 
     let mainBody = `    printf("${this.MARKER_START}\\n[\\n");\n`;
-    
+
     testCases.forEach((tc, i) => {
       mainBody += `    {\n`;
       const argsStr: string[] = [];
-      
+
       signature.args.forEach((arg: any) => {
         const val = tc.inputs?.[arg.name] || "0";
         if (arg.type.endsWith("_array")) {
-            mainBody += `        ${typeMap[arg.type].replace('*', '')} arg_${arg.name}[] = ${valSerializer(arg.type, val)};\n`;
-            argsStr.push(`arg_${arg.name}`);
+          mainBody += `        ${typeMap[arg.type].replace("*", "")} arg_${arg.name}[] = ${valSerializer(arg.type, val)};\n`;
+          argsStr.push(`arg_${arg.name}`);
         } else {
-            mainBody += `        ${typeMap[arg.type] || "int"} arg_${arg.name} = ${valSerializer(arg.type, val)};\n`;
-            argsStr.push(`arg_${arg.name}`);
+          mainBody += `        ${typeMap[arg.type] || "int"} arg_${arg.name} = ${valSerializer(arg.type, val)};\n`;
+          argsStr.push(`arg_${arg.name}`);
         }
       });
 
-        if (signature.returnType === "void") {
-            mainBody += `        ${entryPoint}(${argsStr.join(", ")});\n`;
-            const target = signature.targetMutationArg;
-            const targetArg = signature.args.find((a: any) => a.name === target);
-            mainBody += `        char actualStr[1024] = {0};\n`;
-            if (targetArg && targetArg.type.endsWith("_array")) {
-                const arr = JSON.parse(tc.inputs?.[target] || "[]");
-                mainBody += `        serialize_array(arg_${target}, ${arr.length}, actualStr, "${targetArg.type}");\n`;
-            } else {
-                mainBody += `        sprintf(actualStr, "%d", (int)arg_${target});\n`;
-            }
-            mainBody += `        const char* expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"') || ''}";\n`;
-            mainBody += `        int passed = (strcmp(actualStr, expectedStr) == 0);\n`;
-            mainBody += `        printf("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": %s, \\"actual\\": \\"%s\\", \\"expected\\": \\"%s\\"}", passed ? "true" : "false", actualStr, expectedStr);\n`;
+      if (signature.returnType === "void") {
+        mainBody += `        ${entryPoint}(${argsStr.join(", ")});\n`;
+        const target = signature.targetMutationArg;
+        const targetArg = signature.args.find((a: any) => a.name === target);
+        mainBody += `        char actualStr[1024] = {0};\n`;
+        if (targetArg && targetArg.type.endsWith("_array")) {
+          const arr = JSON.parse(tc.inputs?.[target] || "[]");
+          mainBody += `        serialize_array(arg_${target}, ${arr.length}, actualStr, "${targetArg.type}");\n`;
         } else {
-            mainBody += `        ${typeMap[signature.returnType] || "int"} actual = ${entryPoint}(${argsStr.join(", ")});\n`;
-            mainBody += `        char actualStr[1024] = {0};\n`;
-            if (signature.returnType === "string" || signature.returnType === "char*") {
-                mainBody += `        sprintf(actualStr, "%s", actual);\n`;
-            } else {
-                mainBody += `        sprintf(actualStr, "%d", (int)actual);\n`;
-            }
-            mainBody += `        const char* expectedStr = "${tc.output?.replace(/"/g, '\\"') || ''}";\n`;
-            mainBody += `        int passed = (strcmp(actualStr, expectedStr) == 0);\n`;
-            mainBody += `        printf("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": %s, \\"actual\\": \\"%s\\", \\"expected\\": \\"%s\\"}", passed ? "true" : "false", actualStr, expectedStr);\n`;
+          mainBody += `        sprintf(actualStr, "%d", (int)arg_${target});\n`;
         }
-      
-      if (i < testCases.length - 1) mainBody += `        printf(",\\n");\n    }\n`;
+        mainBody += `        const char* expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"') || ""}";\n`;
+        mainBody += `        int passed = (strcmp(actualStr, expectedStr) == 0);\n`;
+        mainBody += `        printf("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": %s, \\"actual\\": \\"%s\\", \\"expected\\": \\"%s\\"}", passed ? "true" : "false", actualStr, expectedStr);\n`;
+      } else {
+        mainBody += `        ${typeMap[signature.returnType] || "int"} actual = ${entryPoint}(${argsStr.join(", ")});\n`;
+        mainBody += `        char actualStr[1024] = {0};\n`;
+        if (
+          signature.returnType === "string" ||
+          signature.returnType === "char*"
+        ) {
+          mainBody += `        sprintf(actualStr, "%s", actual);\n`;
+        } else {
+          mainBody += `        sprintf(actualStr, "%d", (int)actual);\n`;
+        }
+        mainBody += `        const char* expectedStr = "${tc.output?.replace(/"/g, '\\"') || ""}";\n`;
+        mainBody += `        int passed = (strcmp(actualStr, expectedStr) == 0);\n`;
+        mainBody += `        printf("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": %s, \\"actual\\": \\"%s\\", \\"expected\\": \\"%s\\"}", passed ? "true" : "false", actualStr, expectedStr);\n`;
+      }
+
+      if (i < testCases.length - 1)
+        mainBody += `        printf(",\\n");\n    }\n`;
       else mainBody += `        printf("\\n");\n    }\n`;
     });
 
@@ -248,18 +291,24 @@ ${mainBody}
 `;
   }
 
-
-  private static pythonASTHarness(userCode: string, testCases: TestCase[], entryPoint: string, signature: any): string {
+  private static pythonASTHarness(
+    userCode: string,
+    testCases: TestCase[],
+    entryPoint: string,
+    signature: any,
+  ): string {
     let mainBody = `print("${this.MARKER_START}")\nprint("[")\n`;
-    
+
     testCases.forEach((tc, i) => {
       mainBody += `try:\n`;
       const argsStr: string[] = [];
       signature.args.forEach((arg: any) => {
         const val = tc.inputs?.[arg.name] || "0";
         let parsedVal = val;
-        if (arg.type === "boolean") parsedVal = val === "true" ? "True" : "False";
-        else if (arg.type === "string") parsedVal = `"${val.replace(/"/g, '\\"')}"`;
+        if (arg.type === "boolean")
+          parsedVal = val === "true" ? "True" : "False";
+        else if (arg.type === "string")
+          parsedVal = `"${val.replace(/"/g, '\\"')}"`;
         mainBody += `    arg_${arg.name} = ${parsedVal}\n`;
         argsStr.push(`arg_${arg.name}`);
       });
@@ -276,23 +325,41 @@ ${mainBody}
         mainBody += `    expectedStr = "${tc.output}"\n`;
         mainBody += `    passed = actualStr == expectedStr\n`;
       }
-      
+
       mainBody += `    print(f'  {{"id": "{tc.id}", "passed": { "true" if passed else "false" }, "actual": "{actualStr}", "expected": "{expectedStr}"}}', end='')\n`;
       mainBody += `except Exception as e:\n    print(f'  {{"id": "{tc.id}", "passed": false, "error": "{str(e)}"}}', end='')\n`;
-      
+
       if (i < testCases.length - 1) mainBody += `print(",")\n`;
       else mainBody += `print("")\n`;
     });
     mainBody += `print("]")\nprint("${this.MARKER_END}")\n`;
 
-    return `${userCode}\n\n# --- AUTOMATED TEST HARNESS ---\nif __name__ == "__main__":\n${mainBody.split('\\n').map(l => '    ' + l).join('\\n')}`;
+    return `${userCode}\n\n# --- AUTOMATED TEST HARNESS ---\nif __name__ == "__main__":\n${mainBody
+      .split("\\n")
+      .map((l) => "    " + l)
+      .join("\\n")}`;
   }
 
-  private static javaASTHarness(userCode: string, testCases: TestCase[], entryPoint: string, signature: any): string {
+  private static javaASTHarness(
+    userCode: string,
+    testCases: TestCase[],
+    entryPoint: string,
+    signature: any,
+  ): string {
     const typeMap: any = {
-      "integer": "int", "float": "double", "string": "String", "boolean": "boolean",
-      "integer_array": "int[]", "string_array": "String[]", "float_array": "double[]"
+      integer: "int",
+      float: "double",
+      string: "String",
+      boolean: "boolean",
+      integer_array: "int[]",
+      string_array: "String[]",
+      float_array: "double[]",
     };
+
+    // Extract imports from user code for hoisting
+    const importRegex = /import\s+[\w\.\*]+;/g;
+    const imports = userCode.match(importRegex) || [];
+    const userCodeWithoutImports = userCode.replace(importRegex, "").trim();
 
     const valSerializer = (type: string, val: string) => {
       if (type === "string") return `"${val.replace(/"/g, '\\"')}"`;
@@ -300,16 +367,25 @@ ${mainBody}
       if (type.endsWith("_array")) {
         try {
           const arr = JSON.parse(val);
-          if (type === "string_array") return `new String[]{${arr.map((s: string) => `"${s.replace(/"/g, '\\"')}"`).join(', ')}}`;
-          if (type === "integer_array") return `new int[]{${arr.join(', ')}}`;
-          return `new double[]{${arr.join(', ')}}`;
-        } catch { return "new int[]{}"; }
+          if (type === "string_array")
+            return `new String[]{${arr.map((s: string) => `"${s.replace(/"/g, '\\"')}"`).join(", ")}}`;
+          if (type === "integer_array") return `new int[]{${arr.join(", ")}}`;
+          return `new double[]{${arr.join(", ")}}`;
+        } catch {
+          return "new int[]{}";
+        }
       }
       return val || "0";
     };
 
-    let mainBody = `        System.out.println("${this.MARKER_START}");\n        System.out.println("[");\n        Solution sol = new Solution();\n`;
-    
+    let mainBody = `        System.out.println("${this.MARKER_START}");\n        System.out.println("[");\n`;
+
+    // Detect if we should use a Solution instance or call directly (Super-Main)
+    const hasSolutionClass = userCodeWithoutImports.includes("class Solution");
+    if (hasSolutionClass) {
+      mainBody += `        Solution sol = new Solution();\n`;
+    }
+
     testCases.forEach((tc, i) => {
       mainBody += `        try {\n`;
       const argsStr: string[] = [];
@@ -319,34 +395,61 @@ ${mainBody}
         argsStr.push(`arg_${arg.name}`);
       });
 
-        if (signature.returnType === "void") {
-            mainBody += `            sol.${entryPoint}(${argsStr.join(", ")});\n`;
-            const target = signature.targetMutationArg;
-            mainBody += `            String actualStr = java.util.Arrays.toString(arg_${target});\n`;
-            mainBody += `            String expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"')}";\n`;
-            mainBody += `            boolean passed = actualStr.replaceAll("\\\\s+","").equals(expectedStr.replaceAll("\\\\s+",""));\n`;
-            mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\", \\"expected\\": \\"" + expectedStr + "\\"}");\n`;
-        } else {
-            mainBody += `            Object actual = sol.${entryPoint}(${argsStr.join(", ")});\n`;
-            mainBody += `            String actualStr = String.valueOf(actual);\n`;
-            mainBody += `            String expectedStr = "${tc.output?.replace(/"/g, '\\"')}";\n`;
-            mainBody += `            boolean passed = actualStr.equals(expectedStr);\n`;
-            mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\", \\"expected\\": \\"" + expectedStr + "\\"}");\n`;
-        }
-      
-      mainBody += `        } catch (Exception e) { System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": false, \\"error\\": \\"Runtime Error\\"}"); }\n`;
-      if (i < testCases.length - 1) mainBody += `        System.out.println(",");\n`;
+      const callPrefix = hasSolutionClass ? "sol." : "";
+      const returnType = typeMap[signature.returnType] || "Object";
+
+      if (signature.returnType === "void") {
+        mainBody += `            ${callPrefix}${entryPoint}(${argsStr.join(", ")});\n`;
+        const target = signature.targetMutationArg;
+        mainBody += `            String actualStr = java.util.Arrays.deepToString(new Object[]{arg_${target}}).replaceFirst("^\\\\[", "").replaceFirst("\\\\]$", "");\n`;
+        mainBody += `            String expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"')}";\n`;
+        mainBody += `            boolean passed = actualStr.replaceAll("\\\\s+","").equals(expectedStr.replaceAll("\\\\s+",""));\n`;
+        mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\", \\"expected\\": \\"" + expectedStr + "\\"}");\n`;
+      } else {
+        mainBody += `            ${returnType} actual = ${callPrefix}${entryPoint}(${argsStr.join(", ")});\n`;
+        mainBody += `            String actualStr = (actual instanceof Object[]) ? java.util.Arrays.deepToString((Object[])actual) : \n`;
+        mainBody += `                               (actual instanceof int[]) ? java.util.Arrays.toString((int[])actual) : \n`;
+        mainBody += `                               (actual instanceof double[]) ? java.util.Arrays.toString((double[])actual) : \n`;
+        mainBody += `                               String.valueOf(actual);\n`;
+        mainBody += `            String expectedStr = "${tc.output?.replace(/"/g, '\\"')}";\n`;
+        mainBody += `            boolean passed = actualStr.replaceAll("\\\\s+","").equals(expectedStr.replaceAll("\\\\s+",""));\n`;
+        mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\", \\"expected\\": \\"" + expectedStr + "\\"}");\n`;
+      }
+
+      mainBody += `        } catch (Exception e) { System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": false, \\"error\\": \\"" + e.getMessage() + "\\" }"); }\n`;
+      if (i < testCases.length - 1)
+        mainBody += `        System.out.println(",");\n`;
       else mainBody += `        System.out.println("");\n`;
     });
 
     mainBody += `        System.out.println("]");\n        System.out.println("${this.MARKER_END}");\n`;
 
-    return `import java.util.*;\n\n${userCode}\n\npublic class Main {\n    public static void main(String[] args) {\n${mainBody}    }\n}`;
+    const allImports = Array.from(new Set(["import java.util.*;", ...imports])).join("\n");
+
+    return `
+${allImports}
+
+public class Main {
+    
+    // --- USER CODE ---
+    ${userCodeWithoutImports}
+    // -----------------
+
+    public static void main(String[] args) {
+${mainBody}
+    }
+}
+`;
   }
 
-  private static jsASTHarness(userCode: string, testCases: TestCase[], entryPoint: string, signature: any): string {
+  private static jsASTHarness(
+    userCode: string,
+    testCases: TestCase[],
+    entryPoint: string,
+    signature: any,
+  ): string {
     let mainBody = `console.log("${this.MARKER_START}");\nconsole.log("[");\n`;
-    
+
     testCases.forEach((tc, i) => {
       mainBody += `try {\n`;
       const argsStr: string[] = [];
@@ -370,7 +473,7 @@ ${mainBody}
         mainBody += `    let expectedStr = ${JSON.stringify(tc.output)};\n`;
         mainBody += `    let passed = actualStr === expectedStr;\n`;
       }
-      
+
       mainBody += `    console.log(\`  {"id": "${tc.id}", "passed": \${passed}, "actual": \${JSON.stringify(actualStr)}, "expected": \${JSON.stringify(expectedStr)}}\`${i < testCases.length - 1 ? " + ','" : ""});\n`;
       mainBody += `} catch (e) { console.log(\`  {"id": "${tc.id}", "passed": false, "error": "\${e.message}"}\`${i < testCases.length - 1 ? " + ','" : ""}); }\n`;
     });
@@ -379,10 +482,13 @@ ${mainBody}
     return `${userCode}\n\n// --- AUTOMATED TEST HARNESS ---\n${mainBody}`;
   }
 
-
   // --- LEGACY HARNESSES ---
 
-  private static pythonHarness(userCode: string, casesJson: string, entryPoint: string): string {
+  private static pythonHarness(
+    userCode: string,
+    casesJson: string,
+    entryPoint: string,
+  ): string {
     return `
 ${userCode}
 
@@ -412,7 +518,11 @@ if __name__ == "__main__":
 `;
   }
 
-  private static javascriptHarness(userCode: string, casesJson: string, entryPoint: string): string {
+  private static javascriptHarness(
+    userCode: string,
+    casesJson: string,
+    entryPoint: string,
+  ): string {
     return `
 ${userCode}
 
@@ -439,10 +549,17 @@ ${userCode}
 `;
   }
 
-  private static cppHarness(userCode: string, testCases: TestCase[], entryPoint: string): string {
-    const casesInit = testCases.map(tc => 
-      `{"${tc.id || ''}", "${(tc.input || '').replace(/"/g, '\\"')}", "${(tc.output || '').replace(/"/g, '\\"').trim()}"}`
-    ).join(", ");
+  private static cppHarness(
+    userCode: string,
+    testCases: TestCase[],
+    entryPoint: string,
+  ): string {
+    const casesInit = testCases
+      .map(
+        (tc) =>
+          `{"${tc.id || ""}", "${(tc.input || "").replace(/"/g, '\\"')}", "${(tc.output || "").replace(/"/g, '\\"').trim()}"}`,
+      )
+      .join(", ");
     return `
 #include <iostream>
 #include <string>
@@ -480,10 +597,18 @@ int main() {
 `;
   }
 
-  private static cHarness(userCode: string, testCases: TestCase[], entryPoint: string, returnType: string): string {
-    const casesInit = testCases.map(tc => 
-      `{"${tc.id || ''}", "${(tc.input || '').replace(/"/g, '\\"')}", "${(tc.output || '').replace(/"/g, '\\"').trim()}"}`
-    ).join(", ");
+  private static cHarness(
+    userCode: string,
+    testCases: TestCase[],
+    entryPoint: string,
+    returnType: string,
+  ): string {
+    const casesInit = testCases
+      .map(
+        (tc) =>
+          `{"${tc.id || ""}", "${(tc.input || "").replace(/"/g, '\\"')}", "${(tc.output || "").replace(/"/g, '\\"').trim()}"}`,
+      )
+      .join(", ");
     let specifier = "%d";
     if (returnType === "string" || returnType === "char*") specifier = "%s";
     if (returnType === "float" || returnType === "double") specifier = "%f";
@@ -503,9 +628,10 @@ int main() {
     for(int i=0; i < numCases; i++) {
         ${returnType} actual = ${entryPoint}(cases[i].input);
         bool passed = false;
-        ${(returnType === 'string' || returnType === 'char*') 
-          ? `passed = (actual != NULL && strcmp((char*)actual, cases[i].expected) == 0);`
-          : `passed = (actual == atoi(cases[i].expected));`
+        ${
+          returnType === "string" || returnType === "char*"
+            ? `passed = (actual != NULL && strcmp((char*)actual, cases[i].expected) == 0);`
+            : `passed = (actual == atoi(cases[i].expected));`
         }
         printf("  {\\"id\\": \\"%s\\", \\"passed\\": %s, \\"actual\\": \\"${specifier}\\"}", 
                cases[i].id, passed ? "true" : "false", actual);
@@ -517,10 +643,17 @@ int main() {
 `;
   }
 
-  private static javaHarness(userCode: string, testCases: TestCase[], entryPoint: string): string {
-    const casesInit = testCases.map(tc => 
-      `new String[]{"${tc.id || ''}", "${(tc.input || '').replace(/"/g, '\\"')}", "${(tc.output || '').replace(/"/g, '\\"').trim()}"}`
-    ).join(", ");
+  private static javaHarness(
+    userCode: string,
+    testCases: TestCase[],
+    entryPoint: string,
+  ): string {
+    const casesInit = testCases
+      .map(
+        (tc) =>
+          `new String[]{"${tc.id || ""}", "${(tc.input || "").replace(/"/g, '\\"')}", "${(tc.output || "").replace(/"/g, '\\"').trim()}"}`,
+      )
+      .join(", ");
     return `
 import java.util.*;
 
@@ -550,10 +683,17 @@ public class Main {
 `;
   }
 
-  private static goHarness(userCode: string, testCases: TestCase[], entryPoint: string): string {
-    const casesInit = testCases.map(tc => 
-      `{"${tc.id || ''}", "${(tc.input || '').replace(/"/g, '\\"')}", "${(tc.output || '').replace(/"/g, '\\"').trim()}"}`
-    ).join(", ");
+  private static goHarness(
+    userCode: string,
+    testCases: TestCase[],
+    entryPoint: string,
+  ): string {
+    const casesInit = testCases
+      .map(
+        (tc) =>
+          `{"${tc.id || ""}", "${(tc.input || "").replace(/"/g, '\\"')}", "${(tc.output || "").replace(/"/g, '\\"').trim()}"}`,
+      )
+      .join(", ");
     return `
 package main
 import ("fmt")
@@ -576,5 +716,17 @@ func main() {
 	fmt.Println("${this.MARKER_END}")
 }
 `;
+  }
+  private static cleanJavaCode(code: string): string {
+    // 1. Strip package declarations (causes issues with hoisted imports)
+    let cleaned = code.replace(/package\s+[\w\.]+;/g, "");
+
+    // 2. Strip 'public' from class/interface/enum to allow nesting in Main.java
+    cleaned = cleaned.replace(/public\s+(class|interface|enum)\s+/g, "$1 ");
+
+    // 3. Rename any 'Main' class to 'UserMain' to avoid collision with our harness
+    cleaned = cleaned.replace(/class\s+Main\b/g, "class UserMain");
+
+    return cleaned;
   }
 }

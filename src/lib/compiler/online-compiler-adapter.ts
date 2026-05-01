@@ -1,4 +1,8 @@
-import { ExecutionRequest, ICompilerEngine, StandardExecutionResult } from "./compiler.interface";
+import {
+  ExecutionRequest,
+  ICompilerEngine,
+  StandardExecutionResult,
+} from "./compiler.interface";
 
 /**
  * Adapter for OnlineCompiler.io
@@ -16,25 +20,29 @@ export class OnlineCompilerAdapter implements ICompilerEngine {
    * Maps internal language IDs to OnlineCompiler.io identifiers
    */
   private mapLanguage(lang: string): string {
+    const normalized = lang.toLowerCase();
     const map: Record<string, string> = {
-      "python": "python-3.14",
-      "cpp": "g++-15",
-      "c": "gcc-15",
-      "java": "openjdk-25",
-      "csharp": "dotnet-csharp-9",
-      "go": "go-1.26",
-      "rust": "rust-1.93",
-      "typescript": "typescript-deno",
-      "javascript": "typescript-deno",
+      python: "python-3.14",
+      cpp: "g++-15",
+      c: "gcc-15",
+      java: "openjdk-25",
+      csharp: "dotnet-csharp-9",
+      go: "go-1.26",
+      rust: "rust-1.93",
+      typescript: "typescript-deno",
+      javascript: "typescript-deno",
     };
-    return map[lang] || "python-3.14";
+    return map[normalized] || "python-3.14";
   }
 
   async execute(req: ExecutionRequest): Promise<StandardExecutionResult> {
-    const { orgId, jobId, interviewId, sessionId, questionId, signature } = req.metadata;
-    
+    const { orgId, jobId, interviewId, sessionId, questionId, signature } =
+      req.metadata;
+
     // Construct Callback URL with security signature
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://intelli-proctor-web.vercel.app";
+    const appUrl =
+      process.env.NEXT_PUBLIC_APP_URL ||
+      "https://intelli-proctor-web.vercel.app";
     const callbackUrl = `${appUrl}/api/interviews/callback?orgId=${orgId}&jobId=${jobId}&interviewId=${interviewId}&sessionId=${sessionId}&questionId=${questionId}&sig=${signature}&submit=${req.isSubmit}`;
 
     try {
@@ -42,7 +50,7 @@ export class OnlineCompilerAdapter implements ICompilerEngine {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": this.apiKey,
+          Authorization: this.apiKey,
         },
         body: JSON.stringify({
           compiler: this.mapLanguage(req.language),
@@ -56,7 +64,7 @@ export class OnlineCompilerAdapter implements ICompilerEngine {
             questionId,
             signature,
             requestId: req.requestId,
-            isSubmit: req.isSubmit
+            isSubmit: req.isSubmit,
           },
         }),
       });
