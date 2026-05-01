@@ -35,4 +35,10 @@ STRICT CONSTRAINTS:
     - **CRITICAL: DO NOT include "Examples", "Test Cases", or "Sample Input/Output" walk-throughs in the "text" field.** These are already defined in the structured metadata fields and will be rendered automatically by the UI.
     - Keep the description focused purely on the logical requirements and constraints.
     - Avoid redundant "Write a function..." preambles if possible; get straight to the logic.
+
+- CODE QUESTION METADATA RULES:
+    1. VOID PROTOCOL: If \`returnType\` is "void" (in-place mutation), you MUST set \`targetMutationArg\` to the exact name of the argument being modified. In \`publicTestCases\` and \`hiddenTestCases\`, you MUST leave \`output\` empty and place the expected result in \`expectedMutation\`.
+    2. UNIVERSAL NAMING: Argument names for the same logical input MUST be identical across all languages in the \`signatures\` map (e.g., if you use "arr" in C, you MUST use "arr" in Python/Java).
+    3. JSON SERIALIZATION: All array-type values in \`inputs\`, \`output\`, and \`expectedMutation\` MUST be valid stringified JSON (e.g., "[1, 2, 3]" or "[[1,2],[3,4]]").
+    4. LANGUAGE KEYS: Use lowercase keys for the \`signatures\` map: "c", "cpp", "java", "python", "javascript", "typescript", "csharp", "go", "rust".
 `;

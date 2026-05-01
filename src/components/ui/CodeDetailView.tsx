@@ -160,18 +160,24 @@ export default function CodeDetailView({
             </div>
 
             {/* Code Sections */}
-            <div className="space-y-3">
+            <div className={size === 'xs' ? 'space-y-4' : 'space-y-6'}>
               {starterCodes[selectedLang] && (
                 <div>
-                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase mb-1.5 block flex items-center gap-1.5`}>
-                    <HiOutlineTerminal className="w-3 h-3" /> Starter Template ({selectedLang})
+                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase ${size === 'xs' ? 'mb-1.5' : 'mb-2'} block flex items-center gap-1.5`}>
+                    <HiOutlineTerminal className="w-3.5 h-3.5" /> Starter Template ({selectedLang})
                   </label>
-                  <div className="rounded-xl overflow-hidden border border-[var(--color-border)] shadow-sm">
+                  <div className="rounded-2xl overflow-hidden border border-[var(--color-border)] shadow-sm bg-[#1e1e1e]">
                     <SyntaxHighlighter
                       style={vscDarkPlus}
                       language={selectedLang.toLowerCase()}
                       PreTag="div"
-                      customStyle={{ margin: 0, padding: s.padding, background: '#1e1e1e', fontSize: s.code, lineHeight: '1.6' }}
+                      customStyle={{ 
+                        margin: 0, 
+                        padding: size === 'xs' ? '0.75rem' : '1.25rem', 
+                        background: 'transparent', 
+                        fontSize: s.code, 
+                        lineHeight: size === 'xs' ? '1.5' : '1.6' 
+                      }}
                     >
                       {starterCodes[selectedLang]}
                     </SyntaxHighlighter>
@@ -181,15 +187,21 @@ export default function CodeDetailView({
 
               {solutions[selectedLang] && (
                 <div>
-                  <label className={`${s.label} font-bold text-emerald-600 uppercase mb-1.5 block flex items-center gap-1.5`}>
-                    <HiOutlineCheckCircle className="w-3 h-3" /> Reference Solution ({selectedLang})
+                  <label className={`${s.label} font-bold text-emerald-600 uppercase ${size === 'xs' ? 'mb-1.5' : 'mb-2'} block flex items-center gap-1.5`}>
+                    <HiOutlineCheckCircle className="w-3.5 h-3.5" /> Reference Solution ({selectedLang})
                   </label>
-                  <div className="rounded-xl overflow-hidden border border-emerald-500/20 shadow-sm">
+                  <div className="rounded-2xl overflow-hidden border border-emerald-500/20 shadow-sm bg-[#1e1e1e]">
                     <SyntaxHighlighter
                       style={vscDarkPlus}
                       language={selectedLang.toLowerCase()}
                       PreTag="div"
-                      customStyle={{ margin: 0, padding: s.padding, background: '#1e1e1e', fontSize: s.code, lineHeight: '1.6' }}
+                      customStyle={{ 
+                        margin: 0, 
+                        padding: size === 'xs' ? '0.75rem' : '1.25rem', 
+                        background: 'transparent', 
+                        fontSize: s.code, 
+                        lineHeight: size === 'xs' ? '1.5' : '1.6' 
+                      }}
                     >
                       {solutions[selectedLang]}
                     </SyntaxHighlighter>

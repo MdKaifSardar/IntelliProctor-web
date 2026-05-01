@@ -105,14 +105,14 @@ export class SessionUpdater {
         formattedLogs += `================================\n`;
       } catch (err) {
         console.error("Failed to parse harness results:", err);
-        formattedLogs = `[ERROR] Failed to parse execution results.\n\nRAW OUTPUT:\n${rawOutput}`;
+        formattedLogs = `[SYSTEM ERROR] Failed to parse execution results.\n\nRAW OUTPUT:\n${rawOutput.substring(0, 2000)}`;
       }
     } else {
       // Compilation errors or crashes without markers
-      if (result.compile_output) {
-        formattedLogs = `[COMPILATION ERROR]\n${result.compile_output}`;
+      if (result.stderr || result.stdout) {
+        formattedLogs = `[EXECUTION ERROR / CRASH]\n\n${(result.stdout + "\n" + result.stderr).trim() || "No output captured."}`;
       } else {
-        formattedLogs = `[SYSTEM ERROR / CRASH]\n${(result.stdout + "\n" + result.stderr).trim() || "No output captured."}`;
+        formattedLogs = `[SYSTEM ERROR] Code execution failed without producing output. Ensure your code compiles and runs within limits.`;
       }
     }
 

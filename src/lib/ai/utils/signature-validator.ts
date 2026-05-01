@@ -86,14 +86,38 @@ export class SignatureValidator {
         };
       }
 
-      // 3. Void Return Mutation Check
-      if (signature.returnType === "void" && !signature.targetMutationArg) {
-        return {
-          isValid: false,
-          error: `[${lang}] Questions with 'void' return type must specify a 'targetMutationArg'.`
-        };
+      // 3. Void Return Mutation Heuristics (Self-Healing)
+      if (signature.returnType === "void") {
+        // A. Auto-detect targetMutationArg if missing
+        if (!signature.targetMutationArg) {
+          const arrayArg = signature.args.find((a: any) => a.type.endsWith("_array"));
+          if (arrayArg) {
+            signature.targetMutationArg = arrayArg.name;
+            hasPatches = true;
+          } else if (signature.args.length === 1) {
+            signature.targetMutationArg = signature.args[0].name;
+            hasPatches = true;
+          } else {
+            return {
+              isValid: false,
+              error: `[${lang}] Questions with 'void' return type must specify a 'targetMutationArg'. No obvious array argument found for auto-patch.`
+            };
+          }
+        }
+
+        // B. Migration: Move 'output' -> 'expectedMutation' in test cases if needed
+        for (const tc of allTestCases) {
+          if (tc.output && !tc.expectedMutation) {
+            tc.expectedMutation = tc.output;
+            delete tc.output;
+            hasPatches = true;
+          }
+        }
       }
 
+      // 4. Cross-Language Argument Sync
+      // Ensure that if this language has an argument that others don't (e.g. C 'n'), 
+      // the test cases have it, or at least don't crash others.
       if (signature.targetMutationArg && !argNames.includes(signature.targetMutationArg)) {
         return {
           isValid: false,

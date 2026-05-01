@@ -86,9 +86,14 @@ export async function generateAICoPilotResponse(
           const validation = SignatureValidator.validate(q as any);
           if (!validation.isValid) {
             console.error("Signature Validation Failed:", validation.error);
-            throw new Error(`AI generated a broken code structure: ${validation.error}`);
+            const errorMsg = `[AUTO-SKIP] Omitted 1 question due to technical anomalies: ${validation.error}`;
+            // If the message doesn't already contain this skip notice, add it
+            if (!parsed.message.includes("[AUTO-SKIP]")) {
+              parsed.message += `\n\nNote: ${errorMsg}`;
+            }
+            continue; // Skip this question and move to the next
           }
-          // Use patched version if available (e.g. C-length fix)
+          // Use patched version if available (e.g. C-length fix, Void-patch)
           validatedQuestions.push((validation.patchedQuestion as any) || q);
         } else {
           validatedQuestions.push(q);

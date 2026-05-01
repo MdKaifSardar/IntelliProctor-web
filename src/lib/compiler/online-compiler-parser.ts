@@ -5,7 +5,8 @@ import { ICallbackParser, StandardExecutionResult } from "./compiler.interface";
  */
 export class OnlineCompilerParser implements ICallbackParser {
   parse(payload: any): StandardExecutionResult {
-    const { status, output, error, exit_code, time, memory, extra_params } = payload;
+    const { status, output, error, exit_code, time, memory, extra_params } =
+      payload;
 
     let internalStatus: any = "SUCCESS";
     if (status === "error") {
