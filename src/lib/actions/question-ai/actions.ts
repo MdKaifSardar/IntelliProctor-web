@@ -29,59 +29,174 @@ export async function generateAICoPilotResponse(
   userPrompt: string,
   groupIds?: string[],
   specificQuestionIds?: string[],
-): Promise<{ success: boolean; data?: AIResponse; error?: string; messageIds?: string[] }> {
+): Promise<{
+  success: boolean;
+  data?: AIResponse;
+  error?: string;
+  messageIds?: string[];
+}> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     // 1. Fetch the session to get the modelId
-    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    const sessionRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`,
+    );
     const sessionSnap = await sessionRef.get();
     const sessionData = sessionSnap.data();
     const modelId = sessionData?.modelId || DEFAULT_MODEL_ID;
-    
+
     // 2. Initialize the correct engine
     const engine = getAIEngine(modelId);
 
-    // 3. Fetch short-term history (Sliding Window: last 10 messages)
+    // 3. Fetch short-term history (Sliding Window: last 15 messages)
     const chatRef = sessionRef.collection("messages");
     const historySnap = await chatRef
-      .select("role", "content")
+      .select("role", "content", "references")
       .orderBy("timestamp", "desc")
-      .limit(10)
+      .limit(15)
       .get();
-    
-    // ... rest of history logic ...
-    let history: AIChatMessage[] = historySnap.docs.reverse().map((doc) => {
-      const d = doc.data();
-      let text = d.content;
-      if (d.role === "user" && d.references && Array.isArray(d.references) && d.references.length > 0) {
-        const labels = d.references.map((r: any) => r.label).join(", ");
-        text += `\n(Attached Context: ${labels})`;
-      }
-      return {
-        role: d.role as "user" | "model",
-        content: text,
-      };
-    });
 
+    // Referential Keyword Detection
+    const keywords = [
+      "previous",
+      "prev",
+      "above",
+      "last",
+      "earlier",
+      "update",
+      "change",
+      "modify",
+      "correct",
+      "fix",
+      "add",
+      "remove",
+    ];
+    const isReferential = keywords.some((k) =>
+      userPrompt.toLowerCase().includes(k),
+    );
+
+    let history: AIChatMessage[] = [];
+
+    if (isReferential) {
+      const rawDocs = historySnap.docs.reverse(); // Chronological
+      let modelMessagesFromEnd = 0;
+
+      // Process from newest to oldest to determine "Turn"
+      const processedMessages: AIChatMessage[] = [];
+      for (let i = rawDocs.length - 1; i >= 0; i--) {
+        const doc = rawDocs[i];
+        const d = doc.data();
+        let content = d.content;
+
+        if (d.role === "model") {
+          modelMessagesFromEnd++;
+          try {
+            const parsed = JSON.parse(content);
+            if (parsed.questions) {
+              parsed.questions = parsed.questions.map((q: any) => {
+                // Universal Rule: Always strip hidden test cases
+                const { hiddenTestCases, ...baseQ } = q;
+
+                if (modelMessagesFromEnd === 1) {
+                  // Turn 1 (Most Recent AI Response)
+                  // Keep: text, signatures, starterCodes, publicTestCases
+                  // Delete: solutions, message (preamble)
+                  const { solutions, ...rest } = baseQ;
+                  return rest;
+                } else if (modelMessagesFromEnd === 2) {
+                  // Turn 2 (Previous AI Response)
+                  // Keep: text, signatures
+                  // Delete: starterCodes, solutions, publicTestCases
+                  const { starterCodes, solutions, publicTestCases, ...rest } =
+                    baseQ;
+                  return rest;
+                } else {
+                  // Turn 3-5 (Older AI Responses)
+                  if (q.type === "CODE") {
+                    // Coding: Keep text and signatures only
+                    const {
+                      starterCodes,
+                      solutions,
+                      publicTestCases,
+                      ...rest
+                    } = baseQ;
+                    return rest;
+                  } else {
+                    // MCQ/Text: Keep text only (strip options)
+                    return { text: q.text, type: q.type };
+                  }
+                }
+              });
+            }
+            // Strip friendly message preamble from history to save tokens
+            delete parsed.message;
+            content = JSON.stringify(parsed);
+          } catch (e) {
+            // Fallback for non-JSON content
+          }
+        }
+
+        // Hydrate user prompts with context labels
+        if (
+          d.role === "user" &&
+          d.references &&
+          Array.isArray(d.references) &&
+          d.references.length > 0
+        ) {
+          const labels = d.references.map((r: any) => r.label).join(", ");
+          content += `\n(Attached Context: ${labels})`;
+        }
+
+        processedMessages.unshift({
+          role: d.role as "user" | "model",
+          content: content,
+        });
+      }
+      history = processedMessages;
+    } else {
+      // No keywords: Zero history as per plan
+      history = [];
+    }
+
+    // Safety Character Cap (~28,000 chars approx 7.5k tokens)
+    let totalChars = history.reduce((acc, m) => acc + m.content.length, 0);
+    while (totalChars > 28000 && history.length > 0) {
+      const removed = history.shift();
+      if (removed) totalChars -= removed.content.length;
+    }
+
+    // Ensure history starts with a user message if it's not empty
     while (history.length > 0 && history[0].role !== "user") {
       history.shift();
     }
 
     // 4. Fetch Context
-    const { contextStr, references } = await fetchContextData(orgId, jobId, interviewId, groupIds, specificQuestionIds);
+    const { contextStr, references } = await fetchContextData(
+      orgId,
+      jobId,
+      interviewId,
+      groupIds,
+      specificQuestionIds,
+    );
 
     // 5. AI Generation
     const parsed = await engine.chat(history, userPrompt, contextStr);
 
     // 5b. Runtime Schema Validation (Centralized in Engine)
-    if (parsed.intent === "QUESTIONS" && parsed.questions && parsed.questions.length > 0) {
-      // Strict signature validation for CODE questions
+    if (
+      parsed.intent === "QUESTIONS" &&
+      parsed.questions &&
+      parsed.questions.length > 0
+    ) {
       const validatedQuestions: typeof parsed.questions = [];
       for (let q of parsed.questions) {
         if (q.type === "CODE") {
           if (!q.signatures || Object.keys(q.signatures).length === 0) {
-            throw new Error("AI failed to generate language-specific signatures. Please try again.");
+            console.warn(
+              "AI generated a CODE question without signatures. Skipping.",
+            );
+            continue;
           }
           const validation = SignatureValidator.validate(q as any);
           if (!validation.isValid) {
@@ -93,7 +208,6 @@ export async function generateAICoPilotResponse(
             }
             continue; // Skip this question and move to the next
           }
-          // Use patched version if available (e.g. C-length fix, Void-patch)
           validatedQuestions.push((validation.patchedQuestion as any) || q);
         } else {
           validatedQuestions.push(q);
@@ -129,19 +243,22 @@ export async function generateAICoPilotResponse(
       await adminDb.runTransaction(async (transaction) => {
         const snap = await transaction.get(sessionRef);
         if (!snap.exists) return;
-        
+
         const data = snap.data();
-        if (data?.namingStatus === "PENDING" || (!data?.namingStatus && data?.title === "New Chat")) {
-           transaction.update(sessionRef, { namingStatus: "PROCESSING" });
-           shouldGenerate = true;
+        if (
+          data?.namingStatus === "PENDING" ||
+          (!data?.namingStatus && data?.title === "New Chat")
+        ) {
+          transaction.update(sessionRef, { namingStatus: "PROCESSING" });
+          shouldGenerate = true;
         }
       });
 
       if (shouldGenerate) {
         const newTitle = await engine.generateTitle(userPrompt);
-        await sessionRef.update({ 
-          title: newTitle, 
-          namingStatus: "COMPLETED" 
+        await sessionRef.update({
+          title: newTitle,
+          namingStatus: "COMPLETED",
         });
       }
     } catch (titleErr) {
@@ -149,8 +266,11 @@ export async function generateAICoPilotResponse(
       await sessionRef.update({ namingStatus: "PENDING" });
     }
 
-    return { success: true, data: parsed, messageIds: [userMsgRef.id, modelMsgRef.id] };
-
+    return {
+      success: true,
+      data: parsed,
+      messageIds: [userMsgRef.id, modelMsgRef.id],
+    };
   } catch (err: any) {
     console.error("AI Gen Error:", err);
     return {
@@ -159,7 +279,6 @@ export async function generateAICoPilotResponse(
     };
   }
 }
-
 
 export async function clearAIChatHistory(
   orgId: string,
@@ -194,7 +313,6 @@ export async function clearAIChatHistory(
   }
 }
 
-
 export async function getAIChatHistory(
   orgId: string,
   jobId: string,
@@ -215,17 +333,25 @@ export async function getAIChatHistory(
 
     const messages = snap.docs.map((doc) => {
       const data = doc.data();
-      
+
       // Convert Firestore Timestamp to plain object for serialization
-      const timestamp = data.timestamp ? {
-        seconds: data.timestamp._seconds ?? data.timestamp.seconds,
-        nanoseconds: data.timestamp._nanoseconds ?? data.timestamp.nanoseconds,
-      } : null;
+      const timestamp = data.timestamp
+        ? {
+            seconds: data.timestamp._seconds ?? data.timestamp.seconds,
+            nanoseconds:
+              data.timestamp._nanoseconds ?? data.timestamp.nanoseconds,
+          }
+        : null;
 
       // If it's a model response, it's stored as a JSON string
       if (data.role === "model") {
         try {
-          return { ...data, timestamp, parsed: JSON.parse(data.content), id: doc.id };
+          return {
+            ...data,
+            timestamp,
+            parsed: JSON.parse(data.content),
+            id: doc.id,
+          };
         } catch {
           return { ...data, timestamp, id: doc.id };
         }
@@ -250,7 +376,9 @@ export async function createAIChatSession(
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     const sessionRef = adminDb
-      .collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions`)
+      .collection(
+        `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions`,
+      )
       .doc();
 
     const now = new Date();
@@ -277,15 +405,15 @@ export async function updateAIChatSessionModel(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
-    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    const sessionRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`,
+    );
     await sessionRef.update({ modelId });
     return { success: true };
   } catch (err) {
     return { success: false, error: "Failed to update model choice" };
   }
 }
-
-
 
 export async function listAIChatSessions(
   orgId: string,
@@ -297,7 +425,9 @@ export async function listAIChatSessions(
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     let query = adminDb
-      .collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions`)
+      .collection(
+        `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions`,
+      )
       .orderBy("updatedAt", "desc")
       .limit(10);
 
@@ -307,7 +437,7 @@ export async function listAIChatSessions(
 
     const snap = await query.get();
 
-    const sessions = snap.docs.map(doc => {
+    const sessions = snap.docs.map((doc) => {
       const data = doc.data();
       return {
         id: doc.id,
@@ -319,13 +449,11 @@ export async function listAIChatSessions(
       } as AIChatSession;
     });
 
-
     return { success: true, data: sessions };
   } catch (err) {
     return { success: false, error: "Failed to list sessions" };
   }
 }
-
 
 export async function deleteAIChatSession(
   orgId: string,
@@ -336,7 +464,9 @@ export async function deleteAIChatSession(
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
-    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    const sessionRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`,
+    );
     const messagesRef = sessionRef.collection("messages");
 
     // Cascading delete for messages (Robust loop)
@@ -344,7 +474,7 @@ export async function deleteAIChatSession(
       const messagesSnap = await messagesRef.limit(500).get();
       if (messagesSnap.empty) break;
       const batch = adminDb.batch();
-      messagesSnap.docs.forEach(doc => batch.delete(doc.ref));
+      messagesSnap.docs.forEach((doc) => batch.delete(doc.ref));
       await batch.commit();
       if (messagesSnap.size < 500) break;
     }
@@ -357,8 +487,6 @@ export async function deleteAIChatSession(
   }
 }
 
-
-
 export async function deleteAIChatMessages(
   orgId: string,
   jobId: string,
@@ -368,9 +496,11 @@ export async function deleteAIChatMessages(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
-    const chatRef = adminDb.collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}/messages`);
+    const chatRef = adminDb.collection(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}/messages`,
+    );
     const batch = adminDb.batch();
-    messageIds.forEach(id => batch.delete(chatRef.doc(id)));
+    messageIds.forEach((id) => batch.delete(chatRef.doc(id)));
     await batch.commit();
     return { success: true };
   } catch (err) {
@@ -388,10 +518,12 @@ export async function renameAIChatSession(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
-    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
-    await sessionRef.update({ 
-        title: newTitle.trim(),
-        namingStatus: "COMPLETED" // Manually renamed, AI should not touch it
+    const sessionRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`,
+    );
+    await sessionRef.update({
+      title: newTitle.trim(),
+      namingStatus: "COMPLETED", // Manually renamed, AI should not touch it
     });
     return { success: true };
   } catch (err) {
@@ -399,4 +531,3 @@ export async function renameAIChatSession(
     return { success: false, error: "Failed to rename session" };
   }
 }
-

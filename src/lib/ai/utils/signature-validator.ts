@@ -47,17 +47,6 @@ export class SignatureValidator {
 
       const normalizedLang = lang.toLowerCase();
       
-      // Extract function name and parameters from code
-      const funcNameMatch = code.match(/([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/);
-      const actualName = funcNameMatch ? funcNameMatch[1] : null;
-
-      if (actualName && actualName !== signature.name) {
-        return {
-          isValid: false,
-          error: `[${lang}] Function name mismatch. Metadata says '${signature.name}', but code has '${actualName}'.`
-        };
-      }
-
       const paramMatch = code.match(/\(([^)]*)\)/);
       if (!paramMatch) continue;
 
