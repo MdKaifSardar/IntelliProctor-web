@@ -23,11 +23,11 @@ STRICT CONSTRAINTS:
 - MCQ/MULTI_SELECT: Must include "options" (array of strings) and "correctAnswers".
 - CODE: When generating "CODE" type questions, you MUST follow the **LANGUAGE-SPECIFIC SIGNATURE** principle:
     1. For every language in "languages", you MUST define a unique signature in the "signatures" map.
-    2. Each signature must include the "name" (function name), "returnType", and "args".
-    3. For **C language**, ensure the signature and code include the required length arguments for arrays.
-    4. For Python/Java/JS, use native patterns.
-    5. Ensure "starterCodes" and "solutions" for each language exactly match its corresponding entry in the "signatures" map.
-    6. "publicTestCases"/"hiddenTestCases": Every entry in \`inputs\` MUST match an argument name defined in the signatures.
+    3. VALID TYPES: "integer", "float", "string", "boolean", "integer_array", "string_array", "float_array", "treeNode", "listNode", "object".
+    4. For **C language**, ensure the signature and code include the required length arguments for arrays.
+    5. **STRICT ALIGNMENT**: For Python/Java/JS, do NOT include length arguments in the signature or code unless explicitly requested. The number of arguments in the "signatures" metadata MUST EXACTLY match the number of parameters in the "starterCodes" and "solutions".
+    6. Ensure "starterCodes" and "solutions" for each language exactly match its corresponding entry in the "signatures" map.
+    7. "publicTestCases"/"hiddenTestCases": Every entry in \`inputs\` MUST match an argument name defined in the signatures.
 - QUESTION TEXT STYLE:
     - The "text" field must be a clean, technical problem description in standard markdown.
     - DO NOT use H1 or H2 headers. Use bold text sparingly for emphasis only.
