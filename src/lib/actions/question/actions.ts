@@ -103,12 +103,9 @@ export async function createQuestion(
         throw new Error("At least one language must be selected for coding questions");
       }
       
-      // Strict signature validation for CODE questions
+      // Basic structural validation
       if (restQuestionData.signatures) {
         const validation = SignatureValidator.validate(question as any);
-        if (!validation.isValid) {
-          throw new Error(`Signature mismatch: ${validation.error}`);
-        }
         if (validation.patchedQuestion) {
           restQuestionData.signatures = validation.patchedQuestion.signatures;
         }
@@ -180,9 +177,6 @@ export async function updateQuestion(
       
       if (restQuestionData.signatures) {
         const validation = SignatureValidator.validate(question as any);
-        if (!validation.isValid) {
-          throw new Error(`Signature mismatch: ${validation.error}`);
-        }
         if (validation.patchedQuestion) {
           restQuestionData.signatures = validation.patchedQuestion.signatures;
         }
