@@ -8,7 +8,8 @@ export type QuestionDifficulty = z.infer<typeof QuestionDifficultySchema>;
 
 export const DataTypeSchema = z.enum([
   "integer", "float", "string", "boolean", 
-  "integer_array", "string_array"
+  "integer_array", "string_array", "float_array",
+  "treeNode", "listNode", "object"
 ]);
 
 export const ArgumentSchema = z.object({
