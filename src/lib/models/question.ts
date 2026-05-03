@@ -32,13 +32,23 @@ export const TestCaseSchema = z.object({
   expectedMutation: z.string().optional(), // New Void Mutation Output
 });
 
-export const BaseQuestionSchema = z.object({
+// --- Fragments for Modular Prompting ---
+export const BaseFieldsSchema = z.object({
   id: z.string().optional(),
   type: QuestionTypeSchema,
   difficulty: QuestionDifficultySchema,
   text: z.string().min(1, "Question text cannot be empty"),
+  order: z.number().int().default(0),
+  points: z.number().default(10),
+  groupId: z.string().optional(), // Made optional for AI proposing phase
+});
+
+export const McqFieldsSchema = z.object({
   options: z.array(z.string()).optional(),
   correctAnswers: z.array(z.string()).optional(),
+});
+
+export const CodeFieldsSchema = z.object({
   languages: z.array(z.string()).optional(),
   starterCodes: z.record(z.string(), z.string()).optional(),
   publicTestCases: z.array(TestCaseSchema).optional(),
@@ -48,11 +58,13 @@ export const BaseQuestionSchema = z.object({
     memoryLimit: z.number().optional(),
   }).optional(),
   solutions: z.record(z.string(), z.string()).optional(),
-  order: z.number().int().default(0),
-  points: z.number().default(10),
-  groupId: z.string(),
-  signatures: z.record(z.string(), FunctionSignatureSchema).optional(), // Replaced single signature with signatures map
+  signatures: z.record(z.string(), FunctionSignatureSchema).optional(),
 });
+
+// --- Main Question Schema (Composed) ---
+export const BaseQuestionSchema = BaseFieldsSchema
+  .merge(McqFieldsSchema)
+  .merge(CodeFieldsSchema);
 
 export const QuestionSchema = BaseQuestionSchema.superRefine((data, ctx) => {
   if (data.type === "CODE") {

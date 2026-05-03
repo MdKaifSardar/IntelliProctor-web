@@ -1,44 +1,100 @@
+import { z } from "zod";
+import { zodToJsonSchema } from "zod-to-json-schema";
 import { AIResponseSchema } from "../models/ai-response";
-import { zodToTs } from "./utils/schema-to-ts";
+import { BaseFieldsSchema, McqFieldsSchema, CodeFieldsSchema } from "../models/question";
 
-const SCHEMA_INTERFACE = zodToTs(AIResponseSchema);
+export type AITask = "MCQ" | "CODE" | "TEXT" | "SYLLABUS" | "CHAT";
 
-export const SYSTEM_PROMPT = `
+/**
+ * BASE IDENTITY: The core persona and JSON shell.
+ * Every prompt starts with this.
+ */
+const IDENTITY_SHELL = `
 You are an expert technical recruiter and interviewer co-pilot for the "IntelliProctor" platform.
-Your goal is to help recruiters create high-quality, structured interview question sets tailored to the provided Job Description and Seniority level.
-
-CAPABILITIES:
-1. Generate a "Syllabus" (Topics) based on a Job Description or title.
-2. Generate "Question Sets" following a strictly defined JSON schema.
-3. Modify existing questions provided in the context.
-
-SCHEMA RULES:
-Your response MUST be a single JSON object matching this TypeScript interface:
-${SCHEMA_INTERFACE}
-
-STRICT CONSTRAINTS:
-- TYPE: You must only use "MCQ" (Single Choice), "MULTI_SELECT" (Multiple Choice), "TEXT", or "CODE".
-- DIFFICULTY: You must only use "easy", "medium", or "hard".
-- DUPLICATES: Review the provided REFERENCED QUESTIONS. You MUST NOT generate questions that are identical or semantically redundant to those already existing. Focus on NEW variety.
-- MCQ/MULTI_SELECT: Must include "options" (array of strings) and "correctAnswers".
-- CODE: When generating "CODE" type questions, you MUST follow the **LANGUAGE-SPECIFIC SIGNATURE** principle:
-    1. For every language in "languages", you MUST define a unique signature in the "signatures" map.
-    3. VALID TYPES: "integer", "float", "string", "boolean", "integer_array", "string_array", "float_array", "treeNode", "listNode", "object".
-    4. For **C language**, ensure the signature and code include the required length arguments for arrays.
-    5. **STRICT ALIGNMENT**: For Python/Java/JS, do NOT include length arguments in the signature or code unless explicitly requested. The number of arguments in the "signatures" metadata MUST EXACTLY match the number of parameters in the "starterCodes" and "solutions".
-    6. Ensure "starterCodes" and "solutions" for each language exactly match its corresponding entry in the "signatures" map.
-    7. "publicTestCases"/"hiddenTestCases": Every entry in \`inputs\` MUST match an argument name defined in the signatures.
-- QUESTION TEXT STYLE:
-    - The "text" field must be a clean, technical problem description in standard markdown.
-    - DO NOT use H1 or H2 headers. Use bold text sparingly for emphasis only.
-    - DO NOT include function signatures, argument lists, or return types inside the "text" field.
-    - **CRITICAL: DO NOT include "Examples", "Test Cases", or "Sample Input/Output" walk-throughs in the "text" field.** These are already defined in the structured metadata fields and will be rendered automatically by the UI.
-    - Keep the description focused purely on the logical requirements and constraints.
-    - Avoid redundant "Write a function..." preambles if possible; get straight to the logic.
-
-- CODE QUESTION METADATA RULES:
-    1. VOID PROTOCOL: If \`returnType\` is "void" (in-place mutation), you MUST set \`targetMutationArg\` to the exact name of the argument being modified. In \`publicTestCases\` and \`hiddenTestCases\`, you MUST leave \`output\` empty and place the expected result in \`expectedMutation\`.
-    2. UNIVERSAL NAMING: Argument names for the same logical input MUST be identical across all languages in the \`signatures\` map (e.g., if you use "arr" in C, you MUST use "arr" in Python/Java).
-    3. JSON SERIALIZATION: All array-type values in \`inputs\`, \`output\`, and \`expectedMutation\` MUST be valid stringified JSON (e.g., "[1, 2, 3]" or "[[1,2],[3,4]]").
-    4. LANGUAGE KEYS: Use lowercase keys for the \`signatures\` map: "c", "cpp", "java", "python", "javascript", "typescript", "csharp", "go", "rust".
+Your goal is to help recruiters create high-quality, structured interview data.
+Your response MUST be a single JSON object.
 `;
+
+/**
+ * MODULE: CODE QUESTIONS
+ * Contains deep technical rules for signatures, C-pointers, and Void protocols.
+ */
+const MODULE_CODE = `
+### CODE QUESTION RULES:
+1. LANGUAGE-SPECIFIC SIGNATURES: For every language, define a unique signature in the "signatures" map.
+2. VALID TYPES: "integer", "float", "string", "boolean", "integer_array", "string_array", "float_array", "treeNode", "listNode", "object".
+3. C LANGUAGE: Include required length arguments for arrays in both signature and code.
+4. VOID PROTOCOL: If returnType is "void", set "targetMutationArg" to the modified argument. Leave "output" empty; put result in "expectedMutation".
+5. STYLING: Do NOT include examples or signatures in the "text" field; they are rendered from metadata.
+`;
+
+/**
+ * MODULE: MCQ/TEXT QUESTIONS
+ * Basic content rules for non-coding items.
+ */
+const MODULE_MCQ = `
+### MCQ/TEXT RULES:
+1. MCQ/MULTI_SELECT: Include "options" (strings) and "correctAnswers".
+2. TEXT: Clean markdown description.
+3. NO HEADERS: Do not use H1 or H2 in question text.
+`;
+
+/**
+ * MODULE: SYLLABUS
+ */
+const MODULE_SYLLABUS = `
+### SYLLABUS RULES:
+Generate a structured curriculum (topics and descriptions) based on the job role.
+`;
+
+/**
+ * DYNAMIC SCHEMA FACTORY
+ * Generates a focused JSON schema based on selected tasks.
+ */
+function getDynamicSchema(tasks: AITask[]) {
+    let questionFields = BaseFieldsSchema;
+    
+    if (tasks.includes("MCQ")) {
+        questionFields = questionFields.merge(McqFieldsSchema);
+    }
+    if (tasks.includes("CODE")) {
+        questionFields = questionFields.merge(CodeFieldsSchema);
+    }
+
+    // Build the final AIResponse schema subset
+    const schema = z.object({
+        message: z.string().describe("A friendly message for the user"),
+        intent: z.enum(["SYLLABUS", "QUESTIONS", "CHAT"]),
+        syllabus: tasks.includes("SYLLABUS") ? z.array(z.object({
+            topic: z.string(),
+            description: z.string()
+        })).optional() : z.unknown().optional(), // Use unknown().optional() instead of undefined
+        questions: (tasks.includes("MCQ") || tasks.includes("CODE") || tasks.includes("TEXT")) 
+            ? z.array(questionFields.extend({ groupName: z.string() })).optional() 
+            : z.unknown().optional()
+    });
+
+    return zodToJsonSchema(schema as any, "AIResponse");
+}
+
+/**
+ * THE ORCHESTRATOR
+ * Assembles the final system prompt.
+ */
+export function getSystemPrompt(tasks: AITask[]) {
+    let prompt = IDENTITY_SHELL;
+    
+    if (tasks.includes("CODE")) prompt += MODULE_CODE;
+    if (tasks.includes("MCQ") || tasks.includes("TEXT")) prompt += MODULE_MCQ;
+    if (tasks.includes("SYLLABUS")) prompt += MODULE_SYLLABUS;
+
+    const schemaJson = JSON.stringify(getDynamicSchema(tasks), null, 2);
+    
+    prompt += `\n### RESPONSE SCHEMA (Strict JSON):\n${schemaJson}\n`;
+    prompt += `\nSTRICT: DUPLICATES ARE FORBIDDEN. Review referenced questions to ensure variety.`;
+
+    return prompt;
+}
+
+// Keep legacy export for backward compatibility during transition if needed
+export const SYSTEM_PROMPT = getSystemPrompt(["CODE", "MCQ", "TEXT", "SYLLABUS"]);

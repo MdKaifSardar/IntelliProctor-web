@@ -21,6 +21,9 @@ export interface AIChatSession {
   updatedAt: string | null;
 }
 
+import { resolveIntent, resolveContextIndex } from "../../ai/utils/intent-resolver";
+import { getSystemPrompt, AITask } from "../../ai/prompts";
+
 export async function generateAICoPilotResponse(
   orgId: string,
   jobId: string,
@@ -29,184 +32,113 @@ export async function generateAICoPilotResponse(
   userPrompt: string,
   groupIds?: string[],
   specificQuestionIds?: string[],
-): Promise<{
-  success: boolean;
-  data?: AIResponse;
-  error?: string;
-  messageIds?: string[];
-}> {
+  targetMessageIds?: string[], // Explicit message tagging support
+): Promise<{ success: boolean; data?: AIResponse; error?: string; messageIds?: string[] }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
-    // 1. Fetch the session to get the modelId
-    const sessionRef = adminDb.doc(
-      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`,
-    );
+    // 1. Fetch Session & Model
+    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
     const sessionSnap = await sessionRef.get();
     const sessionData = sessionSnap.data();
     const modelId = sessionData?.modelId || DEFAULT_MODEL_ID;
-
-    // 2. Initialize the correct engine
+    
     const engine = getAIEngine(modelId);
-
-    // 3. Fetch short-term history (Sliding Window: last 15 messages)
     const chatRef = sessionRef.collection("messages");
+
+    // 2. Fetch history (Last 15 for context)
     const historySnap = await chatRef
       .select("role", "content", "references")
       .orderBy("timestamp", "desc")
       .limit(15)
       .get();
+    const rawHistoryDocs = historySnap.docs.reverse(); // Chronological: [Older ... Newest]
 
-    // Referential Keyword Detection
-    const keywords = [
-      "previous",
-      "prev",
-      "above",
-      "last",
-      "earlier",
-      "update",
-      "change",
-      "modify",
-      "correct",
-      "fix",
-      "add",
-      "remove",
-    ];
-    const isReferential = keywords.some((k) =>
-      userPrompt.toLowerCase().includes(k),
-    );
+    // 3. INTENT RESOLUTION
+    const intents = resolveIntent(userPrompt);
 
-    let history: AIChatMessage[] = [];
-
-    if (isReferential) {
-      const rawDocs = historySnap.docs.reverse(); // Chronological
-      let modelMessagesFromEnd = 0;
-
-      // Process from newest to oldest to determine "Turn"
-      const processedMessages: AIChatMessage[] = [];
-      for (let i = rawDocs.length - 1; i >= 0; i--) {
-        const doc = rawDocs[i];
-        const d = doc.data();
-        let content = d.content;
-
-        if (d.role === "model") {
-          modelMessagesFromEnd++;
-          try {
-            const parsed = JSON.parse(content);
-            if (parsed.questions) {
-              parsed.questions = parsed.questions.map((q: any) => {
-                // Universal Rule: Always strip hidden test cases
-                const { hiddenTestCases, ...baseQ } = q;
-
-                if (modelMessagesFromEnd === 1) {
-                  // Turn 1 (Most Recent AI Response)
-                  // Keep: text, signatures, starterCodes, publicTestCases
-                  // Delete: solutions, message (preamble)
-                  const { solutions, ...rest } = baseQ;
-                  return rest;
-                } else if (modelMessagesFromEnd === 2) {
-                  // Turn 2 (Previous AI Response)
-                  // Keep: text, signatures
-                  // Delete: starterCodes, solutions, publicTestCases
-                  const { starterCodes, solutions, publicTestCases, ...rest } =
-                    baseQ;
-                  return rest;
-                } else {
-                  // Turn 3-5 (Older AI Responses)
-                  if (q.type === "CODE") {
-                    // Coding: Keep text and signatures only
-                    const {
-                      starterCodes,
-                      solutions,
-                      publicTestCases,
-                      ...rest
-                    } = baseQ;
-                    return rest;
-                  } else {
-                    // MCQ/Text: Keep text only (strip options)
-                    return { text: q.text, type: q.type };
-                  }
-                }
-              });
-            }
-            // Strip friendly message preamble from history to save tokens
-            delete parsed.message;
-            content = JSON.stringify(parsed);
-          } catch (e) {
-            // Fallback for non-JSON content
-          }
-        }
-
-        // Hydrate user prompts with context labels
-        if (
-          d.role === "user" &&
-          d.references &&
-          Array.isArray(d.references) &&
-          d.references.length > 0
-        ) {
-          const labels = d.references.map((r: any) => r.label).join(", ");
-          content += `\n(Attached Context: ${labels})`;
-        }
-
-        processedMessages.unshift({
-          role: d.role as "user" | "model",
-          content: content,
-        });
-      }
-      history = processedMessages;
+    // 4. CONTEXT RESOLUTION (Short-Circuit Pipeline)
+    let referencedMessageIndices: number[] = [];
+    
+    if (targetMessageIds && targetMessageIds.length > 0) {
+      // Priority 1: Explicit Tags (Short-circuit implicit search)
+      targetMessageIds.forEach(tid => {
+        const idx = rawHistoryDocs.findIndex(doc => doc.id === tid);
+        if (idx !== -1) referencedMessageIndices.push(idx);
+      });
     } else {
-      // No keywords: Zero history as per plan
-      history = [];
+      // Priority 2: Implicit Search (Relative Index Mapping)
+      const relIdx = resolveContextIndex(userPrompt, rawHistoryDocs.length);
+      if (relIdx !== null) {
+        // Map relative index back to rawHistory index
+        // resolveContextIndex returns 0 for newest AI, 1 for prev user...
+        const actualIdx = (rawHistoryDocs.length - 1) - relIdx;
+        if (actualIdx >= 0) referencedMessageIndices.push(actualIdx);
+      }
     }
 
-    // Safety Character Cap (~28,000 chars approx 7.5k tokens)
-    let totalChars = history.reduce((acc, m) => acc + m.content.length, 0);
-    while (totalChars > 28000 && history.length > 0) {
-      const removed = history.shift();
-      if (removed) totalChars -= removed.content.length;
+    // 5. HYDRATION (Full-Fidelity for referenced, Skeleton for others)
+    const history: AIChatMessage[] = [];
+    for (let i = 0; i < rawHistoryDocs.length; i++) {
+      const doc = rawHistoryDocs[i];
+      const d = doc.data();
+      let content = d.content;
+
+      const isReferenced = referencedMessageIndices.includes(i);
+
+      if (d.role === "model") {
+        try {
+          const parsed = JSON.parse(content);
+          if (!isReferenced) {
+            // Skeletonize: Keep text and signatures (the "Minimum Context")
+            if (parsed.questions) {
+              parsed.questions = parsed.questions.map((q: any) => ({
+                text: q.text,
+                type: q.type,
+                signatures: q.signatures,
+              }));
+            }
+          }
+          // Always strip hidden cases and solutions from history
+          if (parsed.questions) {
+             parsed.questions = parsed.questions.map((q: any) => {
+                const { hiddenTestCases, solutions, ...rest } = q;
+                return rest;
+             });
+          }
+          delete parsed.message;
+          content = JSON.stringify(parsed);
+        } catch (e) {}
+      }
+
+      if (d.role === "user" && d.references && Array.isArray(d.references) && d.references.length > 0) {
+        const labels = d.references.map((r: any) => r.label).join(", ");
+        content += `\n(Attached Context: ${labels})`;
+      }
+
+      history.push({ role: d.role as "user" | "model", content });
     }
 
-    // Ensure history starts with a user message if it's not empty
-    while (history.length > 0 && history[0].role !== "user") {
-      history.shift();
-    }
+    // Ensure history starts with a user message
+    while (history.length > 0 && history[0].role !== "user") history.shift();
 
-    // 4. Fetch Context
-    const { contextStr, references } = await fetchContextData(
-      orgId,
-      jobId,
-      interviewId,
-      groupIds,
-      specificQuestionIds,
-    );
+    // 6. DYNAMIC PROMPTING & CONTEXT
+    const systemPrompt = getSystemPrompt(intents);
+    const { contextStr, references } = await fetchContextData(orgId, jobId, interviewId, groupIds, specificQuestionIds);
 
-    // 5. AI Generation
-    const parsed = await engine.chat(history, userPrompt, contextStr);
+    // 7. EXECUTION
+    const parsed = await engine.chat(history, userPrompt, contextStr, systemPrompt);
 
-    // 5b. Runtime Schema Validation (Centralized in Engine)
-    if (
-      parsed.intent === "QUESTIONS" &&
-      parsed.questions &&
-      parsed.questions.length > 0
-    ) {
+    // 8. Validation & Patching
+    if (parsed.intent === "QUESTIONS" && parsed.questions && parsed.questions.length > 0) {
       const validatedQuestions: typeof parsed.questions = [];
       for (let q of parsed.questions) {
         if (q.type === "CODE") {
-          if (!q.signatures || Object.keys(q.signatures).length === 0) {
-            console.warn(
-              "AI generated a CODE question without signatures. Skipping.",
-            );
-            continue;
-          }
+          if (!q.signatures || Object.keys(q.signatures).length === 0) continue;
           const validation = SignatureValidator.validate(q as any);
           if (!validation.isValid) {
             console.error("Signature Validation Failed:", validation.error);
-            const errorMsg = `[AUTO-SKIP] Omitted 1 question due to technical anomalies: ${validation.error}`;
-            // If the message doesn't already contain this skip notice, add it
-            if (!parsed.message.includes("[AUTO-SKIP]")) {
-              parsed.message += `\n\nNote: ${errorMsg}`;
-            }
-            continue; // Skip this question and move to the next
+            continue; 
           }
           validatedQuestions.push((validation.patchedQuestion as any) || q);
         } else {
@@ -216,7 +148,7 @@ export async function generateAICoPilotResponse(
       parsed.questions = validatedQuestions;
     }
 
-    // 6. Persistence
+    // 9. PERSISTENCE
     const now = new Date();
     const userMsgRef = chatRef.doc();
     const modelMsgRef = chatRef.doc();
@@ -237,46 +169,31 @@ export async function generateAICoPilotResponse(
     batch.update(sessionRef, { updatedAt: now });
     await batch.commit();
 
-    // 7. Transactional Auto-Titling
+    // 10. Auto-Titling
     try {
       let shouldGenerate = false;
       await adminDb.runTransaction(async (transaction) => {
         const snap = await transaction.get(sessionRef);
         if (!snap.exists) return;
-
         const data = snap.data();
-        if (
-          data?.namingStatus === "PENDING" ||
-          (!data?.namingStatus && data?.title === "New Chat")
-        ) {
+        if (data?.namingStatus === "PENDING" || (!data?.namingStatus && data?.title === "New Chat")) {
           transaction.update(sessionRef, { namingStatus: "PROCESSING" });
           shouldGenerate = true;
         }
       });
-
       if (shouldGenerate) {
         const newTitle = await engine.generateTitle(userPrompt);
-        await sessionRef.update({
-          title: newTitle,
-          namingStatus: "COMPLETED",
-        });
+        await sessionRef.update({ title: newTitle, namingStatus: "COMPLETED" });
       }
-    } catch (titleErr) {
-      console.error("Auto-titling failure:", titleErr);
-      await sessionRef.update({ namingStatus: "PENDING" });
+    } catch (e) {
+      console.error("Titling error:", e);
     }
 
-    return {
-      success: true,
-      data: parsed,
-      messageIds: [userMsgRef.id, modelMsgRef.id],
-    };
+    return { success: true, data: parsed, messageIds: [userMsgRef.id, modelMsgRef.id] };
+
   } catch (err: any) {
     console.error("AI Gen Error:", err);
-    return {
-      success: false,
-      error: err.message || "AI generation failed.",
-    };
+    return { success: false, error: err.message || "AI generation failed." };
   }
 }
 

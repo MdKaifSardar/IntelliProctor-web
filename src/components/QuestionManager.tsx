@@ -241,7 +241,7 @@ export default function QuestionManager({
   };
 
   const handleEdit = (q: Question) => {
-    setIsAddingToGroup(q.groupId);
+    setIsAddingToGroup(q.groupId ?? null);
     setEditingId(q.id);
   };
 

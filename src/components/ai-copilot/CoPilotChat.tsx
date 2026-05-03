@@ -128,6 +128,7 @@ export default function CoPilotChat({
   const [taggedQuestionIds, setTaggedQuestionIds] = useState<Set<string>>(
     new Set(),
   );
+  const [taggedMessageIds, setTaggedMessageIds] = useState<Set<string>>(new Set());
   const [isContextPanelOpen, setIsContextPanelOpen] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -353,6 +354,7 @@ export default function CoPilotChat({
     const currentInput = input;
     const currentGroupRefs = Array.from(taggedGroupIds);
     const currentQuestionRefs = Array.from(taggedQuestionIds);
+    const currentMessageRefs = Array.from(taggedMessageIds);
 
     // Construct local references for optimistic rendering
     const localRefs: {
@@ -371,7 +373,6 @@ export default function CoPilotChat({
     currentQuestionRefs.forEach((qid) => {
       const q = existingQuestions.find((item) => item.id === qid);
       if (q && !currentGroupRefs.includes(q.groupId || "")) {
-        // same logic as input box
         localRefs.push({
           type: "QUESTION",
           id: qid,
@@ -400,6 +401,7 @@ export default function CoPilotChat({
     setGeneratingSessionIds((prev) => new Set(prev).add(sid!));
     setTaggedGroupIds(new Set());
     setTaggedQuestionIds(new Set());
+    setTaggedMessageIds(new Set());
 
     const res = await generateAICoPilotResponse(
       orgId,
@@ -409,6 +411,7 @@ export default function CoPilotChat({
       currentInput,
       currentGroupRefs,
       currentQuestionRefs,
+      currentMessageRefs,
     );
 
     // Cleanup generation tracking
@@ -549,6 +552,15 @@ export default function CoPilotChat({
     },
     [onToggleSelection],
   );
+
+  const handleToggleTag = useCallback((mid: string) => {
+    setTaggedMessageIds(prev => {
+      const next = new Set(prev);
+      if (next.has(mid)) next.delete(mid);
+      else next.add(mid);
+      return next;
+    });
+  }, []);
 
   const handleCommit = async () => {
     if (selectedAIQuestions.length === 0) return;
@@ -745,6 +757,7 @@ export default function CoPilotChat({
               {messages.map((m, i) => (
                 <MessageBubble
                   key={m.id || i}
+                  messageId={m.id}
                   role={m.role}
                   content={m.content}
                   parsed={m.parsed}
@@ -752,6 +765,8 @@ export default function CoPilotChat({
                   onSelectQuestion={toggleSelectAIQuestion}
                   selectedQuestionTexts={selectedSTexts}
                   existingSignatures={existingSignatures}
+                  isTagged={taggedMessageIds.has(m.id)}
+                  onToggleTag={handleToggleTag}
                 />
               ))}
               {isLoading && messages.length > 0 && (
