@@ -31,9 +31,19 @@ export class GeminiEngine implements AIEngine {
     history: AIChatMessage[],
     userPrompt: string,
     context?: string,
+    systemPromptOverride?: string,
   ): Promise<AIResponse> {
     try {
-      const chatSession = this.chatModel.startChat({
+      // If a system prompt override is provided, we need to use a new model instance for this session
+      const modelToUse = systemPromptOverride 
+        ? this.genAI.getGenerativeModel({
+            model: this.chatModel.model, // Reuse the same model ID
+            systemInstruction: systemPromptOverride,
+            generationConfig: { responseMimeType: "application/json" },
+          })
+        : this.chatModel;
+
+      const chatSession = modelToUse.startChat({
         history: history.map((m) => ({
           role: m.role,
           parts: [{ text: m.content }],

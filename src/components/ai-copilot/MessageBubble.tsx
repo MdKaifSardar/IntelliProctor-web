@@ -1,5 +1,5 @@
 import React, { memo, useState } from 'react';
-import { HiOutlineCheckCircle, HiOutlineDocumentText, HiOutlineCode, HiOutlineCheck, HiOutlineDatabase, HiChevronDown, HiChevronUp, HiOutlineBeaker } from "react-icons/hi";
+import { HiOutlineCheckCircle, HiOutlineDocumentText, HiOutlineCode, HiOutlineCheck, HiOutlineDatabase, HiChevronDown, HiChevronUp, HiOutlineBeaker, HiOutlineTag } from "react-icons/hi";
 import { QuestionType, QuestionDifficulty } from "@/lib/models/question";
 import { getQuestionSignature } from "@/lib/ai/utils/normalization";
 import ReactMarkdown from 'react-markdown';
@@ -9,6 +9,7 @@ import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 import CodeDetailView from '../ui/CodeDetailView';
 
 interface MessageBubbleProps {
+  messageId: string;
   role: "user" | "model";
   content: string;
   references?: { type: "GROUP" | "QUESTION"; id: string; label: string }[];
@@ -21,16 +22,21 @@ interface MessageBubbleProps {
   onSelectQuestion?: (question: any, isSelected: boolean) => void;
   selectedQuestionTexts?: Set<string>;
   existingSignatures?: Set<string>;
+  isTagged?: boolean;
+  onToggleTag?: (id: string) => void;
 }
 
 const MessageBubble = memo(function MessageBubble({ 
+  messageId,
   role, 
   content, 
   parsed, 
   onSelectQuestion,
   selectedQuestionTexts,
   existingSignatures,
-  references
+  references,
+  isTagged,
+  onToggleTag
 }: MessageBubbleProps) {
   const isUser = role === "user";
   const [expandedCodeId, setExpandedCodeId] = useState<string | null>(null);
@@ -41,12 +47,24 @@ const MessageBubble = memo(function MessageBubble({
   };
 
   return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"} mb-4 animate-in fade-in slide-in-from-bottom-2 duration-300`}>
-      <div className={`max-w-full sm:max-w-[85%] rounded-2xl p-4 ${
+    <div className={`flex group/msg-bubble ${isUser ? "justify-end" : "justify-start"} mb-4 animate-in fade-in slide-in-from-bottom-2 duration-300 relative`}>
+      <div className={`max-w-full sm:max-w-[85%] rounded-2xl p-4 transition-all duration-300 ${
         isUser 
           ? "bg-[var(--color-primary)] text-white rounded-tr-none" 
           : "bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] rounded-tl-none shadow-sm"
-      }`}>
+      } ${isTagged ? "ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-gray-900 shadow-lg" : ""}`}>
+        
+        {/* Tagging Action */}
+        <button 
+          onClick={() => onToggleTag?.(messageId)}
+          className={`absolute top-2 ${isUser ? "-left-8" : "-right-8"} p-1.5 rounded-full transition-all duration-300 opacity-0 group-hover/msg-bubble:opacity-100 cursor-pointer ${
+            isTagged ? "opacity-100 bg-indigo-500 text-white scale-110 shadow-md" : "bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-indigo-500"
+          }`}
+          title={isTagged ? "Unreference this message" : "Reference this message in next prompt"}
+        >
+          <HiOutlineTag className={`w-4 h-4 ${isTagged ? "fill-current" : ""}`} />
+        </button>
+
         <div className="text-sm text-[var(--color-text)]">
           {isUser && references && references.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mb-3 border-b border-white/10 pb-3">

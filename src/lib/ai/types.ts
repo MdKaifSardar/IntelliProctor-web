@@ -36,6 +36,7 @@ export interface AIEngine {
     history: AIChatMessage[],
     userPrompt: string,
     context?: string,
+    systemPromptOverride?: string,
   ): Promise<AIResponse>;
 
   generateTitle(firstPrompt: string): Promise<string>;

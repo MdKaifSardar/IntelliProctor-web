@@ -20,10 +20,11 @@ export class OpenAICompatibleEngine implements AIEngine {
     history: AIChatMessage[],
     userPrompt: string,
     context?: string,
+    systemPromptOverride?: string,
   ): Promise<AIResponse> {
     try {
       const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
-        { role: "system", content: SYSTEM_PROMPT },
+        { role: "system", content: systemPromptOverride || SYSTEM_PROMPT },
       ];
 
       // Add history
