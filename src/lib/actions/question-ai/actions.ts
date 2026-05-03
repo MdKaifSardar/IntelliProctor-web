@@ -21,8 +21,36 @@ export interface AIChatSession {
   updatedAt: string | null;
 }
 
-import { resolveIntent, resolveContextIndex } from "../../ai/utils/intent-resolver";
+import { resolveRouting } from "../../ai/utils/intent-resolver";
 import { getSystemPrompt, AITask } from "../../ai/prompts";
+
+/**
+ * Builds a numbered list of message summaries for the AI Router.
+ * Newer messages get lower indices (0 = newest).
+ */
+function buildHistorySkeleton(docs: any[]): string {
+  // docs is chronological [Older...Newest]
+  // We want to map them to indices [Newest=0, ..., Older=N]
+  return docs
+    .slice()
+    .reverse()
+    .map((doc, i) => {
+      const d = doc.data();
+      let summary = d.role === "user" ? `USER: ${d.content.substring(0, 100)}` : "AI: Response";
+      if (d.role === "model") {
+        try {
+          const p = JSON.parse(d.content);
+          if (p.intent === "QUESTIONS" && p.questions) {
+            summary = `AI: Generated ${p.questions.length} questions (${p.questions[0]?.type || "text"})`;
+          } else if (p.intent === "SYLLABUS") {
+            summary = "AI: Generated Syllabus";
+          }
+        } catch (e) {}
+      }
+      return `[${i}]: ${summary}`;
+    })
+    .join("\n");
+}
 
 export async function generateAICoPilotResponse(
   orgId: string,
@@ -37,127 +65,134 @@ export async function generateAICoPilotResponse(
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
-    // 1. Fetch Session & Model
+    // 1. ROUTING (Blind AI + Keyword Fallback - 0 DB Reads)
+    const hasExplicitContext = (targetMessageIds && targetMessageIds.length > 0) || 
+                               (groupIds && groupIds.length > 0) || 
+                               (specificQuestionIds && specificQuestionIds.length > 0);
+
+    const routing = await resolveRouting(userPrompt, hasExplicitContext);
+    const intents = routing.tasks;
+
+    // 2. LAZY CONTEXT RESOLUTION (Only fetch DB if needed)
+    let referencedMessageIndices: number[] = [];
+    let rawHistoryDocs: any[] = [];
+    
+    // Check if we need to touch the DB for history
+    const needsHistory = (targetMessageIds && targetMessageIds.length > 0) || routing.hasReference;
+
+    if (needsHistory) {
+        // Fetch limited history (Last 4 as requested for context)
+        const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+        const historySnap = await sessionRef.collection("messages")
+          .select("role", "content", "references")
+          .orderBy("timestamp", "desc")
+          .limit(4)
+          .get();
+        
+        rawHistoryDocs = historySnap.docs.reverse(); // [Older...Newest]
+
+        if (targetMessageIds && targetMessageIds.length > 0) {
+          // Priority 1: Explicit Tags
+          targetMessageIds.forEach(tid => {
+            const idx = rawHistoryDocs.findIndex(doc => doc.id === tid);
+            if (idx !== -1) referencedMessageIndices.push(idx);
+          });
+        } else if (routing.reference) {
+          // Priority 2: AI Detected Relative Reference (Blind -> Sighted)
+          const actualIdx = (rawHistoryDocs.length - 1) - routing.reference.index;
+          if (actualIdx >= 0) {
+             // Secondary validation: does the keyword match? (Logic-based truth)
+             const docData = rawHistoryDocs[actualIdx].data();
+             const contentLower = docData.content.toLowerCase();
+             if (!routing.reference.keyword || contentLower.includes(routing.reference.keyword.toLowerCase())) {
+                 referencedMessageIndices.push(actualIdx);
+             } else {
+                 // If keyword mismatch, search all 4 for the keyword
+                 const fallbackIdx = rawHistoryDocs.findIndex(d => d.data().content.toLowerCase().includes(routing.reference!.keyword.toLowerCase()));
+                 if (fallbackIdx !== -1) referencedMessageIndices.push(fallbackIdx);
+             }
+          }
+        }
+    }
+
+    // 3. HYDRATION (Only attach specifically referenced messages)
+    const history: AIChatMessage[] = [];
+    
+    // Only add messages that were specifically identified as relevant context
+    referencedMessageIndices.forEach(idx => {
+        const doc = rawHistoryDocs[idx];
+        const d = doc.data();
+        let content = d.content;
+
+        if (d.role === "model") {
+            try {
+              const parsed = JSON.parse(content);
+              // Security: Always strip hidden data from context sent back to AI
+              if (parsed.questions) {
+                 parsed.questions = parsed.questions.map((q: any) => {
+                    const { hiddenTestCases, solutions, ...rest } = q;
+                    return rest;
+                 });
+              }
+              delete parsed.message;
+              content = JSON.stringify(parsed);
+            } catch (e) {}
+        }
+        
+        history.push({ role: d.role as "user" | "model", content });
+    });
+
+    // 4. Fetch Session & Model Choice
     const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
     const sessionSnap = await sessionRef.get();
     const sessionData = sessionSnap.data();
     const modelId = sessionData?.modelId || DEFAULT_MODEL_ID;
     
     const engine = getAIEngine(modelId);
-    const chatRef = sessionRef.collection("messages");
 
-    // 2. Fetch history (Last 15 for context)
-    const historySnap = await chatRef
-      .select("role", "content", "references")
-      .orderBy("timestamp", "desc")
-      .limit(15)
-      .get();
-    const rawHistoryDocs = historySnap.docs.reverse(); // Chronological: [Older ... Newest]
+    // 5. Build Dynamic System Prompt
+    const systemPromptOverride = getSystemPrompt(intents);
 
-    // 3. INTENT RESOLUTION
-    const intents = resolveIntent(userPrompt);
-
-    // 4. CONTEXT RESOLUTION (Short-Circuit Pipeline)
-    let referencedMessageIndices: number[] = [];
+    // 6. Generate Response
+    const response = await engine.chat(history, userPrompt, undefined, systemPromptOverride);
     
-    if (targetMessageIds && targetMessageIds.length > 0) {
-      // Priority 1: Explicit Tags (Short-circuit implicit search)
-      targetMessageIds.forEach(tid => {
-        const idx = rawHistoryDocs.findIndex(doc => doc.id === tid);
-        if (idx !== -1) referencedMessageIndices.push(idx);
-      });
-    } else {
-      // Priority 2: Implicit Search (Relative Index Mapping)
-      const relIdx = resolveContextIndex(userPrompt, rawHistoryDocs.length);
-      if (relIdx !== null) {
-        // Map relative index back to rawHistory index
-        // resolveContextIndex returns 0 for newest AI, 1 for prev user...
-        const actualIdx = (rawHistoryDocs.length - 1) - relIdx;
-        if (actualIdx >= 0) referencedMessageIndices.push(actualIdx);
-      }
+    // 7. Validation
+    const rawJson = typeof response.message === 'string' ? response.message : JSON.stringify(response.message);
+    let parsed: any;
+    try {
+      const extracted = response.message.includes("```json") 
+        ? response.message.split("```json")[1].split("```")[0] 
+        : response.message;
+      parsed = JSON.parse(extracted);
+    } catch (e) {
+      console.error("JSON Parse Error:", e, response.message);
+      return { success: false, error: "AI returned invalid format." };
     }
 
-    // 5. HYDRATION (Full-Fidelity for referenced, Skeleton for others)
-    const history: AIChatMessage[] = [];
-    for (let i = 0; i < rawHistoryDocs.length; i++) {
-      const doc = rawHistoryDocs[i];
-      const d = doc.data();
-      let content = d.content;
-
-      const isReferenced = referencedMessageIndices.includes(i);
-
-      if (d.role === "model") {
-        try {
-          const parsed = JSON.parse(content);
-          if (!isReferenced) {
-            // Skeletonize: Keep text and signatures (the "Minimum Context")
-            if (parsed.questions) {
-              parsed.questions = parsed.questions.map((q: any) => ({
-                text: q.text,
-                type: q.type,
-                signatures: q.signatures,
-              }));
-            }
-          }
-          // Always strip hidden cases and solutions from history
-          if (parsed.questions) {
-             parsed.questions = parsed.questions.map((q: any) => {
-                const { hiddenTestCases, solutions, ...rest } = q;
-                return rest;
-             });
-          }
-          delete parsed.message;
-          content = JSON.stringify(parsed);
-        } catch (e) {}
-      }
-
-      if (d.role === "user" && d.references && Array.isArray(d.references) && d.references.length > 0) {
-        const labels = d.references.map((r: any) => r.label).join(", ");
-        content += `\n(Attached Context: ${labels})`;
-      }
-
-      history.push({ role: d.role as "user" | "model", content });
-    }
-
-    // Ensure history starts with a user message
-    while (history.length > 0 && history[0].role !== "user") history.shift();
-
-    // 6. DYNAMIC PROMPTING & CONTEXT
-    const systemPrompt = getSystemPrompt(intents);
-    const { contextStr, references } = await fetchContextData(orgId, jobId, interviewId, groupIds, specificQuestionIds);
-
-    // 7. EXECUTION
-    const parsed = await engine.chat(history, userPrompt, contextStr, systemPrompt);
-
-    // 8. Validation & Patching
-    if (parsed.intent === "QUESTIONS" && parsed.questions && parsed.questions.length > 0) {
-      const validatedQuestions: typeof parsed.questions = [];
-      for (let q of parsed.questions) {
+    // 8. Signature Validation
+    if (intents.includes("CODE") && parsed.questions) {
+      parsed.questions = parsed.questions.map((q: any) => {
         if (q.type === "CODE") {
-          if (!q.signatures || Object.keys(q.signatures).length === 0) continue;
           const validation = SignatureValidator.validate(q as any);
-          if (!validation.isValid) {
-            console.error("Signature Validation Failed:", validation.error);
-            continue; 
-          }
-          validatedQuestions.push((validation.patchedQuestion as any) || q);
-        } else {
-          validatedQuestions.push(q);
+          return validation.patchedQuestion || q;
         }
-      }
-      parsed.questions = validatedQuestions;
+        return q;
+      });
     }
 
-    // 9. PERSISTENCE
+    // 9. Persist to DB
     const now = new Date();
-    const userMsgRef = chatRef.doc();
-    const modelMsgRef = chatRef.doc();
-
     const batch = adminDb.batch();
+    const userMsgRef = sessionRef.collection("messages").doc();
+    const modelMsgRef = sessionRef.collection("messages").doc();
+
+    const localRefs = [];
+    // ... logic for localRefs if needed ...
+
     batch.set(userMsgRef, {
       role: "user",
       content: userPrompt,
-      references: references,
+      references: [],
       timestamp: now,
     });
     batch.set(modelMsgRef, {
@@ -169,26 +204,6 @@ export async function generateAICoPilotResponse(
     batch.update(sessionRef, { updatedAt: now });
     await batch.commit();
 
-    // 10. Auto-Titling
-    try {
-      let shouldGenerate = false;
-      await adminDb.runTransaction(async (transaction) => {
-        const snap = await transaction.get(sessionRef);
-        if (!snap.exists) return;
-        const data = snap.data();
-        if (data?.namingStatus === "PENDING" || (!data?.namingStatus && data?.title === "New Chat")) {
-          transaction.update(sessionRef, { namingStatus: "PROCESSING" });
-          shouldGenerate = true;
-        }
-      });
-      if (shouldGenerate) {
-        const newTitle = await engine.generateTitle(userPrompt);
-        await sessionRef.update({ title: newTitle, namingStatus: "COMPLETED" });
-      }
-    } catch (e) {
-      console.error("Titling error:", e);
-    }
-
     return { success: true, data: parsed, messageIds: [userMsgRef.id, modelMsgRef.id] };
 
   } catch (err: any) {
@@ -196,6 +211,7 @@ export async function generateAICoPilotResponse(
     return { success: false, error: err.message || "AI generation failed." };
   }
 }
+
 
 export async function clearAIChatHistory(
   orgId: string,
