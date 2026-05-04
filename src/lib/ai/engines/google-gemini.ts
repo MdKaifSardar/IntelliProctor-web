@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { AIChatMessage, AIEngine, AIResponse, AIError } from "../types";
 import { AIResponseSchema } from "../../models/ai-response";
@@ -27,12 +28,13 @@ export class GeminiEngine implements AIEngine {
     });
   }
 
-  async chat(
+  async chat<T = AIResponse>(
     history: AIChatMessage[],
     userPrompt: string,
     context?: string,
     systemPromptOverride?: string,
-  ): Promise<AIResponse> {
+    responseSchema?: z.ZodType<T>
+  ): Promise<T> {
     try {
       // If a system prompt override is provided, we need to use a new model instance for this session
       const modelToUse = systemPromptOverride 
@@ -72,8 +74,9 @@ export class GeminiEngine implements AIEngine {
       
       try {
         const parsedJson = JSON.parse(sanitizedJson);
-        // Runtime Schema Validation
-        return AIResponseSchema.parse(parsedJson);
+        // Runtime Schema Validation (Default to AIResponseSchema if none provided)
+        const schema = responseSchema || (AIResponseSchema as any as z.ZodType<T>);
+        return schema.parse(parsedJson);
       } catch (parseErr) {
         console.error("Gemini AI Response Validation Failed:", parseErr);
         throw {
