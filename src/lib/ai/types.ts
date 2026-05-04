@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { AIProposedQuestion } from "../models/question";
 
 export type AIIntent = "SYLLABUS" | "QUESTIONS" | "CHAT";
@@ -32,12 +33,13 @@ export interface AIError {
 }
 
 export interface AIEngine {
-  chat(
+  chat<T = AIResponse>(
     history: AIChatMessage[],
     userPrompt: string,
     context?: string,
     systemPromptOverride?: string,
-  ): Promise<AIResponse>;
+    responseSchema?: z.ZodType<T>
+  ): Promise<T>;
 
   generateTitle(firstPrompt: string): Promise<string>;
 }

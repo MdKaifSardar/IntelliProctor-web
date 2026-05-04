@@ -1,3 +1,4 @@
+import { z } from "zod";
 import OpenAI from "openai";
 import { AIChatMessage, AIEngine, AIResponse, AIError } from "../types";
 import { AIResponseSchema } from "../../models/ai-response";
@@ -16,12 +17,13 @@ export class OpenAICompatibleEngine implements AIEngine {
     });
   }
 
-  async chat(
+  async chat<T = AIResponse>(
     history: AIChatMessage[],
     userPrompt: string,
     context?: string,
     systemPromptOverride?: string,
-  ): Promise<AIResponse> {
+    responseSchema?: z.ZodType<T>
+  ): Promise<T> {
     try {
       const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
         { role: "system", content: systemPromptOverride || SYSTEM_PROMPT },
@@ -62,8 +64,9 @@ export class OpenAICompatibleEngine implements AIEngine {
 
       try {
         const parsedJson = JSON.parse(sanitizedJson);
-        // Runtime Schema Validation
-        return AIResponseSchema.parse(parsedJson);
+        // Runtime Schema Validation (Default to AIResponseSchema if none provided)
+        const schema = responseSchema || (AIResponseSchema as any as z.ZodType<T>);
+        return schema.parse(parsedJson);
       } catch (parseErr) {
         console.error("OpenAI AI Response Validation Failed:", parseErr);
         throw {

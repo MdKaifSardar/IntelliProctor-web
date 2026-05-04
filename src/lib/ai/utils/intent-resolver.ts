@@ -1,7 +1,23 @@
+import { z } from "zod";
 import { AITask } from "../prompts";
 import { ROUTER_SYSTEM_PROMPT } from "../prompts/router-prompt";
 import { OpenAICompatibleEngine } from "../engines/openai-compatible";
 import { extractJson } from "../utils";
+
+/**
+ * SCHEMA: THE ROUTER DECISION
+ */
+export const RouterResponseSchema = z.object({
+  tasks: z.array(z.enum(["CODE", "MCQ", "SYLLABUS", "TEXT", "CHAT"])),
+  hasReference: z.boolean(),
+  reference: z.object({
+    index: z.number(),
+    keyword: z.string(),
+  }).nullable(),
+  confidence: z.number().optional(),
+});
+
+export type RouterResponse = z.infer<typeof RouterResponseSchema>;
 
 export interface ResolvedRouting {
   tasks: AITask[];
@@ -32,17 +48,17 @@ async function resolveWithAI(
         "\n\nCRITICAL: Skip context detection. Only return 'tasks' and set 'hasReference' to false."
       : ROUTER_SYSTEM_PROMPT;
 
-    const response = await engine.chat(
+    // Pass the RouterResponseSchema for targeted validation
+    const parsed = await engine.chat<RouterResponse>(
       [],
       `USER PROMPT: ${prompt}`,
       undefined,
       systemPrompt,
+      RouterResponseSchema,
     );
-    const rawJson = extractJson(response.message);
-    const parsed = JSON.parse(rawJson);
 
     return {
-      tasks: parsed.tasks || ["CHAT"],
+      tasks: (parsed.tasks as AITask[]) || ["CHAT"],
       hasReference: skipContext ? false : !!parsed.hasReference,
       reference: skipContext ? null : parsed.reference || null,
       source: "AI",
