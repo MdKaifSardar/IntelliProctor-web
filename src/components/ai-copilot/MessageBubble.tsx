@@ -40,25 +40,16 @@ const MessageBubble = memo(function MessageBubble({
   const isUser = role === "user";
 
   return (
-    <div className={`flex group/msg-bubble ${isUser ? "justify-end" : "justify-start"} mb-4 animate-in fade-in slide-in-from-bottom-2 duration-300 relative`}>
+    <div 
+      data-message-id={messageId}
+      className={`flex flex-col group/msg-bubble ${isUser ? "items-end" : "items-start"} mb-6 animate-in fade-in slide-in-from-bottom-2 duration-300 relative`}
+    >
       <div className={`max-w-full sm:max-w-[85%] rounded-2xl p-4 transition-all duration-300 ${
         isUser 
           ? "bg-[var(--color-primary)] text-white rounded-tr-none" 
           : "bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] rounded-tl-none shadow-sm"
       } ${isTagged ? "ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-gray-900 shadow-lg" : ""}`}>
-        
-        {/* Tagging Action */}
-        <button 
-          onClick={() => onToggleTag?.(messageId)}
-          className={`absolute top-2 ${isUser ? "-left-8" : "-right-8"} p-1.5 rounded-full transition-all duration-300 opacity-0 group-hover/msg-bubble:opacity-100 cursor-pointer ${
-            isTagged ? "opacity-100 bg-indigo-500 text-white scale-110 shadow-md" : "bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-indigo-500"
-          }`}
-          title={isTagged ? "Unreference this message" : "Reference this message in next prompt"}
-        >
-          <HiOutlineTag className={`w-4 h-4 ${isTagged ? "fill-current" : ""}`} />
-        </button>
 
-        <div className="text-sm text-[var(--color-text)]">
           {isUser && references && references.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mb-3 border-b border-white/10 pb-3">
                {references.map((r, i) => (
@@ -105,7 +96,7 @@ const MessageBubble = memo(function MessageBubble({
           >
             {parsed?.message || content || ''}
           </ReactMarkdown>
-        </div>
+
 
         {!isUser && parsed && (
           <div className="mt-2 space-y-3">
@@ -125,6 +116,22 @@ const MessageBubble = memo(function MessageBubble({
           </div>
         )}
       </div>
+
+      {/* Action Row - Gemini/ChatGPT style below the bubble */}
+      {!isUser && messageId && !messageId.startsWith('opt-') && (
+        <div className={`flex items-center gap-2 px-2 mt-1.5 transition-opacity duration-300 opacity-0 group-hover/msg-bubble:opacity-100 ${isTagged ? "opacity-100" : ""}`}>
+           <button 
+            onClick={() => onToggleTag?.(messageId)}
+            className={`p-1.5 rounded-lg transition-all duration-300 hover:bg-[var(--color-bg-tertiary)] flex items-center gap-1.5 text-[10px] font-bold ${
+              isTagged ? "text-indigo-500 bg-indigo-500/5 ring-1 ring-indigo-500/20" : "text-[var(--color-text-secondary)] hover:text-indigo-400"
+            }`}
+            title={isTagged ? "Unreference this message" : "Reference this message in next prompt"}
+          >
+            <HiOutlineTag className={`w-3.5 h-3.5 ${isTagged ? "fill-current" : ""}`} />
+            {isTagged ? "Referenced" : "Reference"}
+          </button>
+        </div>
+      )}
     </div>
   );
 });
