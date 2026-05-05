@@ -40,10 +40,13 @@ function buildHistorySkeleton(docs: any[]): string {
       if (d.role === "model") {
         try {
           const p = JSON.parse(d.content);
-          if (p.intent === "QUESTIONS" && p.questions) {
+          const intents = Array.isArray(p.intent) ? p.intent : [p.intent];
+          if (p.questions && p.questions.length > 0) {
             summary = `AI: Generated ${p.questions.length} questions (${p.questions[0]?.type || "text"})`;
-          } else if (p.intent === "SYLLABUS") {
+          } else if (intents.includes("SYLLABUS") || (p.syllabus && p.syllabus.length > 0)) {
             summary = "AI: Generated Syllabus";
+          } else if (p.message) {
+            summary = `AI: ${p.message.substring(0, 50)}${p.message.length > 50 ? "..." : ""}`;
           }
         } catch (e) {}
       }
@@ -156,18 +159,16 @@ export async function generateAICoPilotResponse(
     // 6. Generate Response
     const response = await engine.chat(history, userPrompt, undefined, systemPromptOverride);
     
-    // 7. Validation
-    const rawJson = typeof response.message === 'string' ? response.message : JSON.stringify(response.message);
-    let parsed: any;
-    try {
-      const extracted = response.message.includes("```json") 
-        ? response.message.split("```json")[1].split("```")[0] 
-        : response.message;
-      parsed = JSON.parse(extracted);
-    } catch (e) {
-      console.error("JSON Parse Error:", e, response.message);
-      return { success: false, error: "AI returned invalid format." };
+    console.log(`>>> [GENERATOR AI OUTPUT] (Intents: ${intents.join(", ")}):`, JSON.stringify(response, null, 2));
+
+    // 7. Safety Check: Detect "Schema Echo" (When AI returns the schema definition instead of data)
+    const rawResponse = response as any;
+    if (rawResponse.$schema || rawResponse.definitions || (rawResponse.$ref && !rawResponse.intent)) {
+      console.error(">>> [CRITICAL]: AI echoed the JSON schema instead of generating data.");
+      throw new Error("AI returned a template instead of actual content. Please try a more specific request.");
     }
+
+    const parsed = response;
 
     // 8. Signature Validation
     if (intents.includes("CODE") && parsed.questions) {

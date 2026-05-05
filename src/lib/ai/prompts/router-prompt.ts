@@ -11,7 +11,8 @@ Analyze the USER PROMPT and determine the Intent and any Context References.
 ### 1. INTENT (tasks):
 Choose one or more:
 - "CODE": Programming questions/signatures.
-- "MCQ": Quiz/Choice questions.
+- "MCQ": Single-choice questions.
+- "MULTI_SELECT": Multi-choice questions (multiple correct answers).
 - "SYLLABUS": Curriculum/Topic lists.
 - "TEXT": Theory/Essays.
 - "CHAT": General talk.

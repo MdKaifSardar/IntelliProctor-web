@@ -8,7 +8,7 @@ import { extractJson } from "../utils";
  * SCHEMA: THE ROUTER DECISION
  */
 export const RouterResponseSchema = z.object({
-  tasks: z.array(z.enum(["CODE", "MCQ", "SYLLABUS", "TEXT", "CHAT"])),
+  tasks: z.array(z.enum(["CODE", "MCQ", "MULTI_SELECT", "SYLLABUS", "TEXT", "CHAT"])),
   hasReference: z.boolean(),
   reference: z.object({
     index: z.number(),
@@ -57,6 +57,8 @@ async function resolveWithAI(
       RouterResponseSchema,
     );
 
+    console.log(">>> [ROUTER AI OUTPUT]:", JSON.stringify(parsed, null, 2));
+
     return {
       tasks: (parsed.tasks as AITask[]) || ["CHAT"],
       hasReference: skipContext ? false : !!parsed.hasReference,
@@ -86,8 +88,12 @@ export function resolveWithKeywords(prompt: string): ResolvedRouting {
     ].some((k) => p.includes(k))
   )
     tasks.push("CODE");
-  if (["mcq", "choice", "option", "select", "quiz"].some((k) => p.includes(k)))
+  if (["multi select", "multiple correct", "checkbox", "choices"].some((k) => p.includes(k)))
+    tasks.push("MULTI_SELECT");
+  else if (["mcq", "choice", "option", "select", "quiz"].some((k) => p.includes(k)))
     tasks.push("MCQ");
+  if (["theory", "essay", "explain", "text"].some((k) => p.includes(k)))
+    tasks.push("TEXT");
   if (["syllabus", "topics", "curriculum"].some((k) => p.includes(k)))
     tasks.push("SYLLABUS");
   if (tasks.length === 0) tasks.push("CHAT");

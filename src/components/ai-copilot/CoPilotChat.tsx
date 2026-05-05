@@ -414,6 +414,8 @@ export default function CoPilotChat({
       currentMessageRefs,
     );
 
+    console.log(">>> [CO-PILOT RESPONSE]:", res);
+
     // Cleanup generation tracking
     setGeneratingSessionIds((prev) => {
       const next = new Set(prev);
