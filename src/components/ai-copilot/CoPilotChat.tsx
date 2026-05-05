@@ -39,6 +39,7 @@ import {
   HiOutlineRefresh,
   HiOutlineCode,
   HiOutlineArrowsExpand,
+  HiOutlineDatabase,
 } from "react-icons/hi";
 import { getTruncatedLabel } from "@/lib/utils/label-utils";
 
@@ -226,7 +227,7 @@ export default function CoPilotChat({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, isLoading, isFullScreen]); // Add isFullScreen to trigger scroll on resize
+  }, [messages, isLoading, isFullScreen, taggedGroupIds.size, taggedQuestionIds.size, taggedMessageIds.size]); // Scroll when refs change too
 
   // 3.1 ESC key to exit full screen
   useEffect(() => {
@@ -383,9 +384,11 @@ export default function CoPilotChat({
 
     // Optimistic Update
     const now = Date.now();
+    const optimisticId = `opt-${now}`;
     setMessages((prev) => [
       ...prev,
       {
+        id: optimisticId, // Assign unique temp ID
         role: "user",
         content: currentInput,
         references: localRefs,
@@ -869,44 +872,75 @@ export default function CoPilotChat({
 
             <div className="relative flex items-end gap-3 translate-z-0">
               {/* 
-                  CONTEXT HUB (FLOATING OVERLAY) 
-                  Glassmorphism panel for managing active references
+                  UNIFIED REFERENCE BAR (Persistent Context Layer) 
+                  Consolidates Groups, Questions, and Messages above the input
                 */}
-              {isContextPanelOpen &&
-                (taggedGroupIds.size > 0 || taggedQuestionIds.size > 0) && (
-                  <div className="absolute bottom-full left-0 right-0 mb-3 bg-[var(--color-bg)]/90 backdrop-blur-xl border border-[var(--color-border)] rounded-2xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom-2 duration-200 z-50 max-h-64 flex flex-col">
-                    <div className="px-4 py-3 border-b border-[var(--color-border)] flex items-center justify-between bg-[var(--color-bg-tertiary)]/50">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-[var(--color-text-secondary)]">
-                        Active Context
+              {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0 || taggedMessageIds.size > 0) && (
+                <div className="absolute bottom-full left-0 right-0 mb-2 p-3 bg-[var(--color-bg)]/95 backdrop-blur-md border border-[var(--color-border)] rounded-2xl shadow-xl animate-in slide-in-from-bottom-2 duration-300 z-40 max-h-40 overflow-y-auto custom-scrollbar flex flex-wrap gap-2">
+                  <div className="w-full flex items-center justify-between mb-1.5 px-1">
+                    <span className="text-[9px] font-black uppercase tracking-widest text-[var(--color-text-secondary)] opacity-60">
+                      Active Context ({taggedGroupIds.size + taggedQuestionIds.size + taggedMessageIds.size})
+                    </span>
+                    <button
+                      onClick={() => {
+                        setTaggedGroupIds(new Set());
+                        setTaggedQuestionIds(new Set());
+                        setTaggedMessageIds(new Set());
+                      }}
+                      className="text-[9px] font-bold text-red-500 hover:bg-red-500/5 px-2 py-1 rounded-lg transition-colors"
+                    >
+                      Clear All
+                    </button>
+                  </div>
+
+                  {/* 1. Group Chips (Indigo) */}
+                  {Array.from(taggedGroupIds).map((gid) => (
+                    <div
+                      key={gid}
+                      className="px-2.5 py-1.5 rounded-xl bg-indigo-500 text-white text-[10px] font-bold flex items-center gap-2 shadow-sm animate-in zoom-in-95"
+                    >
+                      <HiOutlineDatabase className="w-3.5 h-3.5" />
+                      <span className="truncate max-w-[120px]">
+                        {existingGroups.find((g) => g.id === gid)?.name || "Target Group"}
                       </span>
                       <button
                         onClick={() => {
-                          setTaggedGroupIds(new Set());
-                          setTaggedQuestionIds(new Set());
-                          setIsContextPanelOpen(false);
+                          setTaggedGroupIds((prev) => {
+                            const n = new Set(prev);
+                            n.delete(gid);
+                            return n;
+                          });
                         }}
-                        className="text-[9px] font-bold text-red-500 hover:bg-red-500/5 px-2 py-1 rounded-lg transition-colors"
+                        className="hover:scale-110 transition active:scale-95"
                       >
-                        Clear All
+                        <HiOutlineX className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    <div className="p-3 overflow-y-auto custom-scrollbar flex flex-wrap gap-2">
-                      {Array.from(taggedGroupIds).map((gid) => (
+                  ))}
+
+                  {/* 2. Question Chips (Emerald) - Filtered if parent group is tagged */}
+                  {Array.from(taggedQuestionIds)
+                    .filter((qid) => {
+                      const q = existingQuestions.find((item) => item.id === qid);
+                      return !taggedGroupIds.has(q?.groupId || "");
+                    })
+                    .map((qid) => {
+                      const qText = existingQuestions.find((q) => q.id === qid)?.text || "Target Question";
+                      return (
                         <div
-                          key={gid}
-                          className="px-2.5 py-1.5 rounded-xl bg-indigo-500 text-white text-[10px] font-bold flex items-center gap-2 shadow-sm animate-in zoom-in-95"
+                          key={qid}
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-500 text-white text-[10px] font-bold flex items-center gap-2 shadow-sm animate-in zoom-in-95"
                         >
-                          <HiOutlineTag className="w-3.5 h-3.5" />
-                          <span className="truncate max-w-[120px]">
-                            {existingGroups.find((g) => g.id === gid)?.name ||
-                              "Target Group"}
+                          <HiOutlineCode className="w-3.5 h-3.5" />
+                          <span className="truncate max-w-[150px]">
+                            {qText}
                           </span>
                           <button
                             onClick={() => {
-                              setTaggedGroupIds((prev) => {
-                                const next = new Set(prev);
-                                next.delete(gid);
-                                return next;
+                              setTaggedQuestionIds((prev) => {
+                                const n = new Set(prev);
+                                n.delete(qid);
+                                return n;
                               });
                             }}
                             className="hover:scale-110 transition active:scale-95"
@@ -914,45 +948,46 @@ export default function CoPilotChat({
                             <HiOutlineX className="w-3.5 h-3.5" />
                           </button>
                         </div>
-                      ))}
-                      {Array.from(taggedQuestionIds)
-                        .filter((qid) => {
-                          const q = existingQuestions.find(
-                            (item) => item.id === qid,
-                          );
-                          return !taggedGroupIds.has(q?.groupId || "");
-                        })
-                        .map((qid) => {
-                          const qText =
-                            existingQuestions.find((q) => q.id === qid)?.text ||
-                            "Target Question";
-                          return (
-                            <div
-                              key={qid}
-                              className="px-2.5 py-1.5 rounded-xl bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] text-[10px] font-bold flex items-center gap-2 shadow-sm animate-in zoom-in-95"
-                            >
-                              <HiOutlineCode className="w-3.5 h-3.5 text-indigo-500" />
-                              <span className="whitespace-normal break-words max-w-[180px] leading-tight">
-                                {getTruncatedLabel(qText)}
-                              </span>
-                              <button
-                                onClick={() => {
-                                  setTaggedQuestionIds((prev) => {
-                                    const next = new Set(prev);
-                                    next.delete(qid);
-                                    return next;
-                                  });
-                                }}
-                                className="text-[var(--color-text-secondary)] hover:text-red-500 transition active:scale-90"
-                              >
-                                <HiOutlineX className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          );
-                        })}
-                    </div>
-                  </div>
-                )}
+                      );
+                    })}
+
+                  {/* 3. Message Chips (Violet) - Jump to Source enabled */}
+                  {Array.from(taggedMessageIds).map((mid) => {
+                    const msg = messages.find(m => m.id === mid);
+                    const label = msg?.content || "Previous Message";
+                    return (
+                      <div
+                        key={mid}
+                        onClick={() => {
+                          // Jump to Source logic
+                          const el = document.querySelector(`[data-message-id="${mid}"]`);
+                          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-violet-500 text-white text-[10px] font-bold flex items-center gap-2 shadow-sm animate-in zoom-in-95 cursor-pointer hover:bg-violet-600 transition-colors"
+                        title="Click to jump to source message"
+                      >
+                        <HiOutlineTag className="w-3.5 h-3.5" />
+                        <span className="truncate max-w-[150px]">
+                          {label}
+                        </span>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTaggedMessageIds((prev) => {
+                              const n = new Set(prev);
+                              n.delete(mid);
+                              return n;
+                            });
+                          }}
+                          className="hover:scale-110 transition active:scale-95"
+                        >
+                          <HiOutlineX className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               <div className="relative flex-1 group ring-1 ring-[var(--color-border)] hover:ring-indigo-500/30 rounded-2xl transition-all overflow-hidden bg-[var(--color-bg-secondary)] focus-within:ring-indigo-500/50 focus-within:shadow-xl focus-within:shadow-indigo-500/5 min-h-[56px] flex flex-col justify-center">
                 <textarea
