@@ -6,8 +6,15 @@ import { AIProposedQuestionSchema } from "./question";
  * Any changes here will automatically update the AI System Prompt and Response Validation.
  */
 export const AIResponseSchema = z.object({
-  message: z.string().describe("A friendly message or summary for the user"),
-  intent: z.enum(["SYLLABUS", "QUESTIONS", "CHAT"]).describe("The detected intent of the user request"),
+  message: z.string().optional().describe("A friendly message or summary for the user"),
+  intent: z.preprocess((val) => {
+    // 1. Normalize to array: If it's a string, wrap it. If it's already an array, keep it.
+    const arr = Array.isArray(val) ? val : [val];
+    // 2. Normalize values: toUpperCase() and filter out nulls/invalid
+    return arr
+      .map(v => typeof v === "string" ? v.toUpperCase() : v)
+      .filter(v => ["CODE", "MCQ", "MULTI_SELECT", "TEXT", "SYLLABUS", "CHAT"].includes(v));
+  }, z.array(z.enum(["CODE", "MCQ", "MULTI_SELECT", "TEXT", "SYLLABUS", "CHAT"]))).describe("The detected intents of the user request"),
   syllabus: z.array(z.object({
     topic: z.string(),
     description: z.string()

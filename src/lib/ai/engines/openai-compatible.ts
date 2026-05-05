@@ -60,15 +60,22 @@ export class OpenAICompatibleEngine implements AIEngine {
       }
 
       const responseText = choice.message.content || "";
+      console.log(">>> [OPENAI RAW RESPONSE]:", responseText);
+
       const sanitizedJson = extractJson(responseText);
 
       try {
         const parsedJson = JSON.parse(sanitizedJson);
+        console.log(">>> [OPENAI PARSED JSON]:", JSON.stringify(parsedJson, null, 2));
+        
         // Runtime Schema Validation (Default to AIResponseSchema if none provided)
         const schema = responseSchema || (AIResponseSchema as any as z.ZodType<T>);
         return schema.parse(parsedJson);
       } catch (parseErr) {
-        console.error("OpenAI AI Response Validation Failed:", parseErr);
+        console.error(">>> [OPENAI VALIDATION FAILED]:", parseErr);
+        if (parseErr instanceof z.ZodError) {
+          console.error(">>> [ZOD ISSUES]:", JSON.stringify(parseErr.issues, null, 2));
+        }
         throw {
           code: "INVALID_JSON",
           message: "AI returned an invalid data structure. Please try again with a simpler request.",
