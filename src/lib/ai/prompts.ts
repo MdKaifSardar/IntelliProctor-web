@@ -35,7 +35,7 @@ const MODULE_CODE = `
 3. VALID TYPES: "integer", "float", "string", "boolean", "integer_array", "string_array", "float_array", "treeNode", "listNode", "object".
 4. C LANGUAGE: Include required length arguments for arrays in both signature and code.
 5. VOID PROTOCOL: If returnType is "void", set "targetMutationArg" to the modified argument. Leave "output" empty; put result in "expectedMutation".
-6. LEETCODE STYLE: NO 'main' or execution logic. MUST include required data structures (TreeNode, etc) + target function.
+6. STRUCTURAL SYMMETRY: NO 'main' or execution logic. BOTH starter_code AND solution_code MUST contain the exact same structural boilerplate (classes, structs, imports). The target function signature MUST be identical in both. The solution_code MUST perfectly mirror the starter_code's structure, just with the completed logic.
 `;
 
 /**
@@ -118,7 +118,7 @@ function getDynamicSchema(tasks: AITask[]) {
         if (tasks.includes("CODE")) {
             questionProperties.languages = { type: "array", items: { type: "string", enum: ["python", "javascript", "java", "cpp", "c"] } };
             questionProperties.starterCodes = { type: "object", additionalProperties: { type: "string" }, description: "FORBIDDEN: No 'main'. Include structures + function." };
-            questionProperties.solutions = { type: "object", additionalProperties: { type: "string" }, description: "FORBIDDEN: No 'main'. Include structures + function." };
+            questionProperties.solutions = { type: "object", additionalProperties: { type: "string" }, description: "MUST structurally match starter_code identically (include all classes/structs/imports) but with completed logic." };
             
             // HIGH-FIDELITY SIGNATURES
             questionProperties.signatures = { 

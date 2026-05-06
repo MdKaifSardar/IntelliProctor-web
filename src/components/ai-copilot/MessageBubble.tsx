@@ -119,7 +119,7 @@ const MessageBubble = memo(function MessageBubble({
 
       {/* Action Row - Gemini/ChatGPT style below the bubble */}
       {messageId && !messageId.startsWith('opt-') && (
-        <div className={`flex items-center gap-2 px-2 mt-1.5 transition-opacity duration-300 opacity-0 group-hover/msg-bubble:opacity-100 ${isTagged ? "opacity-100" : ""}`}>
+        <div className={`flex items-center gap-2 px-2 mt-1.5 transition-opacity duration-300 opacity-100 md:opacity-0 md:group-hover/msg-bubble:opacity-100 ${isTagged ? "md:opacity-100" : ""}`}>
            <button 
             onClick={() => onToggleTag?.(messageId)}
             className={`p-1.5 rounded-lg transition-all duration-300 hover:bg-[var(--color-bg-tertiary)] flex items-center gap-1.5 text-[10px] font-bold ${

@@ -384,19 +384,11 @@ export default function CoPilotChat({
     currentMessageRefs.forEach((mid) => {
       const m = messages.find(msg => msg.id === mid);
       if (m) {
-        let label = m.content;
-        if (m.role === "model") {
-          try {
-            const parsed = JSON.parse(m.content);
-            label = parsed.message || "AI Response";
-          } catch {
-            label = "AI Response";
-          }
-        }
+        const label = m.role === "model" ? (m.parsed?.message || "AI Response") : m.content;
         localRefs.push({
           type: "MESSAGE",
           id: mid,
-          label: label.substring(0, 50) + (label.length > 50 ? "..." : ""),
+          label: label.substring(0, 30) + (label.length > 30 ? "..." : ""),
         });
       }
     });
@@ -983,7 +975,9 @@ export default function CoPilotChat({
                   {/* 3. Message Chips (Violet) - Jump to Source enabled */}
                   {Array.from(taggedMessageIds).map((mid) => {
                     const msg = messages.find(m => m.id === mid);
-                    const label = msg?.content || "Previous Message";
+                    const label = msg?.role === "model" 
+                      ? (msg.parsed?.message || "AI Response") 
+                      : (msg?.content || "Previous Message");
                     return (
                       <div
                         key={mid}
