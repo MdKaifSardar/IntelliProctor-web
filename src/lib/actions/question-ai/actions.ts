@@ -162,9 +162,16 @@ export async function generateAICoPilotResponse(
       engine.chat(history, userPrompt, undefined, systemPromptOverride)
     ];
 
-    let titlePromise: Promise<string> | null = null;
+    let titlePromise: Promise<string | undefined> | null = null;
     if (sessionData?.namingStatus === "PENDING") {
-      titlePromise = engine.generateTitle(userPrompt);
+      const timeoutPromise = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 3000));
+      titlePromise = Promise.race([
+        engine.generateTitle(userPrompt).catch((err) => {
+          console.error(">>> [TITLE GEN FAILED]", err);
+          return undefined;
+        }),
+        timeoutPromise
+      ]);
       promises.push(titlePromise);
     }
 
