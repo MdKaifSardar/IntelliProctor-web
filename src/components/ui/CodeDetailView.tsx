@@ -38,6 +38,13 @@ export default function CodeDetailView({
   const [activeTab, setActiveTab] = useState<'code' | 'tests'>('code');
   const [selectedLang, setSelectedLang] = useState(languages[0] || '');
 
+  const formatValue = (val: any): string => {
+    if (val === undefined || val === 'undefined') return 'N/A';
+    if (val === null || val === 'null') return 'null';
+    if (val === "" || val === '""') return '""';
+    return String(val);
+  };
+
   // Define scales for robust reuse
   const scales = {
     xs: { label: 'text-[8px]', data: 'text-[10px]', tab: 'text-[9px]', code: '11px', padding: 'p-2' },
@@ -228,7 +235,7 @@ export default function CodeDetailView({
                       <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">Input</th>
                     )}
                     <th className="px-3 py-2 text-[9px] font-black uppercase text-[var(--color-text-secondary)] whitespace-nowrap">
-                      {activeSig?.returnType === 'void' ? `Mutates: ${activeSig.targetMutationArg}` : 'Expected Output'}
+                      {activeSig?.returnType === 'void' ? `Mutates: ${activeSig.targetMutationArg || 'Target'}` : 'Expected Output'}
                     </th>
                   </tr>
                 </thead>
@@ -245,23 +252,27 @@ export default function CodeDetailView({
                         </span>
                       </td>
                       {activeSig?.args ? (
-                        activeSig.args.map((arg: any) => (
-                          <td key={arg.name} className="px-3 py-2">
-                            <code className="text-[10px] font-mono text-[var(--color-text)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded border border-[var(--color-border)] break-all block max-h-24 overflow-y-auto">
-                              {test.inputs?.[arg.name] || 'N/A'}
-                            </code>
-                          </td>
-                        ))
+                        activeSig.args.map((arg: any) => {
+                          const isSingleArg = activeSig.args.length === 1;
+                          const inputVal = test.inputs?.[arg.name] ?? (isSingleArg ? test.input : undefined);
+                          return (
+                            <td key={arg.name} className="px-3 py-2">
+                              <code className="text-[10px] font-mono text-[var(--color-text)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded border border-[var(--color-border)] break-all block max-h-24 overflow-y-auto">
+                                {formatValue(inputVal)}
+                              </code>
+                            </td>
+                          );
+                        })
                       ) : (
                         <td className="px-3 py-2">
                           <code className="text-[10px] font-mono text-[var(--color-text)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded border border-[var(--color-border)] break-all block max-h-24 overflow-y-auto">
-                            {test.input}
+                            {formatValue(test.input)}
                           </code>
                         </td>
                       )}
                       <td className="px-3 py-2">
                         <code className="text-[10px] font-mono text-emerald-600 bg-emerald-500/5 px-1.5 py-0.5 rounded border border-emerald-500/10 break-all block max-h-24 overflow-y-auto">
-                          {activeSig?.returnType === 'void' ? test.expectedMutation : (test.output || test.expectedOutput)}
+                          {formatValue(activeSig?.returnType === 'void' ? test.expectedMutation : (test.output ?? test.expectedOutput))}
                         </code>
                       </td>
                     </tr>

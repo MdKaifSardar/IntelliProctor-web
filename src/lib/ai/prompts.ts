@@ -30,11 +30,12 @@ Available intents: SYLLABUS, CODE, MULTI_SELECT, MCQ, TEXT, CHAT.
  */
 const MODULE_CODE = `
 ### CODE QUESTION RULES:
-1. LANGUAGE-SPECIFIC SIGNATURES: For every language, define a unique signature in the "signatures" map.
-2. VALID TYPES: "integer", "float", "string", "boolean", "integer_array", "string_array", "float_array", "treeNode", "listNode", "object".
-3. C LANGUAGE: Include required length arguments for arrays in both signature and code.
-4. VOID PROTOCOL: If returnType is "void", set "targetMutationArg" to the modified argument. Leave "output" empty; put result in "expectedMutation".
-5. STYLING: Do NOT include examples or signatures in the "text" field; they are rendered from metadata.
+1. NARRATIVE ONLY: The "text" field MUST contain ONLY the problem story. FORBIDDEN: Do not include function names, signatures, input/output examples, or constraints. These are rendered automatically by the UI from metadata.
+2. LANGUAGE-SPECIFIC SIGNATURES: For every language, define a unique signature in the "signatures" map.
+3. VALID TYPES: "integer", "float", "string", "boolean", "integer_array", "string_array", "float_array", "treeNode", "listNode", "object".
+4. C LANGUAGE: Include required length arguments for arrays in both signature and code.
+5. VOID PROTOCOL: If returnType is "void", set "targetMutationArg" to the modified argument. Leave "output" empty; put result in "expectedMutation".
+6. LEETCODE STYLE: NO 'main' or execution logic. MUST include required data structures (TreeNode, etc) + target function.
 `;
 
 /**
@@ -67,7 +68,7 @@ function getDynamicSchema(tasks: AITask[]) {
         properties: {
             message: { 
                 type: "string", 
-                description: "A friendly summary message for the user" 
+                description: "Default: 1-sentence confirmation. DO NOT explain code. OVERRIDE: If user explicitly requests markdown/explanation, obey user." 
             },
             intent: { 
                 type: "array", 
@@ -97,13 +98,16 @@ function getDynamicSchema(tasks: AITask[]) {
     }
 
     if (tasks.some(t => ["MCQ", "MULTI_SELECT", "CODE", "TEXT"].includes(t))) {
+        // Shared Data Types for coding
+        const dataTypes = ["integer", "float", "string", "boolean", "integer_array", "string_array", "float_array", "treeNode", "listNode", "object", "void"];
+
         // Base fields for all questions
         const questionProperties: any = {
             type: { type: "string", enum: ["MCQ", "MULTI_SELECT", "TEXT", "CODE"] },
             difficulty: { type: "string", enum: ["easy", "medium", "hard"] },
-            text: { type: "string" },
+            text: { type: "string", description: "The problem narrative. FORBIDDEN: Do not include function names, signatures, input/output examples, or constraints here. These are handled by the metadata." },
             points: { type: "number", default: 10 },
-            groupName: { type: "string" }
+            groupName: { type: "string", description: "The logical group this question belongs to (e.g. 'Binary Trees')" }
         };
 
         if (tasks.includes("MCQ") || tasks.includes("MULTI_SELECT")) {
@@ -112,12 +116,52 @@ function getDynamicSchema(tasks: AITask[]) {
         }
 
         if (tasks.includes("CODE")) {
-            questionProperties.languages = { type: "array", items: { type: "string" } };
-            questionProperties.starterCodes = { type: "object", additionalProperties: { type: "string" } };
-            questionProperties.signatures = { type: "object", additionalProperties: { type: "object" } };
-            questionProperties.publicTestCases = { type: "array", items: { type: "object" } };
-            questionProperties.hiddenTestCases = { type: "array", items: { type: "object" } };
-            questionProperties.solutions = { type: "object", additionalProperties: { type: "string" } };
+            questionProperties.languages = { type: "array", items: { type: "string", enum: ["python", "javascript", "java", "cpp", "c"] } };
+            questionProperties.starterCodes = { type: "object", additionalProperties: { type: "string" }, description: "FORBIDDEN: No 'main'. Include structures + function." };
+            questionProperties.solutions = { type: "object", additionalProperties: { type: "string" }, description: "FORBIDDEN: No 'main'. Include structures + function." };
+            
+            // HIGH-FIDELITY SIGNATURES
+            questionProperties.signatures = { 
+                type: "object", 
+                additionalProperties: { 
+                    type: "object",
+                    properties: {
+                        name: { type: "string", description: "Function name exactly as in starter code" },
+                        returnType: { type: "string", enum: dataTypes },
+                        args: {
+                            type: "array",
+                            items: {
+                                type: "object",
+                                properties: {
+                                    name: { type: "string" },
+                                    type: { type: "string", enum: dataTypes }
+                                },
+                                required: ["name", "type"]
+                            }
+                        }
+                    },
+                    required: ["name", "returnType", "args"]
+                } 
+            };
+
+            // HIGH-FIDELITY TEST CASES
+            const testCaseStructure = {
+                type: "object",
+                properties: {
+                    input: { type: "string", description: "Raw input string (legacy)" },
+                    inputs: { 
+                        type: "object", 
+                        additionalProperties: { type: "string" }, 
+                        description: "Map of argument names to their values. ALWAYS prefer this over 'input'." 
+                    },
+                    output: { type: "string", description: "Expected output. ALWAYS return as a string even for booleans/numbers/arrays." },
+                    expectedMutation: { type: "string", description: "The expected result of an in-place mutation if return type is void." }
+                },
+                required: ["inputs", "output"]
+            };
+
+            questionProperties.publicTestCases = { type: "array", items: testCaseStructure };
+            questionProperties.hiddenTestCases = { type: "array", items: testCaseStructure };
         }
 
         schema.properties.questions = {

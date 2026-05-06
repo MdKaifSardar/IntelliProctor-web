@@ -359,7 +359,7 @@ export default function CoPilotChat({
 
     // Construct local references for optimistic rendering
     const localRefs: {
-      type: "GROUP" | "QUESTION";
+      type: "GROUP" | "QUESTION" | "MESSAGE";
       id: string;
       label: string;
     }[] = [];
@@ -378,6 +378,25 @@ export default function CoPilotChat({
           type: "QUESTION",
           id: qid,
           label: q.text.substring(0, 50) + (q.text.length > 50 ? "..." : ""),
+        });
+      }
+    });
+    currentMessageRefs.forEach((mid) => {
+      const m = messages.find(msg => msg.id === mid);
+      if (m) {
+        let label = m.content;
+        if (m.role === "model") {
+          try {
+            const parsed = JSON.parse(m.content);
+            label = parsed.message || "AI Response";
+          } catch {
+            label = "AI Response";
+          }
+        }
+        localRefs.push({
+          type: "MESSAGE",
+          id: mid,
+          label: label.substring(0, 50) + (label.length > 50 ? "..." : ""),
         });
       }
     });
@@ -415,6 +434,7 @@ export default function CoPilotChat({
       currentGroupRefs,
       currentQuestionRefs,
       currentMessageRefs,
+      localRefs
     );
 
     console.log(">>> [CO-PILOT RESPONSE]:", res);

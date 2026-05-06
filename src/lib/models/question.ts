@@ -24,12 +24,18 @@ export const FunctionSignatureSchema = z.object({
   targetMutationArg: z.string().optional(),
 });
 
+// Universal transformer to safely convert ANY JSON type into a string representation
+const OmniString = z.any().transform(val => {
+  if (val === null || val === undefined) return String(val);
+  return typeof val === 'object' ? JSON.stringify(val) : String(val);
+});
+
 export const TestCaseSchema = z.object({
   id: z.string().optional(),
-  input: z.string().optional(), // Legacy raw input
-  output: z.string().optional(), // Legacy output or Return Type output
-  inputs: z.record(z.string(), z.string()).optional(), // New typed inputs mapping
-  expectedMutation: z.string().optional(), // New Void Mutation Output
+  input: OmniString.optional(), // Legacy raw input
+  output: OmniString.optional().describe("Expected result as a string"), // Legacy output or Return Type output
+  inputs: z.record(z.string(), OmniString).optional(), // New typed inputs mapping
+  expectedMutation: OmniString.optional(), // New Void Mutation Output
 });
 
 // --- Fragments for Modular Prompting ---

@@ -64,6 +64,7 @@ export async function generateAICoPilotResponse(
   groupIds?: string[],
   specificQuestionIds?: string[],
   targetMessageIds?: string[], // Explicit message tagging support
+  clientRefs?: any[], // Array of references passed from client for persistence
 ): Promise<{ success: boolean; data?: AIResponse; error?: string; messageIds?: string[] }> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
@@ -156,8 +157,20 @@ export async function generateAICoPilotResponse(
     // 5. Build Dynamic System Prompt
     const systemPromptOverride = getSystemPrompt(intents);
 
-    // 6. Generate Response
-    const response = await engine.chat(history, userPrompt, undefined, systemPromptOverride);
+    // 6. Generate Response & Title (Concurrent)
+    const promises: Promise<any>[] = [
+      engine.chat(history, userPrompt, undefined, systemPromptOverride)
+    ];
+
+    let titlePromise: Promise<string> | null = null;
+    if (sessionData?.namingStatus === "PENDING") {
+      titlePromise = engine.generateTitle(userPrompt);
+      promises.push(titlePromise);
+    }
+
+    const results = await Promise.all(promises);
+    const response = results[0];
+    const newTitle = titlePromise ? results[1] : undefined;
     
     console.log(`>>> [GENERATOR AI OUTPUT] (Intents: ${intents.join(", ")}):`, JSON.stringify(response, null, 2));
 
@@ -187,13 +200,10 @@ export async function generateAICoPilotResponse(
     const userMsgRef = sessionRef.collection("messages").doc();
     const modelMsgRef = sessionRef.collection("messages").doc();
 
-    const localRefs = [];
-    // ... logic for localRefs if needed ...
-
     batch.set(userMsgRef, {
       role: "user",
       content: userPrompt,
-      references: [],
+      references: clientRefs || [],
       timestamp: now,
     });
     batch.set(modelMsgRef, {
@@ -202,7 +212,13 @@ export async function generateAICoPilotResponse(
       intent: parsed.intent,
       timestamp: new Date(now.getTime() + 50),
     });
-    batch.update(sessionRef, { updatedAt: now });
+    
+    const sessionUpdateObj: any = { updatedAt: now };
+    if (newTitle) {
+      sessionUpdateObj.title = newTitle;
+      sessionUpdateObj.namingStatus = "COMPLETED";
+    }
+    batch.update(sessionRef, sessionUpdateObj);
     await batch.commit();
 
     return { success: true, data: parsed, messageIds: [userMsgRef.id, modelMsgRef.id] };

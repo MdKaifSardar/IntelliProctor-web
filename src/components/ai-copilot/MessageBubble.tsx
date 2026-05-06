@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { HiOutlineCode, HiOutlineDatabase, HiOutlineTag } from "react-icons/hi";
+import { HiOutlineCode, HiOutlineDatabase, HiOutlineTag, HiOutlineChatAlt } from "react-icons/hi";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -11,7 +11,7 @@ interface MessageBubbleProps {
   messageId: string;
   role: "user" | "model";
   content: string;
-  references?: { type: "GROUP" | "QUESTION"; id: string; label: string }[];
+  references?: { type: "GROUP" | "QUESTION" | "MESSAGE"; id: string; label: string }[];
   parsed?: {
     message: string;
     intent: string[];
@@ -54,7 +54,7 @@ const MessageBubble = memo(function MessageBubble({
             <div className="flex flex-wrap gap-1.5 mb-3 border-b border-white/10 pb-3">
                {references.map((r, i) => (
                  <div key={i} className="px-2 py-0.5 rounded-md bg-white/20 flex items-center gap-1.5 text-[10px] font-bold text-white/90 shadow-sm border border-white/5">
-                   {r.type === "GROUP" ? <HiOutlineDatabase className="w-3 h-3 opacity-80" /> : <HiOutlineCode className="w-3 h-3 opacity-80" />}
+                   {r.type === "GROUP" ? <HiOutlineDatabase className="w-3 h-3 opacity-80" /> : r.type === "QUESTION" ? <HiOutlineCode className="w-3 h-3 opacity-80" /> : <HiOutlineChatAlt className="w-3 h-3 opacity-80" />}
                    {r.label}
                  </div>
                ))}
@@ -118,7 +118,7 @@ const MessageBubble = memo(function MessageBubble({
       </div>
 
       {/* Action Row - Gemini/ChatGPT style below the bubble */}
-      {!isUser && messageId && !messageId.startsWith('opt-') && (
+      {!messageId.startsWith('opt-') && (
         <div className={`flex items-center gap-2 px-2 mt-1.5 transition-opacity duration-300 opacity-0 group-hover/msg-bubble:opacity-100 ${isTagged ? "opacity-100" : ""}`}>
            <button 
             onClick={() => onToggleTag?.(messageId)}
