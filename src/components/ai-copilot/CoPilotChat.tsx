@@ -227,7 +227,7 @@ export default function CoPilotChat({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, isLoading, isFullScreen, taggedGroupIds.size, taggedQuestionIds.size, taggedMessageIds.size]); // Scroll when refs change too
+  }, [messages, isLoading, isFullScreen]); // Tag sizes removed to prevent disruptive scrolling
 
   // 3.1 ESC key to exit full screen
   useEffect(() => {
@@ -520,6 +520,7 @@ export default function CoPilotChat({
         setMessages((prev) => [
           ...prev,
           {
+            id: res.messageIds?.[1],
             role: "model" as const,
             content: JSON.stringify(res.data),
             parsed: res.data,
@@ -581,8 +582,12 @@ export default function CoPilotChat({
   const handleToggleTag = useCallback((mid: string) => {
     setTaggedMessageIds(prev => {
       const next = new Set(prev);
-      if (next.has(mid)) next.delete(mid);
-      else next.add(mid);
+      if (next.has(mid)) {
+        next.delete(mid);
+      } else {
+        next.add(mid);
+        setIsContextPanelOpen(true);
+      }
       return next;
     });
   }, []);
@@ -895,9 +900,12 @@ export default function CoPilotChat({
                   UNIFIED REFERENCE BAR (Persistent Context Layer) 
                   Consolidates Groups, Questions, and Messages above the input
                 */}
-              {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0 || taggedMessageIds.size > 0) && (
-                <div className="absolute bottom-full left-0 right-0 mb-2 p-3 bg-[var(--color-bg)]/95 backdrop-blur-md border border-[var(--color-border)] rounded-2xl shadow-xl animate-in slide-in-from-bottom-2 duration-300 z-40 max-h-40 overflow-y-auto custom-scrollbar flex flex-wrap gap-2">
-                  <div className="w-full flex items-center justify-between mb-1.5 px-1">
+                <div className={`absolute bottom-full left-0 right-0 mb-2 bg-[var(--color-bg)]/95 backdrop-blur-md border border-[var(--color-border)] rounded-2xl shadow-xl z-40 overflow-hidden transition-all duration-300 ease-in-out flex flex-col ${
+                  isContextPanelOpen && (taggedGroupIds.size > 0 || taggedQuestionIds.size > 0 || taggedMessageIds.size > 0)
+                    ? "max-h-60 opacity-100 p-3 translate-y-0"
+                    : "max-h-0 opacity-0 p-0 translate-y-2 pointer-events-none border-transparent"
+                }`}>
+                  <div className="w-full flex items-center justify-between shrink-0 mb-1.5 px-1">
                     <span className="text-[9px] font-black uppercase tracking-widest text-[var(--color-text-secondary)] opacity-60">
                       Active Context ({taggedGroupIds.size + taggedQuestionIds.size + taggedMessageIds.size})
                     </span>
@@ -912,6 +920,7 @@ export default function CoPilotChat({
                       Clear All
                     </button>
                   </div>
+                  <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-wrap gap-2">
 
                   {/* 1. Group Chips (Indigo) */}
                   {Array.from(taggedGroupIds).map((gid) => (
@@ -1006,8 +1015,8 @@ export default function CoPilotChat({
                       </div>
                     );
                   })}
+                  </div>
                 </div>
-              )}
 
               <div className="relative flex-1 group ring-1 ring-[var(--color-border)] hover:ring-indigo-500/30 rounded-2xl transition-all overflow-hidden bg-[var(--color-bg-secondary)] focus-within:ring-indigo-500/50 focus-within:shadow-xl focus-within:shadow-indigo-500/5 min-h-[56px] flex flex-col justify-center">
                 <textarea
@@ -1032,7 +1041,7 @@ export default function CoPilotChat({
                 />
                 <div className="absolute right-3 bottom-3 flex items-center gap-2">
                   {/* Context Hub Toggle (Arrow Icon) */}
-                  {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0) && (
+                  {(taggedGroupIds.size > 0 || taggedQuestionIds.size > 0 || taggedMessageIds.size > 0) && (
                     <button
                       onClick={() => setIsContextPanelOpen((prev) => !prev)}
                       className={`p-2 rounded-xl transition-all cursor-pointer relative ${isContextPanelOpen ? "bg-indigo-500 text-white shadow-lg" : "text-indigo-500 bg-indigo-500/10 hover:bg-indigo-500/20"}`}
@@ -1048,7 +1057,7 @@ export default function CoPilotChat({
                         <HiOutlineChevronUp className="w-4 h-4" />
                       )}
                       <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-[8px] font-black text-white ring-2 ring-[var(--color-bg)] shadow-md animate-in zoom-in-50">
-                        {taggedGroupIds.size + taggedQuestionIds.size}
+                        {taggedGroupIds.size + taggedQuestionIds.size + taggedMessageIds.size}
                       </span>
                     </button>
                   )}
