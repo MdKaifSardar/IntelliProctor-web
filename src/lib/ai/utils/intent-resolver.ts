@@ -57,7 +57,7 @@ async function resolveWithAI(
       RouterResponseSchema,
     );
 
-    console.log(">>> [ROUTER AI OUTPUT]:", JSON.stringify(parsed, null, 2));
+
 
     return {
       tasks: (parsed.tasks as AITask[]) || ["CHAT"],

@@ -68,22 +68,18 @@ export class GeminiEngine implements AIEngine {
       }
 
       const responseText = result.response.text();
-      console.log(">>> [GEMINI RAW RESPONSE]:", responseText);
       
       // 2. Robust JSON Extraction Layer
       const sanitizedJson = extractJson(responseText);
       
       try {
         const parsedJson = JSON.parse(sanitizedJson);
-        console.log(">>> [GEMINI PARSED JSON]:", JSON.stringify(parsedJson, null, 2));
 
         // Runtime Schema Validation (Default to AIResponseSchema if none provided)
         const schema = responseSchema || (AIResponseSchema as any as z.ZodType<T>);
         return schema.parse(parsedJson);
       } catch (parseErr) {
-        console.error(">>> [GEMINI VALIDATION FAILED]:", parseErr);
         if (parseErr instanceof z.ZodError) {
-          console.error(">>> [ZOD ISSUES]:", JSON.stringify(parseErr.issues, null, 2));
         }
         throw {
           code: "INVALID_JSON",
@@ -120,7 +116,6 @@ export class GeminiEngine implements AIEngine {
       
       return title;
     } catch (err) {
-      console.error("Gemini Title Gen Error:", err);
       return "New Chat";
     }
   }
