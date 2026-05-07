@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import useSWR, { useSWRConfig } from "swr";
 import { toast } from "react-hot-toast";
 import {
   generateAICoPilotResponse,
@@ -71,23 +72,49 @@ export default function CoPilotChat({
   onToggleSelection,
   refreshSignal,
 }: CoPilotChatProps) {
-  const [sessions, setSessions] = useState<AIChatSession[]>([]);
+  const { mutate } = useSWRConfig();
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [isSidebarLoading, setIsSidebarLoading] = useState(true);
+
+  // --- SWR Fetchers ---
+  const fetchSessions = async () => {
+    const res = await listAIChatSessions(orgId, jobId, interviewId);
+    if (!res.success) throw new Error(res.error);
+    setHasMoreSessions((res.data || []).length === 10);
+    return res.data || [];
+  };
+
+  const fetchMessages = async (key: string) => {
+    const sid = key.replace("messages-", "");
+    const res = await getAIChatHistory(orgId, jobId, interviewId, sid);
+    if (!res.success) throw new Error(res.error);
+    return res.data || [];
+  };
+
+  // --- SWR Hooks ---
+  const { data: rawSessions, isLoading: isSidebarLoading } = useSWR(
+    `sessions-${orgId}-${jobId}-${interviewId}`,
+    fetchSessions,
+    { revalidateOnFocus: false }
+  );
+  const sessions = rawSessions || [];
+
+  const { data: rawMessages, isLoading: isHistoryLoading } = useSWR(
+    activeSessionId ? `messages-${activeSessionId}` : null,
+    fetchMessages,
+    { revalidateOnFocus: false }
+  );
+  const messages = rawMessages || [];
 
   // Memoize existing question signatures for efficient duplicate matching
   const existingSignatures = useMemo(() => {
     return new Set(existingQuestions.map((q) => getQuestionSignature(q.text)));
   }, [existingQuestions]);
 
-  const [messages, setMessages] = useState<any[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isAborting, setIsAborting] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
-  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [isSessionCreating, setIsSessionCreating] = useState(false);
-  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [hasMoreSessions, setHasMoreSessions] = useState(false);
   const [generatingSessionIds, setGeneratingSessionIds] = useState<Set<string>>(
     new Set(),
@@ -154,73 +181,31 @@ export default function CoPilotChat({
 
   const activeSession = sessions.find((s) => s.id === activeSessionId);
 
-  // 1. Initial Load: Sessions
+  // 1. Auto-select session on initial load
   useEffect(() => {
-    async function initCoPilot() {
-      setIsSidebarLoading(true);
-      const sRes = await listAIChatSessions(orgId, jobId, interviewId);
-
-      if (sRes.success && sRes.data) {
-        setSessions(sRes.data);
-        setHasMoreSessions(sRes.data.length === 10);
-
-        const lastSessionId = localStorage.getItem(
-          `last_ai_session_${interviewId}`,
-        );
-        const sessionExists = sRes.data.find((s) => s.id === lastSessionId);
-
-        if (sessionExists) {
-          setActiveSessionId(lastSessionId);
-        } else if (sRes.data.length > 0) {
-          setActiveSessionId(sRes.data[0].id);
-        }
-      }
-
-      setIsSidebarLoading(false);
-      setIsInitialLoading(false);
-    }
-    initCoPilot();
-  }, [orgId, jobId, interviewId]);
-
-  // 2. Load Messages
-  useEffect(() => {
-    if (!activeSessionId) {
-      setMessages([]);
-      return;
-    }
-
-    async function loadMessages() {
-      setMessages([]); // Immediately clear to prevent ghost bubbles
-      setIsHistoryLoading(true);
-
-      // Resume generation spinner if this session is working in background
-      if (generatingSessionIds.has(activeSessionId!)) {
-        setIsLoading(true);
+    if (sessions.length > 0 && !activeSessionId) {
+      const lastSessionId = localStorage.getItem(`last_ai_session_${interviewId}`);
+      const sessionExists = sessions.find((s) => s.id === lastSessionId);
+      if (sessionExists) {
+        setActiveSessionId(lastSessionId);
       } else {
-        setIsLoading(false);
+        setActiveSessionId(sessions[0].id);
       }
-
-      const res = await getAIChatHistory(
-        orgId,
-        jobId,
-        interviewId,
-        activeSessionId!,
-      );
-
-      // Guard: Ensure we only set messages if we are still on this session
-      if (activeSessionIdRef.current === activeSessionId) {
-        if (res.success && res.data) {
-          setMessages(res.data);
-        } else {
-          setMessages([]);
-        }
-        setIsHistoryLoading(false);
-      }
-
-      localStorage.setItem(`last_ai_session_${interviewId}`, activeSessionId!);
     }
-    loadMessages();
-  }, [activeSessionId, orgId, jobId, interviewId]);
+  }, [sessions, activeSessionId, interviewId]);
+
+  // 2. Sync Loading State and LocalStorage when switching sessions
+  useEffect(() => {
+    if (!activeSessionId) return;
+    
+    if (generatingSessionIds.has(activeSessionId)) {
+      setIsLoading(true);
+    } else {
+      setIsLoading(false);
+    }
+    
+    localStorage.setItem(`last_ai_session_${interviewId}`, activeSessionId);
+  }, [activeSessionId, generatingSessionIds, interviewId]);
 
   // 3. Auto-scroll chat
   useEffect(() => {
@@ -242,7 +227,6 @@ export default function CoPilotChat({
 
   const handleLoadMoreSessions = async () => {
     if (isSidebarLoading || !hasMoreSessions) return;
-    setIsSidebarLoading(true);
     const lastSession = sessions[sessions.length - 1];
     const res = await listAIChatSessions(
       orgId,
@@ -251,15 +235,17 @@ export default function CoPilotChat({
       lastSession.updatedAt || undefined,
     );
     if (res.success && res.data) {
-      setSessions((prev) => [...prev, ...res.data!]);
+      mutate(
+        `sessions-${orgId}-${jobId}-${interviewId}`,
+        (prev: any[] = []) => [...prev, ...res.data!],
+        false
+      );
       setHasMoreSessions(res.data.length === 10);
     }
-    setIsSidebarLoading(false);
   };
 
   const handleCreateNewSession = async () => {
     if (isLoading || isLocked || isSessionCreating) return;
-    setMessages([]); // Clear old context immediately
     setIsSessionCreating(true);
     const res = await createAIChatSession(orgId, jobId, interviewId);
     if (res.success && res.data) {
@@ -272,7 +258,12 @@ export default function CoPilotChat({
         updatedAt: new Date().toISOString(),
       };
 
-      setSessions((prev) => [newSession, ...prev]);
+      mutate(
+        `sessions-${orgId}-${jobId}-${interviewId}`,
+        (prev: any[] = []) => [newSession, ...prev],
+        false
+      );
+      mutate(`messages-${res.data.id}`, [], false);
       setActiveSessionId(newSession.id);
     } else {
       toast.error(res.error ?? "Failed to start new chat");
@@ -291,7 +282,11 @@ export default function CoPilotChat({
     setIsLoading(true);
     const res = await deleteAIChatSession(orgId, jobId, interviewId, sid);
     if (res.success) {
-      setSessions((prev) => prev.filter((s) => s.id !== sid));
+      mutate(
+        `sessions-${orgId}-${jobId}-${interviewId}`,
+        (prev: any[] = []) => prev.filter((s) => s.id !== sid),
+        false
+      );
       if (activeSessionId === sid) {
         setActiveSessionId(null);
         localStorage.removeItem(`last_ai_session_${interviewId}`);
@@ -315,10 +310,13 @@ export default function CoPilotChat({
       newModelId,
     );
     if (res.success) {
-      setSessions((prev) =>
-        prev.map((s) =>
-          s.id === activeSessionId ? { ...s, modelId: newModelId } : s,
-        ),
+      mutate(
+        `sessions-${orgId}-${jobId}-${interviewId}`,
+        (prev: any[] = []) =>
+          prev.map((s) =>
+            s.id === activeSessionId ? { ...s, modelId: newModelId } : s
+          ),
+        false
       );
       toast.success(
         `Switched to ${SUPPORTED_MODELS.find((m) => m.id === newModelId)?.name}`,
@@ -348,7 +346,11 @@ export default function CoPilotChat({
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
-      setSessions((prev) => [newSession, ...prev]);
+      mutate(
+        `sessions-${orgId}-${jobId}-${interviewId}`,
+        (prev: any[] = []) => [newSession, ...prev],
+        false
+      );
       setActiveSessionId(sid);
     }
 
@@ -396,19 +398,23 @@ export default function CoPilotChat({
     // Optimistic Update
     const now = Date.now();
     const optimisticId = `opt-${now}`;
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: optimisticId, // Assign unique temp ID
-        role: "user",
-        content: currentInput,
-        references: localRefs,
-        timestamp: {
-          seconds: Math.floor(now / 1000),
-          nanoseconds: (now % 1000) * 1e6,
+    mutate(
+      `messages-${sid}`,
+      (prev: any[] = []) => [
+        ...prev,
+        {
+          id: optimisticId, // Assign unique temp ID
+          role: "user",
+          content: currentInput,
+          references: localRefs,
+          timestamp: {
+            seconds: Math.floor(now / 1000),
+            nanoseconds: (now % 1000) * 1e6,
+          },
         },
-      },
-    ]);
+      ],
+      false
+    );
 
     setInput("");
     setIsLoading(true);
@@ -481,6 +487,7 @@ export default function CoPilotChat({
               },
             };
             const aiMessage = {
+              id: res.messageIds?.[1],
               role: "model" as const,
               content: JSON.stringify(res.data),
               parsed: res.data!,
@@ -489,7 +496,11 @@ export default function CoPilotChat({
                 nanoseconds: (responseNow % 1000) * 1e6,
               },
             };
-            setMessages((prev) => [...prev, userMsg, aiMessage]);
+            mutate(
+              `messages-${sid}`,
+              (prev: any[] = []) => [...prev, userMsg, aiMessage],
+              false
+            );
           }
         }
       } else {
@@ -499,45 +510,59 @@ export default function CoPilotChat({
       }
     }
 
-    // GUARD: UI Session Protection — Only updates UI if we are still looking at this session
-    if (sid !== activeSessionIdRef.current) {
-      setIsLoading(false); // Still clear loading state for the component
-      return;
-    }
+    // Remove the abort from tracking
+    setGeneratingSessionIds((prev) => {
+      const next = new Set(prev);
+      next.delete(sid!);
+      return next;
+    });
 
-    // Now handle normal (non-aborted) success/failure for the ACTIVE UI
+    // Handle normal (non-aborted) success/failure via GLOBAL MUTATOR
     if (!wasAbortedLocally) {
       if (res.success && res.data) {
         const responseNow = Date.now();
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: res.messageIds?.[1],
-            role: "model" as const,
-            content: JSON.stringify(res.data),
-            parsed: res.data,
-            timestamp: {
-              seconds: Math.floor(responseNow / 1000),
-              nanoseconds: (responseNow % 1000) * 1e6,
-            },
+        mutate(
+          `messages-${sid}`,
+          (prev: any[] = []) => {
+            const newArray = [...prev];
+            const lastMsg = newArray[newArray.length - 1];
+            if (lastMsg && lastMsg.role === "user" && lastMsg.id.startsWith("opt-")) {
+              lastMsg.id = res.messageIds?.[0] || lastMsg.id; // Overwrite fake ID!
+            }
+            newArray.push({
+              id: res.messageIds?.[1],
+              role: "model" as const,
+              content: JSON.stringify(res.data),
+              parsed: res.data,
+              timestamp: {
+                seconds: Math.floor(responseNow / 1000),
+                nanoseconds: (responseNow % 1000) * 1e6,
+              },
+            });
+            return newArray;
           },
-        ]);
+          false
+        );
 
-        const sessionsRes = await listAIChatSessions(orgId, jobId, interviewId);
-        if (sessionsRes.success && sessionsRes.data) {
-          setSessions(sessionsRes.data);
-        }
+        // Revalidate sessions to update titles and timestamps
+        mutate(`sessions-${orgId}-${jobId}-${interviewId}`);
       } else if (!res.success) {
         toast.error(res.error ?? "Failed to get AI response");
-        setMessages((prev) => {
-          const m = prev[prev.length - 1];
-          if (m && m.role === "user") setInput(m.content);
-          return prev.slice(0, -1);
-        });
+        mutate(
+          `messages-${sid}`,
+          (prev: any[] = []) => {
+            const m = prev[prev.length - 1];
+            if (m && m.role === "user" && sid === activeSessionIdRef.current) setInput(m.content);
+            return prev.slice(0, -1);
+          },
+          false
+        );
       }
     }
 
-    setIsLoading(false);
+    if (sid === activeSessionIdRef.current) {
+      setIsLoading(false);
+    }
   };
 
   const handleClearHistoryInSession = async () => {
@@ -555,7 +580,7 @@ export default function CoPilotChat({
       activeSessionId,
     );
     if (res.success) {
-      setMessages([]);
+      mutate(`messages-${activeSessionId}`, [], false);
       toast.success("History cleared");
     } else {
       toast.error(res.error ?? "Failed to clear context");
@@ -689,10 +714,13 @@ export default function CoPilotChat({
                     newTitle,
                   );
                   if (res.success) {
-                    setSessions((prev) =>
-                      prev.map((s) =>
-                        s.id === sid ? { ...s, title: newTitle } : s,
-                      ),
+                    mutate(
+                      `sessions-${orgId}-${jobId}-${interviewId}`,
+                      (prev: any[] = []) =>
+                        prev.map((s) =>
+                          s.id === sid ? { ...s, title: newTitle } : s
+                        ),
+                      false
                     );
                     toast.success("Chat renamed successfully");
                   } else {
@@ -755,7 +783,7 @@ export default function CoPilotChat({
         >
           {!activeSessionId ||
           (!isHistoryLoading &&
-            !isInitialLoading &&
+            !isSidebarLoading &&
             !isLoading &&
             messages.length === 0) ? (
             <div className="flex flex-col items-center justify-center h-full text-center space-y-4 opacity-50">
@@ -772,7 +800,7 @@ export default function CoPilotChat({
               </div>
             </div>
           ) : isHistoryLoading ||
-            (isInitialLoading && messages.length === 0) ? (
+            (isSidebarLoading && messages.length === 0) ? (
             <AIChatMessageSkeleton />
           ) : (
             <>
@@ -1077,11 +1105,11 @@ export default function CoPilotChat({
                     pendingAborts.current.add(sid);
                     setAbortingSessionIds((prev) => new Set(prev).add(sid));
                     setIsLoading(false);
-                    setMessages((prev) => {
+                    mutate(`messages-${sid}`, (prev: any[] = []) => {
                       const m = prev[prev.length - 1];
                       if (m && m.role === "user") setInput(m.content);
                       return prev.slice(0, -1);
-                    });
+                    }, false);
                     setGeneratingSessionIds((prev) => {
                       const n = new Set(prev);
                       n.delete(sid);
