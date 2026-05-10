@@ -64,7 +64,7 @@ export async function POST(req: Request) {
     // 6. SERVER-SIDE BUSY CHECK (With Self-Healing)
     const questionMeta = sessionData.answers?.[questionId]?.meta;
     const startedAt = questionMeta?.evaluation_started_at;
-    const isStale = startedAt && (Date.now() - new Date(startedAt).getTime() > 120000); // 2 min timeout
+    const isStale = startedAt && (Date.now() - new Date(startedAt).getTime() > 90000); // 90s timeout
 
     if (questionMeta?.is_evaluating === true && !isStale) {
       return NextResponse.json({ 
@@ -114,22 +114,36 @@ export async function POST(req: Request) {
     ]);
 
     // 10. Trigger Execution
-    await engine.execute({
-      language: lang,
-      code: wrappedCode,
-      isSubmit: isSubmit || false,
-      requestId: requestId,
-      metadata: {
-        orgId, jobId, interviewId, sessionId, questionId,
-        signature
-      }
-    });
+    try {
+      await engine.execute({
+        language: lang,
+        code: wrappedCode,
+        isSubmit: isSubmit || false,
+        requestId: requestId,
+        metadata: {
+          orgId, jobId, interviewId, sessionId, questionId,
+          signature
+        }
+      });
 
-    return NextResponse.json({ 
-      success: true, 
-      status: "PENDING",
-      token: requestId 
-    });
+      return NextResponse.json({ 
+        success: true, 
+        status: "PENDING",
+        token: requestId 
+      });
+    } catch (triggerError) {
+      console.error("[ExecutionTrigger] Failed to call engine:", triggerError);
+      
+      // ROLLBACK LOCK: If the engine fails to trigger, unlock immediately
+      await updater.updateMeta(questionId, {
+        [`answers.${questionId}.meta.is_evaluating`]: false,
+        [`answers.${questionId}.meta.status`]: "TRIGGER_FAILED",
+      });
+
+      return NextResponse.json({ 
+        error: "Failed to initiate execution environment. Please try again." 
+      }, { status: 500 });
+    }
 
   } catch (error: any) {
     console.error("Execute API Error:", error);

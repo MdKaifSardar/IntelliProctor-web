@@ -35,13 +35,30 @@ export async function POST(req: Request) {
     const parser = CompilerFactory.getParser(payload);
     const standardResult = parser.parse(payload);
 
-    // 4. Update Firestore using SessionUpdater
+    // 4. Update Firestore using SessionUpdater (With Rescue Catch)
     const updater = new SessionUpdater(orgId, jobId, interviewId, sessionId);
-    const updated = await updater.applyResult(questionId, standardResult, isSubmission);
+    
+    try {
+      const updated = await updater.applyResult(questionId, standardResult, isSubmission);
+      
+      if (!updated) {
+        // Result was likely stale (failed token lock)
+        return NextResponse.json({ success: true, message: "Ignored stale result" });
+      }
 
-    if (!updated) {
-      // Result was likely stale (failed token lock)
-      return NextResponse.json({ success: true, message: "Ignored stale result" });
+      return NextResponse.json({ success: true });
+    } catch (applyError) {
+      console.error("[CallbackRescue] Failed to apply execution result:", applyError);
+      
+      // EMERGENCY UNLOCK: Attempt to free the session even if applying failed
+      await updater.updateMeta(questionId, {
+        [`answers.${questionId}.meta.is_evaluating`]: false,
+        [`answers.${questionId}.meta.status`]: "CALLBACK_ERROR",
+      });
+
+      return NextResponse.json({ 
+        error: "Failed to process results. Deadlock avoided." 
+      }, { status: 500 });
     }
 
     return NextResponse.json({ success: true });
