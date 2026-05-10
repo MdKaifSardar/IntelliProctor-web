@@ -398,6 +398,11 @@ ${mainBody}
     signature: any,
   ): string {
     let mainBody = `print("${this.MARKER_START}")\nprint("[")\n`;
+    mainBody += `import json as _intelli_json\n`;
+    mainBody += `def _intelli_json_cleaner(obj):\n`;
+    mainBody += `    if isinstance(obj, (set, range, complex)): return str(obj)\n`;
+    mainBody += `    try: _intelli_json.dumps(obj); return obj\n`;
+    mainBody += `    except: return str(obj)\n`;
 
     testCases.forEach((tc, i) => {
       mainBody += `try:\n`;
@@ -409,32 +414,31 @@ ${mainBody}
         argsStr.push(`arg_${arg.name}`);
       });
 
-      mainBody += `    import json\n`;
       if (signature.returnType === "void") {
         mainBody += `    ${entryPoint}(${argsStr.join(", ")})\n`;
         const target = signature.targetMutationArg;
-        mainBody += `    actualStr = json.dumps(arg_${target}, separators=(",", ":"))\n`;
-        mainBody += `    expectedStr = "${tc.expectedMutation?.replace(/"/g, '\\"') || ""}"\n`;
+        mainBody += `    actual = arg_${target}\n`;
       } else {
         mainBody += `    actual = ${entryPoint}(${argsStr.join(", ")})\n`;
-        if (signature.returnType === "float") {
-            const expectedVal = TestHarness.getLanguageLiteral("python", signature.returnType, tc.output);
-            mainBody += `    expected = ${expectedVal}\n`;
-            mainBody += `    passed = abs(actual - expected) < 1e-7\n`;
-            mainBody += `    actualStr = str(actual)\n`;
-            mainBody += `    expectedStr = str(expected)\n`;
-        } else {
-            mainBody += `    actualStr = json.dumps(actual, separators=(",", ":"))\n`;
-            mainBody += `    expectedStr = "${tc.output?.replace(/"/g, '\\"') || ""}"\n`;
-        }
       }
 
-      if (signature.returnType !== "float") {
-        mainBody += `    passed = actualStr.replace(" ", "") == expectedStr.replace(" ", "")\n`;
+      const expectedVal = signature.returnType === "float" 
+        ? TestHarness.getLanguageLiteral("python", signature.returnType, tc.output)
+        : `"""${(tc.output || tc.expectedMutation || "").replace(/"""/g, '\\"\\"\\"') }"""`;
+
+      mainBody += `    expected = ${expectedVal}\n`;
+      
+      if (signature.returnType === "float") {
+        mainBody += `    passed = abs(actual - expected) < 1e-7\n`;
+      } else {
+        mainBody += `    _actual_json = _intelli_json.dumps(_intelli_json_cleaner(actual), separators=(",", ":"))\n`;
+        mainBody += `    passed = _actual_json.replace(" ", "") == str(expected).replace(" ", "")\n`;
       }
 
-      mainBody += `    print(f'  {{"id": "{tc.id}", "passed": { "true" if passed else "false" }, "actual": "{actualStr}", "expected": "{expectedStr}"}}', end='')\n`;
-      mainBody += `except Exception as e:\n    print(f'  {{"id": "{tc.id}", "passed": false, "error": "{str(e)}"}}', end='')\n`;
+      mainBody += `    _intelli_res = {"id": "${tc.id}", "passed": passed, "actual": _intelli_json_cleaner(actual), "expected": str(expected)}\n`;
+      mainBody += `    print("  " + _intelli_json.dumps(_intelli_res), end='')\n`;
+      mainBody += `except Exception as e:\n`;
+      mainBody += `    print(f'  {{"id": "${tc.id}", "passed": false, "error": "{str(e)}"}}', end='')\n`;
 
       if (i < testCases.length - 1) mainBody += `print(",")\n`;
       else mainBody += `print("")\n`;

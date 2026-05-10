@@ -100,13 +100,8 @@ export class SessionUpdater {
         testResults.forEach((res: any, i: number) => {
           const status = res.passed ? "✅ [PASS]" : "❌ [FAIL]";
           formattedLogs += `${status} Test Case #${i + 1}\n`;
-          if (!res.passed) {
-            if (res.error) {
-               formattedLogs += `   |-> ⚠️ Runtime Error: ${res.error}\n`;
-            } else {
-               formattedLogs += `   |-> Expected: ${res.expected}\n`;
-               formattedLogs += `   |-> Actual:   ${res.actual}\n`;
-            }
+          if (!res.passed && res.error) {
+             formattedLogs += `   |-> ⚠️ Runtime Error: ${res.error}\n`;
           }
         });
         
@@ -115,6 +110,15 @@ export class SessionUpdater {
         formattedLogs += `SCORE: ${finalScore}/100\n`;
         formattedLogs += `TESTS: ${passed}/${total} passed\n`;
         formattedLogs += `================================\n`;
+
+        // REDACTION: Only save the status data for the database record.
+        // Stripping 'input', 'expected', and 'actual' to prevent cheating.
+        testResults = testResults.map((res: any) => ({
+          id: res.id,
+          passed: res.passed,
+          error: res.error,
+        }));
+
       } catch (err) {
         console.error("Failed to parse harness results:", err);
         formattedLogs = `[SYSTEM ERROR] Failed to parse execution results.\n\nRAW OUTPUT:\n${rawOutput.substring(0, 2000)}`;
