@@ -110,14 +110,14 @@ function prepareSnapshot(
       );
 
       const cleanTC = (tc: any) => {
-        // 1. Start with a full copy of all database fields (preserves 'output', etc.)
+        // 1. Start with a full copy of all database fields
         const obj: any = { ...tc };
 
-        // 2. Apply safe defaults for the execution engine
+        // 2. Safe Defaults for Compiler Engine (Prevents crashes on legacy data)
         if (obj.id === undefined) obj.id = null;
         if (obj.inputs === undefined) obj.inputs = {};
 
-        // 3. Remove any 'undefined' keys to satisfy Firestore
+        // 3. Remove undefined keys to satisfy Firestore
         return Object.fromEntries(
           Object.entries(obj).filter(([_, v]) => v !== undefined),
         );

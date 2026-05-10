@@ -48,10 +48,30 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Question answer not found" }, { status: 404 });
     }
 
+    // 3. Redact sensitive data for SUBMIT evaluations (Zero-Knowledge Submission)
+    const rawEvaluations = answer.evaluations || [];
+    const evaluations = rawEvaluations.map((ev: any) => {
+      if (ev.type === "SUBMIT") {
+        return {
+          ...ev,
+          logs: "[SUBMISSION MODE] Detailed logs hidden for security.",
+          testResults: (ev.testResults || []).map((res: any) => ({
+            id: res.id,
+            passed: res.passed,
+            input: null,
+            actual: null,
+            expected: null,
+            error: res.passed ? null : res.error // Keep errors for UX
+          }))
+        };
+      }
+      return ev;
+    });
+
     // Return only the minimal fields needed for the Terminal feedback loop
     return NextResponse.json({
       meta: answer.meta || {},
-      evaluations: answer.evaluations || [],
+      evaluations: evaluations,
       // We don't return the code (active_work) to save bandwidth during polling
     });
   } catch (error: any) {

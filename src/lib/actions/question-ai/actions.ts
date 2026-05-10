@@ -77,54 +77,51 @@ export async function generateAICoPilotResponse(
     const routing = await resolveRouting(userPrompt, hasExplicitContext);
     const intents = routing.tasks;
 
-    // 2. LAZY CONTEXT RESOLUTION (Only fetch DB if needed)
-    let referencedMessageIndices: number[] = [];
-    let rawHistoryDocs: any[] = [];
-    
-    // Check if we need to touch the DB for history
-    const needsHistory = (targetMessageIds && targetMessageIds.length > 0) || routing.hasReference;
+    // 2. DUAL-TRACK CONTEXT RESOLUTION
+    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+    let resolvedDocs: any[] = [];
 
-    if (needsHistory) {
-        // Fetch limited history (Last 4 as requested for context)
-        const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
-        const historySnap = await sessionRef.collection("messages")
-          .select("role", "content", "references")
-          .orderBy("timestamp", "desc")
-          .limit(4)
-          .get();
-        
-        rawHistoryDocs = historySnap.docs.reverse(); // [Older...Newest]
-
-        if (targetMessageIds && targetMessageIds.length > 0) {
-          // Priority 1: Explicit Tags
-          targetMessageIds.forEach(tid => {
-            const idx = rawHistoryDocs.findIndex(doc => doc.id === tid);
-            if (idx !== -1) referencedMessageIndices.push(idx);
-          });
-        } else if (routing.reference) {
-          // Priority 2: AI Detected Relative Reference (Blind -> Sighted)
-          const actualIdx = (rawHistoryDocs.length - 1) - routing.reference.index;
-          if (actualIdx >= 0) {
-             // Secondary validation: does the keyword match? (Logic-based truth)
-             const docData = rawHistoryDocs[actualIdx].data();
-             const contentLower = docData.content.toLowerCase();
-             if (!routing.reference.keyword || contentLower.includes(routing.reference.keyword.toLowerCase())) {
-                 referencedMessageIndices.push(actualIdx);
-             } else {
-                 // If keyword mismatch, search all 4 for the keyword
-                 const fallbackIdx = rawHistoryDocs.findIndex(d => d.data().content.toLowerCase().includes(routing.reference!.keyword.toLowerCase()));
-                 if (fallbackIdx !== -1) referencedMessageIndices.push(fallbackIdx);
-             }
-          }
-        }
+    // --- Track 1: Explicit UI Tags (fetch directly by ID, no limit) ---
+    if (targetMessageIds && targetMessageIds.length > 0) {
+      const docRefs = targetMessageIds.map(tid =>
+        sessionRef.collection("messages").doc(tid)
+      );
+      const snapshots = await adminDb.getAll(...docRefs);
+      snapshots.forEach(snap => {
+        if (snap.exists) resolvedDocs.push(snap);
+      });
     }
 
-    // 3. HYDRATION (Only attach specifically referenced messages)
+    // --- Track 2: Implicit Natural Language References (limit 4) ---
+    if (!targetMessageIds?.length && routing.hasReference) {
+      const historySnap = await sessionRef.collection("messages")
+        .select("role", "content", "references")
+        .orderBy("timestamp", "desc")
+        .limit(4)
+        .get();
+
+      const recentDocs = historySnap.docs.reverse(); // [Older...Newest]
+
+      if (routing.reference) {
+        const actualIdx = (recentDocs.length - 1) - routing.reference.index;
+        if (actualIdx >= 0) {
+          const docData = recentDocs[actualIdx].data();
+          const contentLower = docData.content.toLowerCase();
+          if (!routing.reference.keyword || contentLower.includes(routing.reference.keyword.toLowerCase())) {
+            resolvedDocs.push(recentDocs[actualIdx]);
+          } else {
+            // Keyword mismatch — search all 4 for the keyword
+            const fallback = recentDocs.find(d => d.data().content.toLowerCase().includes(routing.reference!.keyword.toLowerCase()));
+            if (fallback) resolvedDocs.push(fallback);
+          }
+        }
+      }
+    }
+
+    // 3. HYDRATION (Sanitize and attach resolved messages)
     const history: AIChatMessage[] = [];
-    
-    // Only add messages that were specifically identified as relevant context
-    referencedMessageIndices.forEach(idx => {
-        const doc = rawHistoryDocs[idx];
+
+    resolvedDocs.forEach(doc => {
         const d = doc.data();
         let content = d.content;
 
@@ -142,12 +139,11 @@ export async function generateAICoPilotResponse(
               content = JSON.stringify(parsed);
             } catch (e) {}
         }
-        
+
         history.push({ role: d.role as "user" | "model", content });
     });
 
     // 4. Fetch Session & Model Choice
-    const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
     const sessionSnap = await sessionRef.get();
     const sessionData = sessionSnap.data();
     const modelId = sessionData?.modelId || DEFAULT_MODEL_ID;
@@ -166,8 +162,7 @@ export async function generateAICoPilotResponse(
     if (sessionData?.namingStatus === "PENDING") {
       const timeoutPromise = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 3000));
       titlePromise = Promise.race([
-        engine.generateTitle(userPrompt).catch((err) => {
-          console.error(">>> [TITLE GEN FAILED]", err);
+        engine.generateTitle(userPrompt).catch(() => {
           return undefined;
         }),
         timeoutPromise
@@ -179,12 +174,11 @@ export async function generateAICoPilotResponse(
     const response = results[0];
     const newTitle = titlePromise ? results[1] : undefined;
     
-    console.log(`>>> [GENERATOR AI OUTPUT] (Intents: ${intents.join(", ")}):`, JSON.stringify(response, null, 2));
+
 
     // 7. Safety Check: Detect "Schema Echo" (When AI returns the schema definition instead of data)
     const rawResponse = response as any;
     if (rawResponse.$schema || rawResponse.definitions || (rawResponse.$ref && !rawResponse.intent)) {
-      console.error(">>> [CRITICAL]: AI echoed the JSON schema instead of generating data.");
       throw new Error("AI returned a template instead of actual content. Please try a more specific request.");
     }
 
@@ -231,7 +225,7 @@ export async function generateAICoPilotResponse(
     return { success: true, data: parsed, messageIds: [userMsgRef.id, modelMsgRef.id] };
 
   } catch (err: any) {
-    console.error("AI Gen Error:", err);
+
     return { success: false, error: err.message || "AI generation failed." };
   }
 }
@@ -265,7 +259,7 @@ export async function clearAIChatHistory(
 
     return { success: true };
   } catch (err) {
-    console.error("Clear AI Chat Error:", err);
+
     return { success: false, error: "Failed to clear chat context." };
   }
 }
@@ -439,7 +433,7 @@ export async function deleteAIChatSession(
     await sessionRef.delete();
     return { success: true };
   } catch (err) {
-    console.error("Failed to delete session:", err);
+
     return { success: false, error: "Failed to delete session" };
   }
 }
@@ -461,7 +455,7 @@ export async function deleteAIChatMessages(
     await batch.commit();
     return { success: true };
   } catch (err) {
-    console.error("Failed to delete AI chat messages:", err);
+
     return { success: false, error: "Failed to clean up aborted messages" };
   }
 }
@@ -484,7 +478,7 @@ export async function renameAIChatSession(
     });
     return { success: true };
   } catch (err) {
-    console.error("Failed to rename AI chat session:", err);
+
     return { success: false, error: "Failed to rename session" };
   }
 }

@@ -435,7 +435,6 @@ export default function CoPilotChat({
       localRefs
     );
 
-    console.log(">>> [CO-PILOT RESPONSE]:", res);
 
     // Cleanup generation tracking
     setGeneratingSessionIds((prev) => {

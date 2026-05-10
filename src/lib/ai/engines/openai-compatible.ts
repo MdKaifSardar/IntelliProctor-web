@@ -60,21 +60,17 @@ export class OpenAICompatibleEngine implements AIEngine {
       }
 
       const responseText = choice.message.content || "";
-      console.log(">>> [OPENAI RAW RESPONSE]:", responseText);
 
       const sanitizedJson = extractJson(responseText);
 
       try {
         const parsedJson = JSON.parse(sanitizedJson);
-        console.log(">>> [OPENAI PARSED JSON]:", JSON.stringify(parsedJson, null, 2));
         
         // Runtime Schema Validation (Default to AIResponseSchema if none provided)
         const schema = responseSchema || (AIResponseSchema as any as z.ZodType<T>);
         return schema.parse(parsedJson);
       } catch (parseErr) {
-        console.error(">>> [OPENAI VALIDATION FAILED]:", parseErr);
         if (parseErr instanceof z.ZodError) {
-          console.error(">>> [ZOD ISSUES]:", JSON.stringify(parseErr.issues, null, 2));
         }
         throw {
           code: "INVALID_JSON",
@@ -114,7 +110,6 @@ export class OpenAICompatibleEngine implements AIEngine {
 
       return title || "New Chat";
     } catch (err) {
-      console.error("OpenAI Title Gen Error:", err);
       return "New Chat";
     }
   }
