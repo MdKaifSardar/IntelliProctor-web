@@ -391,16 +391,16 @@ export default function SessionReportPage() {
           </h3>
           {report.hmDecision && report.hmDecision !== "PENDING" ? (
              <div className="flex items-center gap-2 mb-3">
-               <span className={`px-3 py-1 text-xs font-bold rounded-md ${
-                  report.hmDecision === 'ADVANCE' ? 'bg-green-500/10 text-green-500 border border-green-500/20' :
-                  report.hmDecision === 'REJECT' ? 'bg-red-500/10 text-red-500 border border-red-500/20' :
-                  report.hmDecision === 'OFFER' ? 'bg-purple-500/10 text-purple-500 border border-purple-500/20' :
-                  'bg-gray-500/10 text-gray-500 border border-gray-500/20'
+               <span className={`px-2.5 py-1 text-[10px] font-bold rounded-md w-fit whitespace-nowrap border ${
+                  report.hmDecision === 'ADVANCE' ? 'bg-green-500/10 text-green-500 border-green-500/20' :
+                  report.hmDecision === 'REJECT' ? 'bg-red-500/10 text-red-500 border-red-500/20' :
+                  report.hmDecision === 'OFFER' ? 'bg-purple-500/10 text-purple-500 border-purple-500/20' :
+                  'bg-gray-500/10 text-gray-500 border-gray-500/20'
                }`}>{report.hmDecision}</span>
              </div>
           ) : (
              <div className="flex items-center gap-2 mb-3">
-               <span className="px-3 py-1 text-[10px] font-bold rounded-md bg-orange-500/10 text-orange-500 border border-orange-500/20 animate-pulse uppercase tracking-wider">ACTION REQUIRED</span>
+               <span className="px-2.5 py-1 text-[10px] font-bold rounded-md w-fit whitespace-nowrap bg-orange-500/10 text-orange-500 border border-orange-500/20 animate-pulse uppercase tracking-wider">ACTION REQUIRED</span>
              </div>
           )}
           <select 
@@ -603,20 +603,20 @@ export default function SessionReportPage() {
                         {/* Accordion Toggle Header */}
                         <button 
                           onClick={() => toggleQuestion(q.id)}
-                          className={`w-full flex items-center justify-between p-4 rounded-xl border transition-all ${
+                          className={`w-full flex items-center justify-between p-4 sm:p-5 rounded-xl border transition-all ${
                             isQuestionOpen 
                               ? 'bg-[var(--color-primary)]/5 border-[var(--color-primary)] shadow-sm' 
                               : 'bg-[var(--color-bg-secondary)] border-[var(--color-border)] hover:border-[var(--color-primary)]/30'
                           }`}
                         >
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-4">
                             <div className={`p-2 rounded-lg ${isQuestionOpen ? 'bg-[var(--color-primary)] text-white' : 'bg-black/20 text-[var(--color-text-secondary)]'}`}>
                               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
                               </svg>
                             </div>
                             <div className="text-left">
-                              <span className="text-xs font-bold text-[var(--color-text-secondary)] uppercase tracking-widest block leading-none mb-1">Coding Report</span>
+                              <span className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-[0.15em] block leading-none mb-2">Coding Report</span>
                               <span className="text-sm font-semibold text-[var(--color-text)]">
                                 {evaluations.length} Attempts • {best ? `${best.score}% Best Score` : 'No submissions'}
                               </span>
@@ -726,7 +726,7 @@ export default function SessionReportPage() {
                                               <span className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-[0.1em] block mb-2">Test Case Results</span>
                                               <div className="grid grid-cols-1 gap-2">
                                                 {ev.testResults.map((tr: any, i: number) => (
-                                                  <div key={i} className="flex items-center justify-between text-xs bg-black/30 p-2.5 rounded-lg border border-white/5">
+                                                  <div key={i} className="flex items-center justify-between text-[11px] sm:text-xs bg-black/30 p-3 sm:p-4 rounded-lg border border-white/5 shadow-inner">
                                                     <span className="text-[var(--color-text-secondary)] font-medium">Test Case #{i + 1}</span>
                                                     <div className="flex items-center gap-2">
                                                       {tr.passed ? (
