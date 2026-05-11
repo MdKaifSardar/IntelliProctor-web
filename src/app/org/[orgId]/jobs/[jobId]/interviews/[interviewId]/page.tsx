@@ -277,6 +277,8 @@ export default function InterviewDetailPage() {
     if (res.success) {
       toast.success("Session deleted");
       setSessionToDelete(null);
+      // Optimistic Update: Decrement local count
+      setInterview(prev => prev ? { ...prev, candidateCount: Math.max(0, prev.candidateCount - 1) } : null);
       // Refresh list
       queryCache.current = {};
       fetchCandidates(
@@ -310,8 +312,11 @@ export default function InterviewDetailPage() {
     );
     if (res.success) {
       toast.success(`Deleted ${selectedSessions.size} sessions`);
+      const countDeleted = selectedSessions.size;
       setSelectedSessions(new Set());
       setShowBulkDeleteConfirm(false);
+      // Optimistic Update: Decrement local count
+      setInterview(prev => prev ? { ...prev, candidateCount: Math.max(0, prev.candidateCount - countDeleted) } : null);
       // Refresh list
       queryCache.current = {};
       fetchCandidates(
@@ -723,6 +728,8 @@ export default function InterviewDetailPage() {
       setSingleEmail("");
       setSingleName("");
       setShowInviteModal(false);
+      // Optimistic Update: Increment local count
+      setInterview(prev => prev ? { ...prev, candidateCount: (prev.candidateCount || 0) + 1 } : null);
       // Invalidate cache and fetch fresh list
       queryCache.current = {};
       fetchCandidates(
@@ -734,6 +741,11 @@ export default function InterviewDetailPage() {
         true,
         limit,
       );
+      // Also refresh interview detail to update metadata
+      const intRes = await getInterview(orgId, jobId, interviewId);
+      if (intRes.success && intRes.data) {
+        setInterview(intRes.data);
+      }
     } else {
       toast.error(result.error ?? "Failed to invite");
     }
@@ -759,6 +771,8 @@ export default function InterviewDetailPage() {
       );
       setBulkCSV("");
       setShowInviteModal(false);
+      // Optimistic Update: Increment local count
+      setInterview(prev => prev ? { ...prev, candidateCount: (prev.candidateCount || 0) + invited } : null);
       // Invalidate cache and fetch fresh list
       queryCache.current = {};
       fetchCandidates(
@@ -770,6 +784,11 @@ export default function InterviewDetailPage() {
         true,
         limit,
       );
+      // Refresh interview detail
+      const intRes = await getInterview(orgId, jobId, interviewId);
+      if (intRes.success && intRes.data) {
+        setInterview(intRes.data);
+      }
     } else {
       toast.error(result.error ?? "Bulk invite failed");
     }
