@@ -75,10 +75,10 @@ export class SessionUpdater {
     });
   }
 
-  /**
+   /**
    * Processes the execution result and updates Firestore.
    */
-  async applyResult(questionId: string, result: StandardExecutionResult, isSubmit: boolean) {
+  async applyResult(questionId: string, result: StandardExecutionResult, isSubmit: boolean, lang?: string) {
     try {
       const sessionDoc = await this.sessionRef.get();
       if (!sessionDoc.exists) throw new Error("Session not found");
@@ -152,7 +152,7 @@ export class SessionUpdater {
       const newEval: any = {
         type: isSubmit ? "SUBMIT" : "RUN",
         score: finalScore,
-        lang: data.answers?.[questionId]?.lang || "unknown",
+        lang: lang || data.answers?.[questionId]?.lang || "unknown",
         logs: formattedLogs,
         testResults,
         time: result.time || null,
