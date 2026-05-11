@@ -152,6 +152,7 @@ export class SessionUpdater {
       const newEval: any = {
         type: isSubmit ? "SUBMIT" : "RUN",
         score: finalScore,
+        lang: data.answers?.[questionId]?.lang || "unknown",
         logs: formattedLogs,
         testResults,
         time: result.time || null,

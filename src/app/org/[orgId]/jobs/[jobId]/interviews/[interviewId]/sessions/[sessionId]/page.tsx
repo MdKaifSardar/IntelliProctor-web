@@ -660,7 +660,7 @@ export default function SessionReportPage() {
                                   </div>
                                 </div>
                                 <pre className="text-sm font-mono text-[var(--color-text)] bg-black/40 p-4 rounded-xl overflow-x-auto border border-white/5 leading-relaxed shadow-inner">
-                                  {best.code || active.find((a: any) => a.lang === best.lang)?.code || "Code not found"}
+                                  {best.code || active.find((a: any) => a.lang === (best.lang || "python"))?.code || "Code snapshot not available"}
                                 </pre>
                               </div>
                             ) : (
@@ -688,7 +688,7 @@ export default function SessionReportPage() {
                                     >
                                       <div className="flex justify-between items-center mb-2">
                                         <div className="flex items-center gap-3">
-                                          <span className="text-xs font-mono font-bold text-[var(--color-text)] uppercase tracking-tight">{ev.lang}</span>
+                                          <span className="text-xs font-mono font-bold text-[var(--color-text)] uppercase tracking-tight">{ev.lang || "Code"}</span>
                                           <span className={`text-sm font-black ${ev.score >= 80 ? 'text-green-500' : 'text-yellow-500'}`}>
                                             {ev.score}%
                                           </span>
