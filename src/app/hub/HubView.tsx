@@ -39,10 +39,10 @@ export default function HubView({ initialUser, initialMemberships }: HubViewProp
   const router = useRouter();
   const dispatch = useAppDispatch();
 
-  const user = useAppSelector((s) => s.auth.user) || initialUser;
-  const memberships = useAppSelector((s) => s.organization.memberships).length > 0 
-    ? useAppSelector((s) => s.organization.memberships) 
-    : initialMemberships;
+  const reduxUser = useAppSelector((s) => s.auth.user);
+  const reduxMemberships = useAppSelector((s) => s.organization.memberships);
+  const user = reduxUser || initialUser;
+  const memberships = reduxMemberships.length > 0 ? reduxMemberships : initialMemberships;
     
   const themeMode = useAppSelector((s) => s.theme.mode);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
