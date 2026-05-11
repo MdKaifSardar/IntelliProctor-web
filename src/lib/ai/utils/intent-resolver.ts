@@ -8,7 +8,7 @@ import { extractJson } from "../utils";
  * SCHEMA: THE ROUTER DECISION
  */
 export const RouterResponseSchema = z.object({
-  tasks: z.array(z.enum(["CODE", "MCQ", "MULTI_SELECT", "SYLLABUS", "TEXT", "CHAT"])),
+  tasks: z.array(z.enum(["CODE", "MCQ", "MULTI_SELECT", "SYLLABUS", "TEXT", "CHAT", "INVALID_INTENT"])),
   hasReference: z.boolean(),
   reference: z.object({
     index: z.number(),
