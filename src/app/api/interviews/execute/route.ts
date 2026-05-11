@@ -100,6 +100,7 @@ export async function POST(req: Request) {
 
     // 9. Update state to PENDING (Lock the session early)
     const updatePayload: any = {
+      [`answers.${questionId}.lang`]: lang, // Persist for session consistency
       [`answers.${questionId}.meta.is_evaluating`]: true,
       [`answers.${questionId}.meta.active_token`]: requestId,
       [`answers.${questionId}.meta.status`]: "PENDING",
@@ -122,6 +123,7 @@ export async function POST(req: Request) {
         requestId: requestId,
         metadata: {
           orgId, jobId, interviewId, sessionId, questionId,
+          lang, // Carry language through the pipeline for robust reporting
           signature
         }
       });

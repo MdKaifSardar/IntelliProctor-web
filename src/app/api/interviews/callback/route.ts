@@ -17,6 +17,7 @@ export async function POST(req: Request) {
     const interviewId = url.searchParams.get("interviewId") || meta.interviewId;
     const sessionId = url.searchParams.get("sessionId") || meta.sessionId;
     const questionId = url.searchParams.get("questionId") || meta.questionId;
+    const lang = url.searchParams.get("lang") || meta.lang; // Robust lang tracking
     const sig = url.searchParams.get("sig") || meta.signature;
     const isSubmission = (url.searchParams.get("submit") === "true") || (meta.isSubmit === true);
 
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
     const updater = new SessionUpdater(orgId, jobId, interviewId, sessionId);
     
     try {
-      const updated = await updater.applyResult(questionId, standardResult, isSubmission);
+      const updated = await updater.applyResult(questionId, standardResult, isSubmission, lang);
       
       if (!updated) {
         // Result was likely stale (failed token lock)

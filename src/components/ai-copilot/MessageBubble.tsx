@@ -75,12 +75,12 @@ const MessageBubble = memo(function MessageBubble({
               code({ node, inline, className, children, ...props }: any) {
                 const match = /language-(\w+)/.exec(className || '');
                 return !inline ? (
-                  <div className="rounded-xl overflow-hidden my-3 border border-[var(--color-border)] shadow-sm">
+                  <div className="inline-block align-middle rounded-xl overflow-hidden my-0.5 mx-1 border border-[var(--color-border)] shadow-sm max-w-full w-fit">
                     <SyntaxHighlighter
                       style={vscDarkPlus}
                       language={match ? match[1] : 'text'}
                       PreTag="div"
-                      customStyle={{ margin: 0, padding: '1rem', background: 'var(--color-bg-secondary)', fontSize: '12px' }}
+                      customStyle={{ margin: 0, padding: '0.4rem 0.8rem', background: 'var(--color-bg-secondary)', fontSize: '12px' }}
                       {...props}
                     >
                       {String(children).replace(/\n$/, '')}

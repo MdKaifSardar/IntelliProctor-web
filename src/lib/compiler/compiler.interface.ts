@@ -29,6 +29,7 @@ export interface ExecutionRequest {
     interviewId: string;
     sessionId: string;
     questionId: string;
+    lang: string; // Statutory language for reporting
     signature: string;
   };
 }
