@@ -127,10 +127,14 @@ export async function POST(req: Request) {
       maxScore += points;
 
       const incomingAnswer = answers[qId];
-      if (incomingAnswer === undefined) continue;
-
+      
       // 5a. Universal "Early Return" for Skipped Questions
-      const hasAnswer = incomingAnswer !== null && incomingAnswer !== "" && (!Array.isArray(incomingAnswer) || incomingAnswer.length > 0);
+      const hasAnswer = (
+        incomingAnswer !== undefined && 
+        incomingAnswer !== null && 
+        incomingAnswer !== "" && 
+        (!Array.isArray(incomingAnswer) || incomingAnswer.length > 0)
+      );
       
       if (!hasAnswer && qType !== "CODE") {
         scores[qId] = 0; // Auto-fail skipped questions
@@ -155,7 +159,7 @@ export async function POST(req: Request) {
 
         // Grade based on best_evaluation
         if (merged.best_evaluation) {
-          const qScore = (merged.best_evaluation.score / 100) * points;
+          const qScore = ((merged.best_evaluation.score ?? 0) / 100) * points;
           verifiedScore += qScore;
           scores[qId] = qScore;
         } else {
@@ -165,8 +169,18 @@ export async function POST(req: Request) {
         // 5b. Parallel AI Text Evaluation
         finalAnswers[qId] = { text: incomingAnswer }; // Placeholder
         
+        const aiGradingPromise = evaluateTextAnswer(snapshotItem.text, incomingAnswer, points);
+        
+        // 15-second timeout for AI grading to prevent hanging the submission
+        const timeoutPromise = new Promise<any>((resolve) => 
+          setTimeout(() => resolve({ 
+            score: null, 
+            feedback: "AI Grading timed out. Pending manual review." 
+          }), 15000)
+        );
+
         gradingPromises.push(
-          evaluateTextAnswer(snapshotItem.text, incomingAnswer, points).then((result) => {
+          Promise.race([aiGradingPromise, timeoutPromise]).then((result) => {
             if (result.score !== null) {
               verifiedScore += result.score;
               scores[qId] = result.score;
@@ -222,6 +236,9 @@ export async function POST(req: Request) {
 
     // Await all background grading
     await Promise.all(gradingPromises);
+
+    // Final numeric cleanup
+    verifiedScore = Math.round(verifiedScore * 100) / 100;
 
     // 6. Calculate Final Risk Score based on Telemetry
     let riskScore = 0;
