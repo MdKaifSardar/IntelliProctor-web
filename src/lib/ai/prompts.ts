@@ -3,7 +3,7 @@ import { zodToJsonSchema } from "zod-to-json-schema";
 import { AIResponseSchema } from "../models/ai-response";
 import { BaseFieldsSchema, McqFieldsSchema, CodeFieldsSchema } from "../models/question";
 
-export type AITask = "MCQ" | "MULTI_SELECT" | "CODE" | "TEXT" | "SYLLABUS" | "CHAT";
+export type AITask = "MCQ" | "MULTI_SELECT" | "CODE" | "TEXT" | "SYLLABUS" | "CHAT" | "INVALID_INTENT";
 
 /**
  * BASE IDENTITY: The core persona and JSON shell.
@@ -74,7 +74,7 @@ function getDynamicSchema(tasks: AITask[]) {
                 type: "array", 
                 items: {
                     type: "string",
-                    enum: ["CODE", "MCQ", "MULTI_SELECT", "TEXT", "SYLLABUS", "CHAT"],
+                    enum: ["CODE", "MCQ", "MULTI_SELECT", "TEXT", "SYLLABUS", "CHAT", "INVALID_INTENT"],
                 },
                 description: "The list of all tasks performed in this response"
             }

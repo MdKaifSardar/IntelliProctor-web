@@ -1,17 +1,17 @@
 import { z } from "zod";
 import { AIProposedQuestion } from "../models/question";
 
-export type AIIntent = "CODE" | "MCQ" | "MULTI_SELECT" | "TEXT" | "SYLLABUS" | "CHAT";
+export type AIIntent = "CODE" | "MCQ" | "MULTI_SELECT" | "TEXT" | "SYLLABUS" | "CHAT" | "INVALID_INTENT";
 
 export interface AIChatMessage {
   role: "user" | "model";
   content: string;
-  intent?: AIIntent;
+  intent?: AIIntent[];
 }
 
 export interface AIResponse {
   message?: string;
-  intent: AIIntent;
+  intent: AIIntent[];
   syllabus?: { topic: string; description: string }[];
   questions?: AIProposedQuestion[];
 }

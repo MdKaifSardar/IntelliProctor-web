@@ -77,8 +77,39 @@ export async function generateAICoPilotResponse(
     const routing = await resolveRouting(userPrompt, hasExplicitContext);
     const intents = routing.tasks;
 
-    // 2. DUAL-TRACK CONTEXT RESOLUTION
     const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+
+    // --- GUARDRAIL KILL-SWITCH (Stateless & Token-Saving) ---
+    if (intents.includes("INVALID_INTENT")) {
+      const rejectionMessage = "I am specialized in Interview Architecture and can only assist with question design, technical evaluation strategy, and curriculum planning. Please let me know how I can help with your interview goals!";
+      
+      const now = new Date();
+      const batch = adminDb.batch();
+      const userMsgRef = sessionRef.collection("messages").doc();
+      const modelMsgRef = sessionRef.collection("messages").doc();
+
+      batch.set(userMsgRef, {
+        role: "user",
+        content: userPrompt,
+        references: clientRefs || [],
+        timestamp: now,
+      });
+      batch.set(modelMsgRef, {
+        role: "model",
+        content: JSON.stringify({ message: rejectionMessage, intent: ["INVALID_INTENT"] }),
+        intent: ["INVALID_INTENT"],
+        timestamp: new Date(now.getTime() + 50),
+      });
+      await batch.commit();
+
+      return { 
+        success: true, 
+        data: { message: rejectionMessage, intent: ["INVALID_INTENT"] },
+        messageIds: [userMsgRef.id, modelMsgRef.id]
+      };
+    }
+
+    // 2. DUAL-TRACK CONTEXT RESOLUTION
     let resolvedDocs: any[] = [];
 
     // --- Track 1: Explicit UI Tags (fetch directly by ID, no limit) ---

@@ -13,8 +13,8 @@ export const AIResponseSchema = z.object({
     // 2. Normalize values: toUpperCase() and filter out nulls/invalid
     return arr
       .map(v => typeof v === "string" ? v.toUpperCase() : v)
-      .filter(v => ["CODE", "MCQ", "MULTI_SELECT", "TEXT", "SYLLABUS", "CHAT"].includes(v));
-  }, z.array(z.enum(["CODE", "MCQ", "MULTI_SELECT", "TEXT", "SYLLABUS", "CHAT"]))).describe("The detected intents of the user request"),
+      .filter(v => ["CODE", "MCQ", "MULTI_SELECT", "TEXT", "SYLLABUS", "CHAT", "INVALID_INTENT"].includes(v));
+  }, z.array(z.enum(["CODE", "MCQ", "MULTI_SELECT", "TEXT", "SYLLABUS", "CHAT", "INVALID_INTENT"]))).describe("The detected intents of the user request"),
   syllabus: z.array(z.object({
     topic: z.string(),
     description: z.string()
