@@ -2,7 +2,7 @@
 
 import { adminDb } from "@/lib/db/db";
 import { getCurrentUser } from "@/lib/activity/auth";
-import { requireAdmin, requireRole, type OrgRole } from "@/lib/activity/org";
+import { requireAdmin, requireRole, verifyOrgMembership, type OrgRole } from "@/lib/activity/org";
 import { FieldValue } from "firebase-admin/firestore";
 
 interface ActionResult<T = null> {
@@ -443,5 +443,20 @@ export async function removeMember(
     const message =
       err instanceof Error ? err.message : "Failed to remove member";
     return { success: false, error: message };
+  }
+}
+// ─── Get Current User Role ──────────────────────────
+
+export async function getCurrentUserRole(
+  orgId: string,
+): Promise<ActionResult<OrgRole>> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: "Not authenticated" };
+    const role = await verifyOrgMembership(user.uid, orgId);
+    if (!role) return { success: false, error: "Not a member" };
+    return { success: true, data: role };
+  } catch (err) {
+    return { success: false, error: "Failed to get role" };
   }
 }
