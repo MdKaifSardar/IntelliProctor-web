@@ -29,8 +29,7 @@ import {
 } from "@/lib/actions/interview/actions";
 import { getJob } from "@/lib/actions/job/actions";
 import ConfirmModal from "@/components/ConfirmModal";
-import PageHeaderSkeleton from "@/components/ui/Skeleton/PageHeaderSkeleton";
-import StatsSkeleton from "@/components/ui/Skeleton/StatsSkeleton";
+import InterviewDetailSkeleton from "@/components/ui/Skeleton/InterviewDetailSkeleton";
 
 
 const statusColors: Record<string, string> = {
@@ -407,10 +406,7 @@ export default function InterviewDetailPage() {
 
       {/* Conditionally render header and config blocks vs skeletons */}
       {!interview ? (
-        <>
-          <PageHeaderSkeleton />
-          <StatsSkeleton />
-        </>
+        <InterviewDetailSkeleton />
       ) : (
         <>
           {/* Header */}
