@@ -54,7 +54,7 @@ const MarkdownRenderer = ({ children }: { children: string }) => (
             {String(children).replace(/\n$/, "")}
           </SyntaxHighlighter>
         ) : (
-          <code className="bg-[#1e1e1e] px-1.5 py-0.5 rounded text-indigo-400 font-mono text-xs border border-white/5" {...props}>
+          <code className="bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded text-indigo-500 font-mono text-xs" {...props}>
             {children}
           </code>
         );

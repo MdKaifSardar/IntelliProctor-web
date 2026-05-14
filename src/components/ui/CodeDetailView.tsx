@@ -135,29 +135,29 @@ export default function CodeDetailView({
             {/* Technical Metadata */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {activeSig && (
-                <div className={`sm:col-span-2 bg-[#1e1e1e] border border-white/5 rounded-xl ${s.padding}`}>
-                  <label className={`${s.label} font-bold text-gray-400 uppercase block mb-1`}>Function Signature ({selectedLang})</label>
-                  <code className={`${s.data} font-bold text-indigo-400 font-mono break-all`}>
+                <div className={`sm:col-span-2 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
+                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase block mb-1`}>Function Signature ({selectedLang})</label>
+                  <code className={`${s.data} font-bold text-indigo-500 font-mono break-all`}>
                     {activeSig.returnType} {activeSig.name || 'solution'}({activeSig.args?.map((a: any) => `${a.name}: ${a.type}`).join(', ')})
                   </code>
                 </div>
               )}
               
               {activeSig?.targetMutationArg && (
-                <div className={`bg-[#1e1e1e] border border-white/5 rounded-xl ${s.padding}`}>
-                  <label className={`${s.label} font-bold text-emerald-500/80 uppercase block mb-1`}>In-Place Mutation</label>
-                  <code className={`${s.data} font-bold text-emerald-400 font-mono`}>
+                <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
+                  <label className={`${s.label} font-bold text-emerald-600 uppercase block mb-1`}>In-Place Mutation</label>
+                  <code className={`${s.data} font-bold text-emerald-500 font-mono`}>
                     Mutates: {activeSig.targetMutationArg}
                   </code>
                 </div>
               )}
 
               {languages.length > 0 && (
-                <div className={`bg-[#1e1e1e] border border-white/5 rounded-xl ${s.padding}`}>
-                  <label className={`${s.label} font-bold text-gray-400 uppercase block mb-1`}>Supported Languages</label>
+                <div className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl ${s.padding}`}>
+                  <label className={`${s.label} font-bold text-[var(--color-text-secondary)] uppercase block mb-1`}>Supported Languages</label>
                   <div className="flex flex-wrap gap-1 mt-1">
                     {languages.map(l => (
-                      <span key={l} className={`px-1.5 py-0.5 rounded ${s.label} font-bold uppercase bg-white/5 border border-white/10 text-gray-400`}>
+                      <span key={l} className={`px-1.5 py-0.5 rounded ${s.label} font-bold uppercase bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)]`}>
                         {l}
                       </span>
                     ))}
@@ -257,7 +257,7 @@ export default function CodeDetailView({
                           const inputVal = test.inputs?.[arg.name] ?? (isSingleArg ? test.input : undefined);
                           return (
                             <td key={arg.name} className="px-3 py-2">
-                              <code className={`${s.data} font-mono text-gray-200 bg-[#121212] px-1.5 py-0.5 rounded border border-white/5 break-all block max-h-24 overflow-y-auto`}>
+                              <code className="text-[10px] font-mono text-[var(--color-text)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 rounded border border-[var(--color-border)] break-all block max-h-24 overflow-y-auto">
                                 {formatValue(inputVal)}
                               </code>
                             </td>
@@ -271,7 +271,7 @@ export default function CodeDetailView({
                         </td>
                       )}
                       <td className="px-3 py-2">
-                        <code className="text-[10px] font-mono text-emerald-400 bg-[#121212] px-1.5 py-0.5 rounded border border-emerald-500/10 break-all block max-h-24 overflow-y-auto">
+                        <code className="text-[10px] font-mono text-emerald-600 bg-emerald-500/5 px-1.5 py-0.5 rounded border border-emerald-500/10 break-all block max-h-24 overflow-y-auto">
                           {formatValue(activeSig?.returnType === 'void' ? test.expectedMutation : (test.output ?? test.expectedOutput))}
                         </code>
                       </td>

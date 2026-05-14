@@ -264,8 +264,6 @@ export interface PaginatedSessions {
   totalCount: number;
   totalPages: number;
   currentPage: number;
-  activeCount: number;
-  completedCount: number;
 }
 
 export async function listSessions(
@@ -336,12 +334,6 @@ export async function listSessions(
       };
     });
 
-    // 0. Calculate global stats BEFORE filtering/paging
-    const activeCount = sessions.filter(s => s.status === "IN_PROGRESS").length;
-    const completedCount = sessions.filter(s => 
-      s.status === "COMPLETED" || s.status === "SUBMITTED" || s.status === "FLAGGED"
-    ).length;
-
     // 1. Filter by Status
     if (statusFilter !== "ALL") {
       sessions = sessions.filter((s) => s.status === statusFilter);
@@ -392,8 +384,6 @@ export async function listSessions(
         totalCount,
         totalPages,
         currentPage: validPage,
-        activeCount,
-        completedCount,
       },
     };
   } catch (err) {

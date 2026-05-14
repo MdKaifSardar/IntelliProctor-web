@@ -235,7 +235,7 @@ export async function listInterviews(
 
 // ─── Get Interview Detail ───────────────────────────
 
-interface InterviewDetail extends InterviewListItem {
+export interface InterviewDetail extends InterviewListItem {
   config: InterviewConfig;
   bufferMinutes: number;
   createdBy: string;
