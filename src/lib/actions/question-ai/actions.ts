@@ -69,15 +69,25 @@ export async function generateAICoPilotResponse(
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
-    // 1. ROUTING (Blind AI + Keyword Fallback - 0 DB Reads)
-    const hasExplicitContext = (targetMessageIds && targetMessageIds.length > 0) || 
-                               (groupIds && groupIds.length > 0) || 
-                               (specificQuestionIds && specificQuestionIds.length > 0);
-
-    const routing = await resolveRouting(userPrompt, hasExplicitContext);
-    const intents = routing.tasks;
-
     const sessionRef = adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/ai_chat_sessions/${sessionId}`);
+
+    // 1. ROUTING (Blind AI + Keyword Fallback - 0 DB Reads for content, 1 for history)
+    const lastMsgSnap = await sessionRef.collection("messages")
+      .orderBy("timestamp", "desc")
+      .limit(1)
+      .get();
+    const lastIntent = lastMsgSnap.docs[0]?.data()?.intent || [];
+
+    const hasExplicitContext = !!((targetMessageIds && targetMessageIds.length > 0) || 
+                               (groupIds && groupIds.length > 0) || 
+                               (specificQuestionIds && specificQuestionIds.length > 0));
+
+    const routing = await resolveRouting(userPrompt, {
+      hasExplicitContext,
+      lastIntent,
+      itemTypes: clientRefs?.map(r => r.type) || []
+    });
+    const intents = routing.tasks;
 
     // --- GUARDRAIL KILL-SWITCH (Stateless & Token-Saving) ---
     if (intents.includes("INVALID_INTENT")) {
@@ -149,8 +159,28 @@ export async function generateAICoPilotResponse(
       }
     }
 
+    // --- Track 3: External Entity Context (Questions/Groups) ---
+    const externalContext = await fetchContextData(
+      orgId,
+      jobId,
+      interviewId,
+      groupIds,
+      specificQuestionIds,
+    );
+    
     // 3. HYDRATION (Sanitize and attach resolved messages)
     const history: AIChatMessage[] = [];
+
+    // Prepend ground-truth context if available
+    if (externalContext.contextStr) {
+        history.push({
+            role: "model",
+            content: JSON.stringify({
+                message: `[INTERVIEW CONTEXT HYDRATED]\n${externalContext.contextStr}`,
+                intent: ["CONTEXT"]
+            })
+        });
+    }
 
     resolvedDocs.forEach(doc => {
         const d = doc.data();
@@ -232,10 +262,20 @@ export async function generateAICoPilotResponse(
     const userMsgRef = sessionRef.collection("messages").doc();
     const modelMsgRef = sessionRef.collection("messages").doc();
 
+    // Merge client references with resolved external references for full transparency
+    const finalRefs = [...(clientRefs || [])];
+    if (externalContext.references?.length) {
+      externalContext.references.forEach(ref => {
+        if (!finalRefs.some(r => r.id === ref.id)) {
+          finalRefs.push(ref);
+        }
+      });
+    }
+
     batch.set(userMsgRef, {
       role: "user",
       content: userPrompt,
-      references: clientRefs || [],
+      references: finalRefs,
       timestamp: now,
     });
     batch.set(modelMsgRef, {

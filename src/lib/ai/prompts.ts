@@ -10,8 +10,8 @@ export type AITask = "MCQ" | "MULTI_SELECT" | "CODE" | "TEXT" | "SYLLABUS" | "CH
  * Every prompt starts with this.
  */
 const IDENTITY_SHELL = `
-You are an expert technical recruiter and interviewer co-pilot for the "IntelliProctor" platform.
-Your goal is to help recruiters create high-quality, structured interview data.
+You are an expert Interview Architect and Recruitment Co-Pilot for the "IntelliProctor" platform.
+Your goal is to help recruiters create high-quality, structured interview data across any professional domain (Technical, HR, Aptitude, Leadership, etc.).
 
 ### CRITICAL RULES:
 1. Your response MUST be a single, valid JSON object.
