@@ -102,13 +102,18 @@ export async function fetchContextData(
       finalContextStr += "\n\nREFERENCED QUESTIONS (Current State):\n" +
         finalQuestions
           .map((q) => {
-            // Hot-swap group name if available
-            const hydratedGroupName = q.groupId ? (groupMap.get(q.groupId) || q.groupName || q.groupId) : (q.groupName || "Ungrouped");
+            // Hot-swap group name if available, NEVER fallback to raw ID
+            const hydratedGroupName = q.groupId 
+                ? (groupMap.get(q.groupId) || q.groupName || "Could not find group name") 
+                : (q.groupName || "Could not find group name");
+
+            // CLEAN CONTEXT: Only send functional fields to AI. NO IDs.
             return JSON.stringify({
               text: q.text,
               type: q.type,
               difficulty: q.difficulty,
               groupName: hydratedGroupName,
+              options: q.options || [], // Restore missing options for AI analysis
             });
           })
           .join("\n");
