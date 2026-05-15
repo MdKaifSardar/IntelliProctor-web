@@ -9,23 +9,24 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 interface PageProps {
-  params: {
+  params: Promise<{
     orgId: string;
     jobId: string;
     interviewId: string;
-  };
-  searchParams: {
+  }>;
+  searchParams: Promise<{
     q?: string;
     status?: string;
     sort?: string;
     dir?: string;
     page?: string;
     limit?: string;
-  };
+  }>;
 }
 
 export default async function CandidatesPage({ params, searchParams }: PageProps) {
-  const { orgId, jobId, interviewId } = params;
+  const { orgId, jobId, interviewId } = await params;
+  const sParams = await searchParams;
 
   // 1. Auth & RBAC (Server Side)
   const user = await getCurrentUser();
@@ -35,12 +36,12 @@ export default async function CandidatesPage({ params, searchParams }: PageProps
   if (!role) redirect("/dashboard");
 
   // 2. Data Fetching (Parallel)
-  const page = parseInt(searchParams.page || "1");
-  const limit = parseInt(searchParams.limit || "10");
-  const search = searchParams.q || "";
-  const statusFilter = searchParams.status || "ALL";
-  const sortField = searchParams.sort || "createdAt";
-  const sortDirection = (searchParams.dir as "asc" | "desc") || "desc";
+  const page = parseInt(sParams.page || "1");
+  const limit = parseInt(sParams.limit || "10");
+  const search = sParams.q || "";
+  const statusFilter = sParams.status || "ALL";
+  const sortField = sParams.sort || "createdAt";
+  const sortDirection = (sParams.dir as "asc" | "desc") || "desc";
 
   const [intRes, jobRes, sessRes] = await Promise.all([
     getInterview(orgId, jobId, interviewId),

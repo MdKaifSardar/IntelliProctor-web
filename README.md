@@ -18,7 +18,13 @@ The **IntelliProctor Web Console** is a high-performance recruiter-first platfor
 *   **Risk Scoring**: Instant visibility into AI-calibrated risk levels for every session.
 *   **Detailed Timelines**: Drill down into specific behavioral anomalies with timestamped evidence.
 
-### 3. Efficiency at Scale (Bulk Actions)
+### 3. Interview Architect & AI Copilot
+*   **AI Question Copilot**: A specialized "Interview Architect" that assists in generating context-aware coding tasks, MCQs, and behavioral questions.
+*   **Smart Context Routing**: The Copilot automatically resolves tagged questions, groups, and historical chat context to provide high-precision architectural advice.
+*   **Group-First Architecture**: Organize vast question banks into logical groups for modular stage-based testing.
+*   **Proctoring Configurator**: Visual management of YOLO-based face/object detection and audio monitoring sensitivity for specialized assessment environments.
+
+### 4. Efficiency at Scale (Bulk Actions)
 *   **Bulk Intelligence**: Perform actions on hundreds of candidates at once (Invite, Advance, Reject, Notify).
 *   **Safe Advancement**: Strict validation ensures candidates are only moved to **ACTIVE** stages that are ready for assessment.
 *   **Responsive Confirmations**: Mandatory double-confirmation modals for all critical bulk operations to prevent misclicks.
@@ -43,7 +49,8 @@ src/
 ├── app/                  # Next.js App Router (Pages & Layouts)
 ├── components/           # UI Components (Modals, Skeletons, Navbar)
 ├── lib/
-│   ├── actions/          # Server Actions (Candidate, Job, Interview)
+│   ├── actions/          # Server Actions (Candidate, Job, Interview, AI)
+│   ├── ai/               # AI Engine (Intents, Prompts, Context Resolution)
 │   ├── activity/         # Auth & Role-based utility functions
 │   ├── db/               # Firebase Admin SDK initialization
 │   └── models/           # Zod schemas & TypeScript interfaces

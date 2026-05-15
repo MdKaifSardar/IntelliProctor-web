@@ -31,7 +31,6 @@ import { getJob } from "@/lib/actions/job/actions";
 import ConfirmModal from "@/components/ConfirmModal";
 import InterviewDetailSkeleton from "@/components/ui/Skeleton/InterviewDetailSkeleton";
 
-
 const statusColors: Record<string, string> = {
   DRAFT: "bg-gray-500/10 text-gray-400",
   ACTIVE: "bg-green-500/10 text-green-500",
@@ -949,7 +948,9 @@ export default function InterviewDetailPage() {
                           onChange={(e) =>
                             setEditWeights((prev) => ({
                               ...prev,
-                              [key as keyof typeof prev]: parseFloat(e.target.value),
+                              [key as keyof typeof prev]: parseFloat(
+                                e.target.value,
+                              ),
                             }))
                           }
                           disabled={!editModules.includes(module)}
@@ -1002,8 +1003,9 @@ export default function InterviewDetailPage() {
                     Interview Content
                   </h2>
                   <p className="text-sm text-[var(--color-text-secondary)] mt-1 max-w-xl">
-                    View and manage the automated assessment questions, programming
-                    tasks, and multiple-choice questions for this interview.
+                    View and manage the automated assessment questions,
+                    programming tasks, and multiple-choice questions for this
+                    interview.
                   </p>
                 </div>
               </div>
