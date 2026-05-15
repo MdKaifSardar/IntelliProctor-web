@@ -164,7 +164,12 @@ interface InterviewListItem {
 export async function listInterviews(
   orgId: string,
   jobId: string,
-): Promise<ActionResult<{ pipeline: InterviewListItem[]; standalone: InterviewListItem[] }>> {
+): Promise<
+  ActionResult<{
+    pipeline: InterviewListItem[];
+    standalone: InterviewListItem[];
+  }>
+> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
@@ -173,7 +178,13 @@ export async function listInterviews(
       adminDb.doc(`organizations/${orgId}/jobs/${jobId}`).get(),
       adminDb
         .collection(`organizations/${orgId}/jobs/${jobId}/interviews`)
-        .select("title", "status", "scheduled_start", "scheduled_end", "created_at")
+        .select(
+          "title",
+          "status",
+          "scheduled_start",
+          "scheduled_end",
+          "created_at",
+        )
         .get(),
     ]);
 
@@ -217,8 +228,12 @@ export async function listInterviews(
     const standalone: InterviewListItem[] = [...interviewMap.values()]
       .filter((item) => !stageIdSet.has(item.id))
       .sort((a, b) => {
-        const timeA = a.scheduledStart ? new Date(a.scheduledStart).getTime() : 0;
-        const timeB = b.scheduledStart ? new Date(b.scheduledStart).getTime() : 0;
+        const timeA = a.scheduledStart
+          ? new Date(a.scheduledStart).getTime()
+          : 0;
+        const timeB = b.scheduledStart
+          ? new Date(b.scheduledStart).getTime()
+          : 0;
         if (timeA !== timeB) return timeA - timeB;
         const createA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
         const createB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
@@ -393,12 +408,7 @@ function validateConfig(
     if (typeof raw.risk_weights !== "object" || raw.risk_weights === null) {
       throw new Error("risk_weights must be an object");
     }
-    const allowedKeys = [
-      "multiple_faces",
-      "no_face",
-      "gaze",
-      "audio",
-    ] as const;
+    const allowedKeys = ["multiple_faces", "no_face", "gaze", "audio"] as const;
     const weights: Record<string, number> = {};
     for (const key of allowedKeys) {
       if (key in raw.risk_weights) {
@@ -582,7 +592,10 @@ export async function updateInterview(
           ...validatedConfig.risk_weights,
         };
       }
-      const merged = { ...existingConfig, ...validatedConfig } as InterviewConfig;
+      const merged = {
+        ...existingConfig,
+        ...validatedConfig,
+      } as InterviewConfig;
       update.config = pruneConfig(merged);
     }
 
