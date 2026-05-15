@@ -9,24 +9,22 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 interface PageProps {
-  params: Promise<{
+  params: {
     orgId: string;
     jobId: string;
     interviewId: string;
-  }>;
-  searchParams: Promise<{
+  };
+  searchParams: {
     q?: string;
     status?: string;
     sort?: string;
     dir?: string;
     page?: string;
     limit?: string;
-  }>;
+  };
 }
 
-export default async function CandidatesPage(props: PageProps) {
-  const params = await props.params;
-  const searchParams = await props.searchParams;
+export default async function CandidatesPage({ params, searchParams }: PageProps) {
   const { orgId, jobId, interviewId } = params;
 
   // 1. Auth & RBAC (Server Side)
