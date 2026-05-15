@@ -1013,7 +1013,7 @@ export default function InterviewDetailPage() {
                     `/org/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`,
                   )
                 }
-                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl border border-[var(--color-primary)]/20 bg-[var(--color-primary)]/5 text-[var(--color-primary)] font-semibold text-sm hover:bg-[var(--color-primary)] hover:text-white transition duration-300 w-full sm:w-auto"
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-semibold text-sm hover:from-indigo-600 hover:to-violet-700 transition shadow-lg shadow-indigo-500/20 w-full sm:w-auto cursor-pointer"
               >
                 <HiOutlineEye className="w-4 h-4" />
                 Manage Questions
@@ -1048,7 +1048,7 @@ export default function InterviewDetailPage() {
                     `/org/${orgId}/jobs/${jobId}/interviews/${interviewId}/candidates`,
                   )
                 }
-                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-semibold text-sm hover:from-indigo-600 hover:to-violet-700 transition shadow-lg shadow-indigo-500/20 w-full sm:w-auto"
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-semibold text-sm hover:from-indigo-600 hover:to-violet-700 transition shadow-lg shadow-indigo-500/20 w-full sm:w-auto cursor-pointer"
               >
                 <HiOutlineUsers className="w-4 h-4" />
                 Manage Candidates
