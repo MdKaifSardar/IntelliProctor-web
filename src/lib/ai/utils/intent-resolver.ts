@@ -19,6 +19,12 @@ export const RouterResponseSchema = z.object({
 
 export type RouterResponse = z.infer<typeof RouterResponseSchema>;
 
+export interface ContextHints {
+  hasExplicitContext: boolean;
+  itemTypes?: string[];
+  lastIntent?: string[];
+}
+
 export interface ResolvedRouting {
   tasks: AITask[];
   hasReference: boolean;
@@ -31,7 +37,7 @@ export interface ResolvedRouting {
 
 async function resolveWithAI(
   prompt: string,
-  skipContext: boolean,
+  hints: ContextHints,
 ): Promise<ResolvedRouting | null> {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return null;
@@ -43,9 +49,16 @@ async function resolveWithAI(
   );
 
   try {
-    const systemPrompt = skipContext
+    const hintsStr = `
+### CONTEXT HINTS:
+- Explicit Context Present: ${hints.hasExplicitContext}
+- Attached Item Types: ${hints.itemTypes?.join(", ") || "None"}
+- Last Message Intent: ${hints.lastIntent?.join(", ") || "None"}
+`;
+
+    const systemPrompt = hints.hasExplicitContext
       ? ROUTER_SYSTEM_PROMPT +
-        "\n\nCRITICAL: Skip context detection. Only return 'tasks' and set 'hasReference' to false."
+        `\n\nCRITICAL: User is in REVIEW mode. FOCUS on Action Intent using these hints:\n${hintsStr}`
       : ROUTER_SYSTEM_PROMPT;
 
     // Pass the RouterResponseSchema for targeted validation
@@ -57,12 +70,10 @@ async function resolveWithAI(
       RouterResponseSchema,
     );
 
-
-
     return {
       tasks: (parsed.tasks as AITask[]) || ["CHAT"],
-      hasReference: skipContext ? false : !!parsed.hasReference,
-      reference: skipContext ? null : parsed.reference || null,
+      hasReference: hints.hasExplicitContext ? false : !!parsed.hasReference,
+      reference: hints.hasExplicitContext ? null : parsed.reference || null,
       source: "AI",
     };
   } catch (err) {
@@ -75,27 +86,29 @@ export function resolveWithKeywords(prompt: string): ResolvedRouting {
   const p = prompt.toLowerCase();
   const tasks: AITask[] = [];
 
-  if (
-    [
-      "code",
-      "python",
-      "java",
-      "js",
-      "function",
-      "signature",
-      "algorithm",
-      "program",
-    ].some((k) => p.includes(k))
-  )
-    tasks.push("CODE");
-  if (["multi select", "multiple correct", "checkbox", "choices"].some((k) => p.includes(k)))
-    tasks.push("MULTI_SELECT");
-  else if (["mcq", "choice", "option", "select", "quiz"].some((k) => p.includes(k)))
-    tasks.push("MCQ");
-  if (["theory", "essay", "explain", "text"].some((k) => p.includes(k)))
-    tasks.push("TEXT");
-  if (["syllabus", "topics", "curriculum"].some((k) => p.includes(k)))
-    tasks.push("SYLLABUS");
+  // 1. ACTION CHECK (Is the user trying to Generate or Modify a DB entity?)
+  const isGenerating = ["generate", "create", "new", "make", "build", "give me"].some(k => p.includes(k));
+  const isModifying = ["update", "fix", "change", "rewrite", "modify", "refactor"].some(k => p.includes(k));
+  const isGeneratorAction = isGenerating || isModifying;
+
+  // 2. TOPIC MAPPING (Only map to generator intents if an action is present)
+  if (isGeneratorAction) {
+    if (["code", "python", "java", "js", "function", "signature", "program"].some((k) => p.includes(k)))
+      tasks.push("CODE");
+    
+    if (["multi select", "multiple correct", "checkbox"].some((k) => p.includes(k)))
+      tasks.push("MULTI_SELECT");
+    else if (["mcq", "option", "choice", "select", "quiz"].some((k) => p.includes(k)))
+      tasks.push("MCQ");
+    
+    if (["essay", "text", "subjective"].some((k) => p.includes(k)))
+      tasks.push("TEXT");
+    
+    if (["syllabus", "topics", "curriculum"].some((k) => p.includes(k)))
+      tasks.push("SYLLABUS");
+  }
+
+  // 3. FALLBACK TO CHAT
   if (tasks.length === 0) tasks.push("CHAT");
 
   let reference = null;
@@ -115,9 +128,9 @@ export function resolveWithKeywords(prompt: string): ResolvedRouting {
 
 export async function resolveRouting(
   prompt: string,
-  skipContext: boolean = false,
+  hints: ContextHints = { hasExplicitContext: false },
 ): Promise<ResolvedRouting> {
-  const aiResult = await resolveWithAI(prompt, skipContext);
+  const aiResult = await resolveWithAI(prompt, hints);
   if (aiResult) return aiResult;
   return resolveWithKeywords(prompt);
 }
