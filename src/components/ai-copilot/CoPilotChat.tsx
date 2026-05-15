@@ -160,6 +160,18 @@ export default function CoPilotChat({
   const [isContextPanelOpen, setIsContextPanelOpen] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Auto-expand textarea height
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    // Reset height to shrink if needed
+    textarea.style.height = "auto";
+    // Set to scrollHeight
+    textarea.style.height = `${textarea.scrollHeight}px`;
+  }, [input]);
 
   // Sync mobile state
   useEffect(() => {
@@ -1041,6 +1053,7 @@ export default function CoPilotChat({
 
               <div className="relative flex-1 group ring-1 ring-[var(--color-border)] hover:ring-indigo-500/30 rounded-2xl transition-all overflow-hidden bg-[var(--color-bg-secondary)] focus-within:ring-indigo-500/50 focus-within:shadow-xl focus-within:shadow-indigo-500/5 min-h-[56px] flex flex-col justify-center">
                 <textarea
+                  ref={textareaRef}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -1057,7 +1070,12 @@ export default function CoPilotChat({
                         : "Start your recruitment session..."
                   }
                   disabled={isSessionCreating || isLocked}
-                  className="w-full bg-transparent border-none rounded-2xl px-4 py-4 pr-12 text-xs text-[var(--color-text)] focus:outline-none resize-none min-h-[40px] max-h-[200px] transition-all disabled:opacity-50"
+                  className="w-full bg-transparent border-none rounded-2xl px-4 py-4 pr-12 text-xs text-[var(--color-text)] focus:outline-none resize-none transition-all disabled:opacity-50 overflow-y-auto custom-scrollbar"
+                  style={{ 
+                    height: "auto",
+                    minHeight: "44px",
+                    maxHeight: isMobile ? "120px" : "260px"
+                  }}
                   rows={1}
                 />
                 <div className="absolute right-3 bottom-3 flex items-center gap-2">
