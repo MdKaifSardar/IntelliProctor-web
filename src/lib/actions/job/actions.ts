@@ -3,6 +3,7 @@
 import { adminDb } from "@/lib/db/db";
 import { requireAdmin, requireRole, type OrgRole } from "@/lib/activity/org";
 import { FieldValue } from "firebase-admin/firestore";
+import { cache } from "react";
 
 interface ActionResult<T = null> {
   success: boolean;
@@ -223,10 +224,10 @@ interface JobDetail extends JobListItem {
   createdBy: string;
 }
 
-export async function getJob(
+export const getJob = cache(async (
   orgId: string,
   jobId: string,
-): Promise<ActionResult<JobDetail>> {
+): Promise<ActionResult<JobDetail>> => {
   try {
     const { uid, role } = await requireRole(orgId, [
       "ORG_OWNER",
@@ -274,7 +275,7 @@ export async function getJob(
     const msg = err instanceof Error ? err.message : "Failed to get job";
     return { success: false, error: msg };
   }
-}
+});
 
 // ─── Update Job (Full) ──────────────────────────────
 
