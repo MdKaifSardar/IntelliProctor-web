@@ -95,6 +95,7 @@ export default function CandidateListClient({
   const [isPending, startTransition] = useTransition();
 
   // Local UI State
+  const [localSearch, setLocalSearch] = useState(searchParams.get("q") || "");
   const [selectedSessions, setSelectedSessions] = useState<Set<string>>(new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -123,11 +124,26 @@ export default function CandidateListClient({
       if (value === null) params.delete(key);
       else params.set(key, String(value));
     });
-    router.push(`?${params.toString()}`);
+    
+    // Use startTransition to keep UI responsive while streaming
+    startTransition(() => {
+      router.push(`?${params.toString()}`);
+    });
   };
 
-  const handleSearchChange = (val: string) => {
-    updateQuery({ q: val || null, page: 1 });
+  // Sync local search with URL when navigating back/forward
+  useEffect(() => {
+    setLocalSearch(searchParams.get("q") || "");
+  }, [searchParams]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateQuery({ q: localSearch.trim() || null, page: 1 });
+  };
+
+  const handleClearSearch = () => {
+    setLocalSearch("");
+    updateQuery({ q: null, page: 1 });
   };
 
   const handleStatusFilterChange = (val: string) => {
@@ -371,13 +387,36 @@ export default function CandidateListClient({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-          <input
-            type="text"
-            placeholder="Search by name/email..."
-            value={searchQuery}
-            onChange={(e) => handleSearchChange(e.target.value)}
-            className="px-3 py-2 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:outline-none w-full sm:w-48 transition"
-          />
+          <form 
+            onSubmit={handleSearchSubmit}
+            className="relative flex-1 sm:w-64 group"
+          >
+            <input
+              type="text"
+              placeholder="Search name, email, code..."
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              className="pl-3 pr-10 py-2 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)] focus:outline-none w-full transition"
+            />
+            {localSearch && (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                className="absolute right-8 top-1/2 -translate-y-1/2 p-1 text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition"
+              >
+                <HiOutlineX className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="submit"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] transition"
+              title="Search"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </button>
+          </form>
           <div className="relative w-full sm:w-auto">
             <select
               value={statusFilter}

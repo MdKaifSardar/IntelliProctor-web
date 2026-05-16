@@ -3,6 +3,7 @@
 import { adminDb } from "@/lib/db/db";
 import { requireAdmin, requireRole } from "@/lib/activity/org";
 import { FieldValue } from "firebase-admin/firestore";
+import { cache } from "react";
 
 interface ActionResult<T = null> {
   success: boolean;
@@ -256,11 +257,11 @@ export interface InterviewDetail extends InterviewListItem {
   createdBy: string;
 }
 
-export async function getInterview(
+export const getInterview = cache(async (
   orgId: string,
   jobId: string,
   interviewId: string,
-): Promise<ActionResult<InterviewDetail>> {
+): Promise<ActionResult<InterviewDetail>> => {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
@@ -297,7 +298,7 @@ export async function getInterview(
     const msg = err instanceof Error ? err.message : "Failed to get interview";
     return { success: false, error: msg };
   }
-}
+});
 
 // ─── Update Interview Status ────────────────────────
 

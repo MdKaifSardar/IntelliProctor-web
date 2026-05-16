@@ -6,6 +6,8 @@ import { getCurrentUser } from "@/lib/activity/auth";
 import { FieldValue } from "firebase-admin/firestore";
 import { listQuestions } from "@/lib/actions/question/actions";
 import { sampleQuestions } from "@/lib/actions/interview/sampling";
+import { cache } from "react";
+import { unstable_cache, revalidateTag } from "next/cache";
 
 interface ActionResult<T = null> {
   success: boolean;
@@ -167,6 +169,10 @@ export async function inviteCandidate(
 
     await batch.commit();
 
+    // Revalidate the cache
+    // @ts-ignore - Environment type mismatch for revalidateTag
+    revalidateTag(`sessions-${interviewId}`);
+
     // Send in-app notification with the join code (if candidate has an account)
     const candidateQuery = await adminDb
       .collection("users")
@@ -233,6 +239,8 @@ export async function bulkInviteCandidates(
       }
     }
 
+    // @ts-ignore - Environment type mismatch for revalidateTag
+    revalidateTag(`sessions-${interviewId}`);
     return { success: true, data: { invited, skipped, failed } };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Bulk invite failed";
@@ -274,121 +282,130 @@ export async function listSessions(
   limit: number = 10,
   search: string = "",
   statusFilter: string = "ALL",
-  sortField: string = "startedAt",
+  sortField: string = "createdAt",
   sortDirection: "asc" | "desc" = "desc",
 ): Promise<ActionResult<PaginatedSessions>> {
   try {
+    // 1. Permissions check must be OUTSIDE the unstable_cache
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
-    const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
-    const snap = await adminDb
-      .collection(path)
-      .select(
-        "candidate_email",
-        "candidate_name",
-        "status",
-        "risk_score",
-        "started_at",
-        "completed_at",
-        "duration",
-        "verified_score",
-        "max_score",
-        "manual_score",
-        "hm_decision",
-        "created_at",
-        "join_code"
-      )
-      .orderBy("created_at", "desc")
-      .get();
+    const getCachedSessions = unstable_cache(
+      async () => {
+        const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
+        
+        // 1. Build Query for Data
+        let query: any = adminDb.collection(path);
+        
+        // 2. Optimization: Apply Status Filter at Database Level
+        if (statusFilter !== "ALL") {
+          query = query.where("status", "==", statusFilter);
+        }
 
-    let sessions = snap.docs.map((doc) => {
-      const d = doc.data();
-
-      const startedAt = d.started_at?.toDate?.()?.toISOString?.() ?? null;
-      const completedAt = d.completed_at?.toDate?.()?.toISOString?.() ?? null;
-      const createdAt = d.created_at?.toDate?.()?.toISOString?.() ?? null;
-
-      let duration: number | null = null;
-      if (startedAt && completedAt) {
-        duration = Math.round(
-          (new Date(completedAt).getTime() - new Date(startedAt).getTime()) /
-            1000,
+        // 3. Firestore Selection (excluding snapshot for performance)
+        query = query.select(
+          "candidate_email",
+          "candidate_name",
+          "status",
+          "risk_score",
+          "started_at",
+          "completed_at",
+          "duration",
+          "verified_score",
+          "max_score",
+          "manual_score",
+          "hm_decision",
+          "created_at",
+          "join_code"
         );
-      }
 
-      return {
-        id: doc.id,
-        candidateEmail: d.candidate_email,
-        candidateName: d.candidate_name ?? "",
-        status: d.status,
-        riskScore: d.risk_score ?? null,
-        startedAt,
-        completedAt,
-        duration: d.duration ?? duration,
-        verifiedScore: d.verified_score ?? null,
-        maxScore: d.max_score ?? null,
-        manualScore: d.manual_score ?? null,
-        hmDecision: d.hm_decision ?? null,
-        createdAt,
-        joinCode: d.join_code,
-      };
-    });
+        // 4. Firestore Ordering (only works with where filters if indexes exist)
+        // For simplicity and to avoid index hell during dev, we fetch all filtered docs 
+        // and sort in memory if complex, but apply limit here if no search.
+        const snap = await query.get();
 
-    // 1. Filter by Status
-    if (statusFilter !== "ALL") {
-      sessions = sessions.filter((s) => s.status === statusFilter);
-    }
+        let sessions = snap.docs.map((doc: any) => {
+          const d = doc.data();
+          const startedAt = d.started_at?.toDate?.()?.toISOString?.() ?? null;
+          const completedAt = d.completed_at?.toDate?.()?.toISOString?.() ?? null;
+          const createdAt = d.created_at?.toDate?.()?.toISOString?.() ?? null;
 
-    // 2. Filter by Search (Case-insensitive match on email or name)
-    if (search.trim() !== "") {
-      const q = search.toLowerCase().trim();
-      sessions = sessions.filter(
-        (s) =>
-          s.candidateEmail.toLowerCase().includes(q) ||
-          s.candidateName.toLowerCase().includes(q),
-      );
-    }
+          let duration = d.duration ?? null;
+          if (!duration && startedAt && completedAt) {
+            duration = Math.round((new Date(completedAt).getTime() - new Date(startedAt).getTime()) / 1000);
+          }
 
-    // 3. Sorting
-    sessions.sort((a, b) => {
-      let valA: any = a[sortField as keyof typeof a];
-      let valB: any = b[sortField as keyof typeof b];
+          return {
+            id: doc.id,
+            candidateEmail: d.candidate_email,
+            candidateName: d.candidate_name ?? "",
+            status: d.status,
+            riskScore: d.risk_score ?? null,
+            startedAt,
+            completedAt,
+            duration,
+            verifiedScore: d.verified_score ?? null,
+            maxScore: d.max_score ?? null,
+            manualScore: d.manual_score ?? null,
+            hmDecision: d.hm_decision ?? null,
+            createdAt,
+            joinCode: d.join_code,
+          };
+        });
 
-      // Handle nulls: always push nulls to the bottom regardless of sort direction
-      if (valA === null && valB !== null) return 1;
-      if (valA !== null && valB === null) return -1;
-      if (valA === null && valB === null) return 0;
+        // 5. Filter by Search (Case-insensitive match on email, name, or join code)
+        // Must stay in JS because Firestore doesn't support case-insensitive contains.
+        if (search.trim() !== "") {
+          const q = search.toLowerCase().trim();
+          sessions = sessions.filter(
+            (s: any) =>
+              s.candidateEmail.toLowerCase().includes(q) ||
+              s.candidateName.toLowerCase().includes(q) ||
+              (s.joinCode && s.joinCode.toLowerCase().includes(q))
+          );
+        }
 
-      if (typeof valA === "string" && typeof valB === "string") {
-        return sortDirection === "asc"
-          ? valA.localeCompare(valB)
-          : valB.localeCompare(valA);
-      }
+        // 6. Sorting
+        sessions.sort((a: any, b: any) => {
+          let valA: any = a[sortField as keyof typeof a];
+          let valB: any = b[sortField as keyof typeof b];
 
-      if (valA < valB) return sortDirection === "asc" ? -1 : 1;
-      if (valA > valB) return sortDirection === "asc" ? 1 : -1;
-      return 0;
-    });
+          if (valA === null && valB !== null) return 1;
+          if (valA !== null && valB === null) return -1;
+          if (valA === null && valB === null) return 0;
 
-    // 4. Pagination Slicing
-    const totalCount = sessions.length;
-    const totalPages = Math.ceil(totalCount / limit);
-    const validPage = Math.max(1, Math.min(page, totalPages || 1));
-    const startIndex = (validPage - 1) * limit;
-    const paginatedItems = sessions.slice(startIndex, startIndex + limit);
+          if (typeof valA === "string" && typeof valB === "string") {
+            return sortDirection === "asc" ? valA.localeCompare(valB) : valB.localeCompare(valA);
+          }
 
-    return {
-      success: true,
-      data: {
-        items: paginatedItems,
-        totalCount,
-        totalPages,
-        currentPage: validPage,
+          if (valA < valB) return sortDirection === "asc" ? -1 : 1;
+          if (valA > valB) return sortDirection === "asc" ? 1 : -1;
+          return 0;
+        });
+
+        const totalCount = sessions.length;
+        const totalPages = Math.ceil(totalCount / limit);
+        const validPage = Math.max(1, Math.min(page, totalPages || 1));
+        const startIndex = (validPage - 1) * limit;
+        const paginatedItems = sessions.slice(startIndex, startIndex + limit);
+
+        return {
+          items: paginatedItems,
+          totalCount,
+          totalPages,
+          currentPage: validPage,
+        };
       },
-    };
+      [`sessions-${interviewId}-${page}-${limit}-${search}-${statusFilter}-${sortField}-${sortDirection}`],
+      { tags: [`sessions-${interviewId}`], revalidate: 3600 }
+    );
+
+    const data = await getCachedSessions();
+    return { success: true, data };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to list sessions";
-    return { success: false, error: msg };
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to list sessions",
+    };
   }
 }
 
@@ -416,6 +433,8 @@ export async function updateCandidateDecisions(
     }
 
     await batch.commit();
+    // @ts-ignore - Environment type mismatch for revalidateTag
+    revalidateTag(`sessions-${interviewId}`);
     return { success: true };
   } catch (err) {
     const msg =
@@ -551,6 +570,8 @@ export async function bulkAdvanceCandidates(
       advanced++;
     }
 
+    // @ts-ignore - Environment type mismatch for revalidateTag
+    revalidateTag(`sessions-${interviewId}`);
     return { success: true, data: { advanced, skipped, failed } };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Bulk advance failed";
