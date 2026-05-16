@@ -4,6 +4,7 @@ import { adminDb } from "@/lib/db/db";
 import { requireAdmin, requireRole } from "@/lib/activity/org";
 import { FieldValue } from "firebase-admin/firestore";
 import { cache } from "react";
+import { revalidateTag } from "next/cache";
 
 interface ActionResult<T = null> {
   success: boolean;
@@ -627,9 +628,14 @@ export async function deleteInterview(
       .get();
 
     if (!codesSnap.empty) {
-      const batch = adminDb.batch();
-      codesSnap.docs.forEach((doc) => batch.delete(doc.ref));
-      await batch.commit();
+      // Chunk code deletions in groups of 500 to stay within Firestore limits
+      const codeDocs = codesSnap.docs;
+      for (let i = 0; i < codeDocs.length; i += 500) {
+        const batch = adminDb.batch();
+        const chunk = codeDocs.slice(i, i + 500);
+        chunk.forEach((doc) => batch.delete(doc.ref));
+        await batch.commit();
+      }
     }
 
     // 2. Recursive delete (Interview + Sessions)
@@ -644,6 +650,10 @@ export async function deleteInterview(
       stage_ids: FieldValue.arrayRemove(interviewId),
       updated_at: FieldValue.serverTimestamp(),
     });
+
+    // Revalidate related caches
+    // @ts-ignore
+    revalidateTag(`sessions-${interviewId}`);
 
     return { success: true };
   } catch (err) {
@@ -662,7 +672,7 @@ export async function deleteSession(
   sessionId: string,
 ): Promise<ActionResult> {
   try {
-    await requireAdmin(orgId);
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     // 1. Cleanup reverse lookup code for this specific session
     const codesSnap = await adminDb
@@ -682,6 +692,9 @@ export async function deleteSession(
     );
     await sessionRef.delete();
 
+    // @ts-ignore
+    revalidateTag(`sessions-${interviewId}`);
+
     return { success: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to delete session";
@@ -698,7 +711,7 @@ export async function bulkDeleteSessions(
   sessionIds: string[],
 ): Promise<ActionResult> {
   try {
-    await requireAdmin(orgId);
+    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     // Chunk size to stay within 500-op Firestore limit (batch can handle 500)
     // Each session deletion involves: 1 session doc + potential join code doc
@@ -730,6 +743,9 @@ export async function bulkDeleteSessions(
 
       await batch.commit();
     }
+
+    // @ts-ignore
+    revalidateTag(`sessions-${interviewId}`);
 
     return { success: true };
   } catch (err) {

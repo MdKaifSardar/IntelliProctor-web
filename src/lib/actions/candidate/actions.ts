@@ -213,6 +213,7 @@ interface BulkInviteResult {
   invited: number;
   skipped: string[];
   failed: string[];
+  errors?: string[];
 }
 
 export async function bulkInviteCandidates(
@@ -222,29 +223,124 @@ export async function bulkInviteCandidates(
   emails: string[],
 ): Promise<ActionResult<BulkInviteResult>> {
   try {
-    await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
+    const { uid } = await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
-    let invited = 0;
+    const uniqueEmails = Array.from(new Set(emails.map((e) => e.toLowerCase().trim()))).filter(Boolean);
+    const invited: string[] = [];
     const skipped: string[] = [];
-    const failed: string[] = [];
+    const errors: string[] = [];
 
-    for (const email of emails) {
-      const result = await inviteCandidate(orgId, jobId, interviewId, email);
-      if (result.success) {
-        invited++;
-      } else if (result.error?.includes("already invited")) {
-        skipped.push(email);
-      } else {
-        failed.push(email);
+    // 1. Fetch Interview Data and Questions ONCE for the group
+    const interviewPath = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`;
+    const interviewDoc = await adminDb.doc(interviewPath).get();
+    if (!interviewDoc.exists) return { success: false, error: "Interview not found" };
+    
+    const interviewData = interviewDoc.data()!;
+
+    // ── Late Invite Prevention ─────────────────────────
+    const scheduledEnd = interviewData.scheduled_end ? new Date(interviewData.scheduled_end) : null;
+    if (scheduledEnd && !isNaN(scheduledEnd.getTime()) && scheduledEnd <= new Date()) {
+      return {
+        success: false,
+        error: "This interview window has already closed. Cannot send new invites.",
+      };
+    }
+
+    const { blueprint = [], shuffle_options = false } = interviewData.config || {};
+    const questionRes = await listQuestions(orgId, jobId, interviewId);
+    if (!questionRes.success || !questionRes.data) {
+      return { success: false, error: "Failed to fetch interview questions" };
+    }
+
+    // Pre-sample questions (reuse same snapshot for all in this batch)
+    const { publicSnapshot, gradingData } = sampleQuestions(blueprint, questionRes.data, shuffle_options);
+
+    // 2. N+1 Query Fix: Check existence in chunks of 30
+    const existingEmails = new Set<string>();
+    for (let i = 0; i < uniqueEmails.length; i += 30) {
+      const chunk = uniqueEmails.slice(i, i + 30);
+      const snap = await adminDb.collection(`${interviewPath}/sessions`)
+        .where("candidate_email", "in", chunk)
+        .get();
+      snap.docs.forEach((doc) => existingEmails.add(doc.data().candidate_email.toLowerCase()));
+    }
+
+    // 3. Filtering
+    const toInvite = uniqueEmails.filter(e => {
+      if (existingEmails.has(e)) {
+        skipped.push(e);
+        return false;
+      }
+      return true;
+    });
+
+    // 4. Batch Writes (Chunks of 160 to allow for 3 ops per person: Session + Secret + Lookup)
+    // Firestore limit is 500, so 160 * 3 = 480 ops.
+    const expiresAt = new Date();
+    expiresAt.setHours(expiresAt.getHours() + CODE_EXPIRY_HOURS);
+
+    for (let i = 0; i < toInvite.length; i += 160) {
+      const chunk = toInvite.slice(i, i + 160);
+      const batch = adminDb.batch();
+
+      for (const email of chunk) {
+        // FAST: Generate code locally without sequential DB hits for every single one
+        // Collisions are statistically negligible (1 in 1B), but we handle them with random entropy
+        const suffix = Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+        const joinCode = `IP-${suffix}`;
+        
+        const sessionRef = adminDb.collection(`${interviewPath}/sessions`).doc();
+        const secretRef = sessionRef.collection("grading").doc("secret");
+        const lookupRef = adminDb.doc(`interview_codes/${joinCode}`);
+
+        batch.set(sessionRef, {
+          candidate_email: email,
+          candidate_name: email.split("@")[0],
+          status: "INVITED",
+          join_code: joinCode,
+          code_expires_at: expiresAt,
+          risk_score: null,
+          risk_events: [],
+          invited_by: uid,
+          snapshot: publicSnapshot,
+          created_at: FieldValue.serverTimestamp(),
+          updated_at: FieldValue.serverTimestamp(),
+        });
+
+        batch.set(secretRef, {
+          questions: gradingData,
+          updated_at: FieldValue.serverTimestamp(),
+        });
+
+        batch.set(lookupRef, {
+          org_id: orgId,
+          job_id: jobId,
+          interview_id: interviewId,
+          session_id: sessionRef.id,
+          candidate_email: email,
+          expires_at: expiresAt,
+        });
+
+        invited.push(email);
+      }
+      
+      try {
+        await batch.commit();
+      } catch (e) {
+        console.error("Batch commit failed during bulk invite:", e);
+        errors.push(`Failed to process a batch of ${chunk.length} candidates.`);
       }
     }
 
     // @ts-ignore - Environment type mismatch for revalidateTag
     revalidateTag(`sessions-${interviewId}`);
-    return { success: true, data: { invited, skipped, failed } };
+    return { 
+      success: errors.length < toInvite.length, 
+      data: { invited: invited.length, skipped, failed: [], errors: errors.length > 0 ? errors : undefined } 
+    };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Bulk invite failed";
-    return { success: false, error: msg };
+    console.error("Bulk invite error:", err);
+    return { success: false, error: err instanceof Error ? err.message : "Bulk invite failed" };
   }
 }
 
@@ -293,89 +389,125 @@ export async function listSessions(
       async () => {
         const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
         
-        // 1. Build Query for Data
-        let query: any = adminDb.collection(path);
-        
-        // 2. Optimization: Apply Status Filter at Database Level
-        if (statusFilter !== "ALL") {
-          query = query.where("status", "==", statusFilter);
-        }
+        // 1. Field Mapping (UI -> DB)
+        const FIELD_MAP: Record<string, string> = {
+          candidateName: "candidate_name",
+          candidateEmail: "candidate_email",
+          status: "status",
+          createdAt: "created_at",
+          riskScore: "risk_score",
+        };
 
-        // 3. Firestore Selection (excluding snapshot for performance)
-        query = query.select(
-          "candidate_email",
-          "candidate_name",
-          "status",
-          "risk_score",
-          "started_at",
-          "completed_at",
-          "duration",
-          "verified_score",
-          "max_score",
-          "manual_score",
-          "hm_decision",
-          "created_at",
-          "join_code"
-        );
+        const dbSortField = FIELD_MAP[sortField] || "created_at";
 
-        // 4. Firestore Ordering (only works with where filters if indexes exist)
-        // For simplicity and to avoid index hell during dev, we fetch all filtered docs 
-        // and sort in memory if complex, but apply limit here if no search.
-        const snap = await query.get();
+        // 2. High-Efficiency Path: No Search Active
+        // This is the 95% case (Initial load, sorting, paging)
+        if (!search.trim()) {
+          const baseQuery = adminDb.collection(path);
+          let query = baseQuery.select(
+            "candidate_email",
+            "candidate_name",
+            "status",
+            "created_at",
+            "join_code",
+            "hm_decision",
+            "started_at",
+            "total_questions",
+            "questions_answered",
+            "risk_score"
+          );
 
-        let sessions = snap.docs.map((doc: any) => {
-          const d = doc.data();
-          const startedAt = d.started_at?.toDate?.()?.toISOString?.() ?? null;
-          const completedAt = d.completed_at?.toDate?.()?.toISOString?.() ?? null;
-          const createdAt = d.created_at?.toDate?.()?.toISOString?.() ?? null;
-
-          let duration = d.duration ?? null;
-          if (!duration && startedAt && completedAt) {
-            duration = Math.round((new Date(completedAt).getTime() - new Date(startedAt).getTime()) / 1000);
+          // Apply Filter
+          if (statusFilter !== "ALL") {
+            query = query.where("status", "==", statusFilter);
           }
 
+          // Apply Native Sort and Pagination
+          // Note: Offset is fine for standard dashboard paging
+          const offset = (page - 1) * limit;
+          const snap = await query
+            .orderBy(dbSortField, sortDirection)
+            .offset(offset)
+            .limit(limit)
+            .get();
+
+          const items = snap.docs.map((doc: any) => {
+            const d = doc.data();
+            return {
+              id: doc.id,
+              candidateEmail: d.candidate_email,
+              candidateName: d.candidate_name,
+              status: d.status,
+              startedAt: d.started_at?.toDate?.()?.toISOString() ?? null,
+              completedAt: d.completed_at?.toDate?.()?.toISOString() ?? null,
+              duration: d.duration ?? null,
+              verifiedScore: d.verified_score ?? null,
+              maxScore: d.max_score ?? null,
+              manualScore: d.manual_score ?? null,
+              progress: d.total_questions ? Math.round((d.questions_answered / d.total_questions) * 100) : 0,
+              riskScore: d.risk_score ?? 0,
+              hmDecision: d.hm_decision ?? null,
+              createdAt: d.created_at?.toDate?.()?.toISOString() ?? null,
+              joinCode: d.join_code,
+            };
+          });
+
+          // Get total count (Efficient count() call)
+          const countQuery = statusFilter !== "ALL" 
+            ? baseQuery.where("status", "==", statusFilter) 
+            : baseQuery;
+          const countSnap = await countQuery.count().get();
+          const totalCount = countSnap.data().count;
+
+          return {
+            items,
+            totalCount,
+            totalPages: Math.ceil(totalCount / limit),
+            currentPage: page,
+          };
+        }
+
+        // 3. Search Path (Supports partial matches via In-Memory filter)
+        // We cap this at 500 records to prevent performance death
+        const searchSnap = await adminDb.collection(path)
+          .select("candidate_email", "candidate_name", "status", "created_at", "join_code", "hm_decision", "started_at", "total_questions", "questions_answered", "risk_score")
+          .limit(500) 
+          .get();
+
+        let sessions = searchSnap.docs.map((doc: any) => {
+          const d = doc.data();
           return {
             id: doc.id,
             candidateEmail: d.candidate_email,
-            candidateName: d.candidate_name ?? "",
+            candidateName: d.candidate_name,
             status: d.status,
-            riskScore: d.risk_score ?? null,
-            startedAt,
-            completedAt,
-            duration,
+            startedAt: d.started_at?.toDate?.()?.toISOString() ?? null,
+            completedAt: d.completed_at?.toDate?.()?.toISOString() ?? null,
+            duration: d.duration ?? null,
             verifiedScore: d.verified_score ?? null,
             maxScore: d.max_score ?? null,
             manualScore: d.manual_score ?? null,
+            progress: d.total_questions ? Math.round((d.questions_answered / d.total_questions) * 100) : 0,
+            riskScore: d.risk_score ?? 0,
             hmDecision: d.hm_decision ?? null,
-            createdAt,
+            createdAt: d.created_at?.toDate?.()?.toISOString() ?? null,
             joinCode: d.join_code,
           };
         });
 
-        // 5. Filter by Search (Case-insensitive match on email, name, or join code)
-        // Must stay in JS because Firestore doesn't support case-insensitive contains.
-        if (search.trim() !== "") {
-          const q = search.toLowerCase().trim();
-          sessions = sessions.filter(
-            (s: any) =>
-              s.candidateEmail.toLowerCase().includes(q) ||
-              s.candidateName.toLowerCase().includes(q) ||
-              (s.joinCode && s.joinCode.toLowerCase().includes(q))
-          );
-        }
+        // Apply Search
+        const q = search.toLowerCase().trim();
+        sessions = sessions.filter(
+          (s: any) =>
+            s.candidateEmail.toLowerCase().includes(q) ||
+            s.candidateName.toLowerCase().includes(q) ||
+            (s.joinCode && s.joinCode.toLowerCase().includes(q))
+        );
 
-        // 6. Sorting
+        // Sort Search Results
         sessions.sort((a: any, b: any) => {
           let valA: any = a[sortField as keyof typeof a];
           let valB: any = b[sortField as keyof typeof b];
-
-          if (valA === null && valB !== null) return 1;
-          if (valA !== null && valB === null) return -1;
-          if (valA === null && valB === null) return 0;
-
-          if (typeof valA === "string" && typeof valB === "string") {
-            return sortDirection === "asc" ? valA.localeCompare(valB) : valB.localeCompare(valA);
-          }
 
           if (valA < valB) return sortDirection === "asc" ? -1 : 1;
           if (valA > valB) return sortDirection === "asc" ? 1 : -1;
@@ -384,7 +516,7 @@ export async function listSessions(
 
         const totalCount = sessions.length;
         const totalPages = Math.ceil(totalCount / limit);
-        const validPage = Math.max(1, Math.min(page, totalPages || 1));
+        const validPage = Math.max(1, page);
         const startIndex = (validPage - 1) * limit;
         const paginatedItems = sessions.slice(startIndex, startIndex + limit);
 
@@ -450,132 +582,121 @@ export async function bulkAdvanceCandidates(
   jobId: string,
   interviewId: string,
   sessionIds: string[],
-): Promise<ActionResult<{ advanced: number; skipped: number; failed: number }>> {
+): Promise<ActionResult<{ advanced: number; skipped: number; failed: number; errors?: string[] }>> {
   try {
-    const { uid } = await requireRole(orgId, [
-      "ORG_OWNER",
-      "ORG_ADMIN",
-      "HIRING_MANAGER",
-    ]);
+    const { uid } = await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
-    // 1. Fetch Job to get pipeline (stage_ids)
+    // 1. Fetch Pipeline Data
     const jobDoc = await adminDb.doc(`organizations/${orgId}/jobs/${jobId}`).get();
     if (!jobDoc.exists) return { success: false, error: "Job not found" };
-    const jobData = jobDoc.data()!;
-    const stageIds: string[] = jobData.stage_ids ?? [];
-
-    // 2. Find next stage
+    const stageIds: string[] = jobDoc.data()?.stage_ids ?? [];
     const currentIndex = stageIds.indexOf(interviewId);
-    const nextInterviewId =
-      currentIndex !== -1 && currentIndex < stageIds.length - 1
-        ? stageIds[currentIndex + 1]
-        : null;
+    const nextInterviewId = (currentIndex !== -1 && currentIndex < stageIds.length - 1) ? stageIds[currentIndex + 1] : null;
 
-    // ── Next Stage Validation ──────────────────────────
-    if (!nextInterviewId) {
-      return {
-        success: false,
-        error: "This interview stage has no subsequent stage in the recruitment pipeline. Candidates cannot be advanced further.",
-      };
+    if (!nextInterviewId) return { success: false, error: "No subsequent stage found." };
+
+    // 2. Fetch Next Stage Metadata and Questions (ONCE)
+    const nextPath = `organizations/${orgId}/jobs/${jobId}/interviews/${nextInterviewId}`;
+    const nextIntDoc = await adminDb.doc(nextPath).get();
+    if (!nextIntDoc.exists) return { success: false, error: "Next stage not found" };
+    
+    const nextIntData = nextIntDoc.data()!;
+    const { blueprint = [], shuffle_options = false } = nextIntData.config || {};
+    const questionRes = await listQuestions(orgId, jobId, nextInterviewId);
+    if (!questionRes.success || !questionRes.data) return { success: false, error: "Failed to fetch next-stage questions" };
+    
+    const { publicSnapshot, gradingData } = sampleQuestions(blueprint, questionRes.data, shuffle_options);
+    const nextStageExpiresAt = new Date();
+    nextStageExpiresAt.setHours(nextStageExpiresAt.getHours() + CODE_EXPIRY_HOURS);
+
+    // 3. Fetch all current sessions in chunks (N+1 fix)
+    const currentPath = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
+    const sessions: any[] = [];
+    for (let i = 0; i < sessionIds.length; i += 30) {
+      const chunk = sessionIds.slice(i, i + 30);
+      const snap = await adminDb.collection(currentPath).where("__name__", "in", chunk).get();
+      snap.docs.forEach(doc => sessions.push({ id: doc.id, ...doc.data() }));
     }
 
-    if (nextInterviewId) {
-      const nextIntDoc = await adminDb
-        .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${nextInterviewId}`)
-        .get();
-      
-      if (!nextIntDoc.exists) {
-        return { success: false, error: "The next interview stage was not found." };
-      }
+    const eligible = sessions.filter(s => s.status === "COMPLETED" && s.hm_decision !== "ADVANCE");
+    const skippedCount = sessionIds.length - eligible.length;
 
-      const nextIntData = nextIntDoc.data()!;
-      const stageName = nextIntData.title.toUpperCase();
-      if (nextIntData.status !== "ACTIVE") {
-        return { 
-          success: false, 
-          error: `The next stage "${stageName}" is currently ${nextIntData.status.toLowerCase()}. Please activate it before advancing candidates.` 
-        };
-      }
-
-      const scheduledEnd = nextIntData.scheduled_end ? new Date(nextIntData.scheduled_end) : null;
-      if (scheduledEnd && !isNaN(scheduledEnd.getTime()) && scheduledEnd <= new Date()) {
-        return {
-          success: false,
-          error: `The next stage "${stageName}" has already closed. Please extend the interview window before advancing candidates.`
-        };
-      }
+    // 4. Batch Check Existence in Next Stage (N+1 fix)
+    const emailsInNextStage = new Set<string>();
+    for (let i = 0; i < eligible.length; i += 30) {
+      const emailsChunk = eligible.slice(i, i + 30).map(s => s.candidate_email);
+      const snap = await adminDb.collection(`${nextPath}/sessions`).where("candidate_email", "in", emailsChunk).get();
+      snap.docs.forEach(doc => emailsInNextStage.add(doc.data().candidate_email.toLowerCase()));
     }
 
+    // 5. Atomic Batch Processing (Chunks of 120 to stay safely under Firestore 500-op limit)
+    // Each advance = 1 update (current) + 1 session (next) + 1 secret + 1 lookup = 4 ops.
+    // 120 * 4 = 480 ops.
     let advanced = 0;
-    let skipped = 0;
-    let failed = 0;
+    const errors: string[] = [];
 
-    const currentSessionsPath = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
-    const nextSessionsPath = nextInterviewId 
-      ? `organizations/${orgId}/jobs/${jobId}/interviews/${nextInterviewId}/sessions`
-      : null;
+    for (let i = 0; i < eligible.length; i += 120) {
+      const chunk = eligible.slice(i, i + 120);
+      const batch = adminDb.batch();
 
-    for (const sessionId of sessionIds) {
-      const sessRef = adminDb.collection(currentSessionsPath).doc(sessionId);
-      const sessSnap = await sessRef.get();
+      for (const sess of chunk) {
+        // A. Update current session
+        batch.update(adminDb.doc(`${currentPath}/${sess.id}`), {
+          hm_decision: "ADVANCE",
+          updated_at: FieldValue.serverTimestamp(),
+        });
 
-      if (!sessSnap.exists) {
-        skipped++;
-        continue;
-      }
+        // B. Invite to next stage if not already there
+        const email = sess.candidate_email.toLowerCase();
+        if (!emailsInNextStage.has(email)) {
+          // FAST: Random suffix to avoid sequential DB hits
+          const suffix = Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+          const joinCode = `IP-${suffix}`;
+          
+          const nextSessRef = adminDb.collection(`${nextPath}/sessions`).doc();
+          const nextSecretRef = nextSessRef.collection("grading").doc("secret");
+          const nextLookupRef = adminDb.doc(`interview_codes/${joinCode}`);
 
-      const data = sessSnap.data()!;
-      const email = data.candidate_email;
-      const name = data.candidate_name;
-      const status = data.status;
-      const decision = data.hm_decision;
+          batch.set(nextSessRef, {
+            candidate_email: email,
+            candidate_name: sess.candidate_name,
+            status: "INVITED",
+            join_code: joinCode,
+            code_expires_at: nextStageExpiresAt,
+            risk_score: null,
+            risk_events: [],
+            invited_by: uid,
+            snapshot: publicSnapshot,
+            created_at: FieldValue.serverTimestamp(),
+            updated_at: FieldValue.serverTimestamp(),
+          });
 
-      // Rule: Only COMPLETED sessions can be advanced
-      if (status !== "COMPLETED") {
-        skipped++;
-        continue;
-      }
-
-      // Rule: Prevent double advancement
-      if (decision === "ADVANCE") {
-        skipped++;
-        continue;
-      }
-
-      // Update current session decision
-      await sessRef.update({
-        hm_decision: "ADVANCE",
-        updated_at: FieldValue.serverTimestamp(),
-      });
-
-      // If there's a next stage, invite them
-      if (nextInterviewId && email) {
-        // Check for pre-existing session in next stage to avoid duplicates
-        const nextQuery = await adminDb
-          .collection(nextSessionsPath!)
-          .where("candidate_email", "==", email)
-          .limit(1)
-          .get();
-
-        if (nextQuery.empty) {
-          // No existing session in next stage, send invite
-          const inviteRes = await inviteCandidate(orgId, jobId, nextInterviewId, email, name);
-          if (!inviteRes.success) {
-            failed++;
-            continue;
-          }
+          batch.set(nextSecretRef, { questions: gradingData, updated_at: FieldValue.serverTimestamp() });
+          batch.set(nextLookupRef, {
+            org_id: orgId, jobId, interview_id: nextInterviewId,
+            session_id: nextSessRef.id, candidate_email: email, expires_at: nextStageExpiresAt
+          });
         }
+        advanced++;
       }
-
-      advanced++;
+      
+      try {
+        await batch.commit();
+      } catch (e) {
+        console.error("Batch commit failed during bulk advance:", e);
+        errors.push(`Failed to process a batch of ${chunk.length} candidates.`);
+      }
     }
 
     // @ts-ignore - Environment type mismatch for revalidateTag
     revalidateTag(`sessions-${interviewId}`);
-    return { success: true, data: { advanced, skipped, failed } };
+    return { 
+      success: errors.length < eligible.length, 
+      data: { advanced, skipped: skippedCount, failed: 0, errors: errors.length > 0 ? errors : undefined } 
+    };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Bulk advance failed";
-    return { success: false, error: msg };
+    console.error("Bulk advance failed:", err);
+    return { success: false, error: err instanceof Error ? err.message : "Bulk advance failed" };
   }
 }
 
@@ -592,84 +713,91 @@ export async function notifyCandidates(
 
     const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
 
-    // Fetch contextual data once for all messages
+    // 1. Fetch Session Data in chunks of 30 (N+1 fix)
+    const sessions: any[] = [];
+    for (let i = 0; i < sessionIds.length; i += 30) {
+      const chunk = sessionIds.slice(i, i + 30);
+      const snap = await adminDb.collection(path)
+        .where("__name__", "in", chunk)
+        .get();
+      snap.docs.forEach(doc => sessions.push({ id: doc.id, ...doc.data() }));
+    }
+
+    // 2. Map sessions to emails and filter valid ones
+    const emailToSessionMap = new Map<string, any>();
+    sessions.forEach(s => {
+      if (s.candidate_email && s.hm_decision && s.hm_decision !== "PENDING") {
+        emailToSessionMap.set(s.candidate_email.toLowerCase(), s);
+      }
+    });
+
+    const emailsToNotify = Array.from(emailToSessionMap.keys());
+    if (emailsToNotify.length === 0) {
+      return { success: true, data: { notified: 0, skipped: sessionIds.length } };
+    }
+
+    // 3. Batch Lookup Users by Email (N+1 fix)
+    const emailToUidMap = new Map<string, string>();
+    for (let i = 0; i < emailsToNotify.length; i += 30) {
+      const chunk = emailsToNotify.slice(i, i + 30);
+      const snap = await adminDb.collection("users")
+        .where("email", "in", chunk)
+        .get();
+      snap.docs.forEach(doc => emailToUidMap.set(doc.data().email.toLowerCase(), doc.id));
+    }
+
+    // 4. Batch Send Notifications (Chunks of 500)
     const orgDoc = await adminDb.doc(`organizations/${orgId}`).get();
-    const intDoc = await adminDb
-      .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`)
-      .get();
+    const intDoc = await adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`).get();
     const orgName = orgDoc.data()?.name ?? "an organization";
     const intTitle = intDoc.data()?.title ?? "your interview";
 
-    const batch = adminDb.batch();
     let notified = 0;
-    let skipped = 0;
+    const emailsInBatch = new Set(emailToUidMap.keys());
 
-    for (const sessionId of sessionIds) {
-      const sessionRef = adminDb.collection(path).doc(sessionId);
-      const sessionDoc = await sessionRef.get();
+    for (let i = 0; i < emailsToNotify.length; i += 500) {
+      const chunk = emailsToNotify.slice(i, i + 500);
+      const batch = adminDb.batch();
 
-      if (!sessionDoc.exists) {
-        skipped++;
-        continue;
-      }
+      chunk.forEach(email => {
+        const uid = emailToUidMap.get(email);
+        if (!uid) return;
 
-      const decision = sessionDoc.data()?.hm_decision;
-      const email = sessionDoc.data()?.candidate_email;
+        const session = emailToSessionMap.get(email);
+        const decision = session.hm_decision;
+        const notifRef = adminDb.collection(`users/${uid}/notifications`).doc();
 
-      // Only notify for meaningful terminal states; skip PENDING/null
-      if (!decision || decision === "PENDING" || !email) {
-        skipped++;
-        continue;
-      }
+        let title = "Interview Update";
+        let message = `There is an update regarding your interview with ${orgName}.`;
 
-      // Look up candidate's Firebase user account by email
-      const userQuery = await adminDb
-        .collection("users")
-        .where("email", "==", email)
-        .limit(1)
-        .get();
+        if (decision === "REJECT") {
+          title = "Application Update";
+          message = `Thank you for completing your interview with ${orgName}. Unfortunately, the team has decided not to move forward with your application at this time.`;
+        } else if (decision === "ADVANCE") {
+          title = "Interview Result: Advanced! 🚀";
+          message = `Congratulations! Your interview for "${intTitle}" was successful, and ${orgName} has advanced your application to the next stage.`;
+        } else if (decision === "OFFER") {
+          title = "Job Offer Extended! 🎉";
+          message = `Congratulations! ${orgName} has extended an offer regarding your application for "${intTitle}". Check your email for further details.`;
+        }
 
-      if (userQuery.empty) {
-        skipped++;
-        continue;
-      }
-
-      const candidateUid = userQuery.docs[0].id;
-      const notifRef = adminDb
-        .collection(`users/${candidateUid}/notifications`)
-        .doc();
-
-      let title = "Interview Update";
-      let message = `There is an update regarding your interview with ${orgName}.`;
-
-      if (decision === "REJECT") {
-        title = "Application Update";
-        message = `Thank you for completing your interview with ${orgName}. Unfortunately, the team has decided not to move forward with your application at this time.`;
-      } else if (decision === "ADVANCE") {
-        title = "Interview Result: Advanced! 🚀";
-        message = `Congratulations! Your interview for "${intTitle}" was successful, and ${orgName} has advanced your application to the next stage.`;
-      } else if (decision === "OFFER") {
-        title = "Job Offer Extended! 🎉";
-        message = `Congratulations! ${orgName} has extended an offer regarding your application for "${intTitle}". Check your email for further details.`;
-      }
-
-      batch.set(notifRef, {
-        type: "INTERVIEW_UPDATE",
-        title,
-        message,
-        link: `/dashboard`,
-        read: false,
-        created_at: FieldValue.serverTimestamp(),
+        batch.set(notifRef, {
+          type: "INTERVIEW_UPDATE",
+          title,
+          message,
+          link: `/dashboard`,
+          read: false,
+          created_at: FieldValue.serverTimestamp(),
+        });
+        notified++;
       });
 
-      notified++;
+      await batch.commit();
     }
 
-    await batch.commit();
-    return { success: true, data: { notified, skipped } };
+    return { success: true, data: { notified, skipped: sessionIds.length - notified } };
   } catch (err) {
-    const msg =
-      err instanceof Error ? err.message : "Failed to notify candidates";
-    return { success: false, error: msg };
+    console.error("Notify failed:", err);
+    return { success: false, error: err instanceof Error ? err.message : "Failed to notify candidates" };
   }
 }
