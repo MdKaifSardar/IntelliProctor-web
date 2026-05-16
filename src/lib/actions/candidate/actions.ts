@@ -610,6 +610,26 @@ export async function bulkAdvanceCandidates(
     if (!nextIntDoc.exists) return { success: false, error: "Next stage not found" };
     
     const nextIntData = nextIntDoc.data()!;
+    
+    // 2.5 Security Check: Is the next stage currently open?
+    const now = new Date();
+    const startStr = nextIntData.scheduled_start;
+    const endStr = nextIntData.scheduled_end;
+
+    if (startStr) {
+      const startDate = new Date(startStr);
+      if (!isNaN(startDate.getTime()) && startDate > now) {
+        return { success: false, error: "The next interview stage hasn't started yet." };
+      }
+    }
+
+    if (endStr) {
+      const endDate = new Date(endStr);
+      if (!isNaN(endDate.getTime()) && endDate < now) {
+        return { success: false, error: "The next interview stage has already expired." };
+      }
+    }
+
     const { blueprint = [], shuffle_options = false } = nextIntData.config || {};
     const questionRes = await listQuestions(orgId, jobId, nextInterviewId);
     if (!questionRes.success || !questionRes.data) return { success: false, error: "Failed to fetch next-stage questions" };
