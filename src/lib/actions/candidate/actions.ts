@@ -408,7 +408,8 @@ export async function listSessions(
           let query = adminDb.collection(path).select(
             "candidate_email", "candidate_name", "status", "created_at", 
             "join_code", "hm_decision", "started_at", "total_questions", 
-            "questions_answered", "risk_score"
+            "questions_answered", "risk_score", "verified_score", 
+            "max_score", "manual_score"
           );
 
           // Apply status filter in DB if possible (Safe: single-field where usually doesn't need index)
@@ -476,7 +477,8 @@ export async function listSessions(
             let query = baseQuery.select(
               "candidate_email", "candidate_name", "status", "created_at", 
               "join_code", "hm_decision", "started_at", "total_questions", 
-              "questions_answered", "risk_score"
+              "questions_answered", "risk_score", "verified_score", 
+              "max_score", "manual_score"
             );
 
             if (statusFilter !== "ALL") {

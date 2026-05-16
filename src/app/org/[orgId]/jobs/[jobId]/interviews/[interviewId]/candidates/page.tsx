@@ -133,6 +133,7 @@ async function CandidateListWrapper({
       totalCount={sessionRes.data?.totalCount ?? 0}
       totalPages={sessionRes.data?.totalPages ?? 0}
       currentPage={sessionRes.data?.currentPage ?? 1}
+      limit={limit}
       isAdmin={isAdmin}
       canInvite={canInvite}
       canAdvance={canAdvance}
