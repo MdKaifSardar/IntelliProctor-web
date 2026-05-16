@@ -103,11 +103,11 @@ p {
 
 /* ─── Progress Bar Animation ────────────────────── */
 @keyframes progress-indeterminate {
-  0% { transform: translateX(-100%) scaleX(0.2); }
-  50% { transform: translateX(0%) scaleX(0.5); }
-  100% { transform: translateX(100%) scaleX(0.2); }
+  0% { transform: translateX(-100%) scaleX(0.1); }
+  50% { transform: translateX(-10%) scaleX(0.4); }
+  100% { transform: translateX(100%) scaleX(0.1); }
 }
 
 .animate-progress-indeterminate {
-  animation: progress-indeterminate 1.5s infinite linear;
+  animation: progress-indeterminate 1.2s infinite ease-in-out;
 }

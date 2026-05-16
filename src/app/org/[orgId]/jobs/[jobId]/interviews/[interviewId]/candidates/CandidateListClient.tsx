@@ -54,6 +54,7 @@ interface CandidateListClientProps {
   totalCount: number;
   totalPages: number;
   currentPage: number;
+  limit: number;
   isAdmin: boolean;
   canInvite: boolean;
   canAdvance: boolean;
@@ -87,6 +88,7 @@ export default function CandidateListClient({
   totalCount,
   totalPages,
   currentPage,
+  limit,
   isAdmin,
   canInvite,
   canAdvance,
@@ -177,19 +179,9 @@ export default function CandidateListClient({
     updateQuery({ status: val === "ALL" ? null : val, page: 1 });
   };
 
-  const handleSort = (field: string) => {
-    const currentField = searchParams.get("sort") || "createdAt";
-    const currentDir = searchParams.get("dir") || "desc";
-    
-    if (currentField === field) {
-      updateQuery({ dir: currentDir === "asc" ? "desc" : "asc", page: 1 });
-    } else {
-      updateQuery({ sort: field, dir: "desc", page: 1 });
-    }
-  };
-
-  const handleLimitChange = (val: number) => {
-    updateQuery({ limit: val, page: 1 });
+  const handleSortChange = (combinedValue: string) => {
+    const [field, dir] = combinedValue.split(":");
+    updateQuery({ sort: field, dir, page: 1 });
   };
 
   const handlePageChange = (val: number) => {
@@ -209,6 +201,10 @@ export default function CandidateListClient({
     startTransition(() => {
       router.push(pathname);
     });
+  };
+
+  const handleLimitChange = (newLimit: number) => {
+    updateQuery({ limit: newLimit, page: 1 });
   };
 
   const hasActiveFilters = searchParams.toString().length > 0;
@@ -412,7 +408,6 @@ export default function CandidateListClient({
   const statusFilter = searchParams.get("status") || "ALL";
   const sortField = searchParams.get("sort") || "createdAt";
   const sortDirection = (searchParams.get("dir") as "asc" | "desc") || "desc";
-  const limit = Number(searchParams.get("limit")) || 10;
 
   return (
     <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6">
@@ -472,6 +467,25 @@ export default function CandidateListClient({
               </svg>
             </button>
           </form>
+
+          <div className="relative w-full sm:w-auto">
+            <select
+              value={`${sortField}:${sortDirection}`}
+              onChange={(e) => handleSortChange(e.target.value)}
+              className="appearance-none pl-3 pr-9 py-2 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:ring-2 focus:ring-[var(--color-primary)]/50 focus:outline-none w-full sm:w-auto transition cursor-pointer hover:bg-[var(--color-bg-tertiary)]"
+            >
+              <option value="createdAt:desc">Newest First</option>
+              <option value="createdAt:asc">Oldest First</option>
+              <option value="candidateName:asc">Name (A-Z)</option>
+              <option value="candidateName:desc">Name (Z-A)</option>
+              <option value="verifiedScore:desc">Score (Highest)</option>
+              <option value="verifiedScore:asc">Score (Lowest)</option>
+              <option value="riskScore:desc">Risk (Highest)</option>
+              <option value="riskScore:asc">Risk (Lowest)</option>
+            </select>
+            <HiChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-secondary)] pointer-events-none" />
+          </div>
+
           <div className="relative w-full sm:w-auto">
             <select
               value={statusFilter}
@@ -538,7 +552,7 @@ export default function CandidateListClient({
           {/* Subtle Top Progress Bar for Sort/Search/Page */}
           {isPending && !isManualRefresh && (
             <div className="absolute top-0 left-0 right-0 z-20 h-[2px] overflow-hidden bg-[var(--color-bg-secondary)]">
-              <div className="h-full bg-[var(--color-primary)] animate-progress-indeterminate origin-left" />
+              <div className="h-full w-full bg-[var(--color-primary)] animate-progress-indeterminate origin-left" />
             </div>
           )}
 
@@ -572,41 +586,15 @@ export default function CandidateListClient({
                       onChange={toggleAllSelection}
                     />
                   </th>
-                  <th
-                    className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
-                    onClick={() => handleSort("candidateName")}
-                  >
-                    <div className="flex items-center gap-1">
-                      Candidate {sortField === "candidateName" ? (sortDirection === "asc" ? <HiSortAscending className="w-4 h-4 ml-1" /> : <HiSortDescending className="w-4 h-4 ml-1" />) : <HiSelector className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition" />}
-                    </div>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                    Candidate
                   </th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">Status</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">Join Code</th>
-                  <th
-                    className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
-                    onClick={() => handleSort("createdAt")}
-                  >
-                    <div className="flex items-center gap-1">
-                      Invite Sent {sortField === "createdAt" ? (sortDirection === "asc" ? <HiSortAscending className="w-4 h-4 ml-1" /> : <HiSortDescending className="w-4 h-4 ml-1" />) : <HiSelector className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition" />}
-                    </div>
-                  </th>
-                  <th
-                    className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
-                    onClick={() => handleSort("verifiedScore")}
-                  >
-                    <div className="flex items-center gap-1">
-                      Score {sortField === "verifiedScore" ? (sortDirection === "asc" ? <HiSortAscending className="w-4 h-4 ml-1" /> : <HiSortDescending className="w-4 h-4 ml-1" />) : <HiSelector className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition" />}
-                    </div>
-                  </th>
-                  <th
-                    className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase group cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition"
-                    onClick={() => handleSort("riskScore")}
-                  >
-                    <div className="flex items-center gap-1">
-                      Risk Score {sortField === "riskScore" ? (sortDirection === "asc" ? <HiSortAscending className="w-4 h-4 ml-1" /> : <HiSortDescending className="w-4 h-4 ml-1" />) : <HiSelector className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition" />}
-                    </div>
-                  </th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">Decision</th>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">Invite Sent</th>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">Score</th>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase text-center">Risk Score</th>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase text-center">Decision</th>
                   <th className="text-right px-4 py-3 text-xs font-semibold text-[var(--color-text-secondary)] uppercase">Actions</th>
                 </tr>
               </thead>
@@ -700,13 +688,20 @@ export default function CandidateListClient({
                 
                 <div className="flex items-center gap-2 ml-4">
                   <span className="text-xs text-[var(--color-text-secondary)]">Rows per page:</span>
-                  <select 
-                    value={10} 
-                    disabled
-                    className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg px-2 py-1 text-xs text-[var(--color-text)] outline-none cursor-not-allowed opacity-60"
-                  >
-                    <option value={10}>10</option>
-                  </select>
+                  <div className="relative">
+                    <select 
+                      value={limit} 
+                      onChange={(e) => handleLimitChange(Number(e.target.value))}
+                      disabled={isPending}
+                      className="appearance-none bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg pl-2 pr-7 py-1 text-xs text-[var(--color-text)] outline-none cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition-all focus:ring-1 focus:ring-[var(--color-primary)]"
+                    >
+                      <option value={10}>10</option>
+                      <option value={20}>20</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
+                    <HiChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-secondary)] pointer-events-none" />
+                  </div>
                 </div>
               </div>
 
