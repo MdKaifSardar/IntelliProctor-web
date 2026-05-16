@@ -57,6 +57,7 @@ interface CandidateListClientProps {
   isAdmin: boolean;
   canInvite: boolean;
   canAdvance: boolean;
+  fetchError?: string;
 }
 
 const hmDecisionColors: Record<string, string> = {
@@ -89,6 +90,7 @@ export default function CandidateListClient({
   isAdmin,
   canInvite,
   canAdvance,
+  fetchError,
 }: CandidateListClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -102,6 +104,13 @@ export default function CandidateListClient({
       setIsResetting(false);
     }
   }, [isPending]);
+
+  // Handle Fetch Errors via Toast
+  useEffect(() => {
+    if (fetchError) {
+      toast.error(fetchError, { id: "fetch-error" });
+    }
+  }, [fetchError]);
 
   // Local UI State
   const [localSearch, setLocalSearch] = useState(searchParams.get("q") || "");
@@ -488,13 +497,44 @@ export default function CandidateListClient({
         </div>
       </div>
 
-      {initialSessions.length === 0 && !isPending ? (
-        <div className="text-center py-10">
-          <HiOutlineUsers className="w-10 h-10 text-[var(--color-text-secondary)] mx-auto mb-3 opacity-40" />
-          <p className="text-[var(--color-text-secondary)]">No candidates found</p>
+      {(initialSessions.length === 0 || fetchError) && !isPending ? (
+        <div className="text-center py-16 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl">
+          {fetchError ? (
+            <HiOutlineExclamationCircle className="w-12 h-12 text-red-500 mx-auto mb-4 opacity-80" />
+          ) : (
+            <HiOutlineUsers className="w-12 h-12 text-[var(--color-text-secondary)] mx-auto mb-4 opacity-20" />
+          )}
+          
+          <h3 className="text-lg font-semibold text-[var(--color-text)] mb-2">
+            {fetchError ? "Failed to load candidates" : "No candidates found"}
+          </h3>
+          <p className="text-[var(--color-text-secondary)] mb-6 max-w-xs mx-auto">
+            {fetchError 
+              ? "We encountered an error while fetching the candidate list. This might be due to a network issue or missing configuration."
+              : "No candidates match your current search or filters. Try adjusting your criteria."}
+          </p>
+
+          <div className="flex items-center justify-center gap-3">
+            <button
+              onClick={handleRefresh}
+              className="flex items-center gap-2 px-4 py-2 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] transition"
+            >
+              <HiOutlineRefresh className="w-4 h-4" />
+              Retry
+            </button>
+            {hasActiveFilters && (
+              <button
+                onClick={handleResetTable}
+                className="flex items-center gap-2 px-4 py-2 bg-[var(--color-primary)]/10 border border-[var(--color-primary)]/20 rounded-xl text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary)]/20 transition"
+              >
+                <HiOutlineX className="w-4 h-4" />
+                Clear All Filters
+              </button>
+            )}
+          </div>
         </div>
       ) : (
-        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl overflow-hidden relative min-h-[400px]">
+        <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl overflow-hidden relative flex flex-col ${initialSessions.length > 0 ? "min-h-[400px]" : "min-h-fit"}`}>
           {/* Subtle Top Progress Bar for Sort/Search/Page */}
           {isPending && !isManualRefresh && (
             <div className="absolute top-0 left-0 right-0 z-20 h-[2px] overflow-hidden bg-[var(--color-bg-secondary)]">
@@ -519,7 +559,8 @@ export default function CandidateListClient({
             </div>
           )}
 
-          <div className="overflow-x-auto min-h-[200px]">
+          {/* ── Table Area ── */}
+          <div className="overflow-x-auto flex-1 min-h-[200px]">
             <table className="w-full min-w-[900px]">
               <thead>
                 <tr className="border-b border-[var(--color-border)]">
@@ -647,47 +688,49 @@ export default function CandidateListClient({
             </table>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center justify-between px-4 py-4 border-t border-[var(--color-border)] mt-4 gap-4">
-            <div className="flex items-center gap-4">
-              <p className="text-sm text-[var(--color-text-secondary)]">
-                Showing <span className="font-semibold text-[var(--color-text)]">{totalCount === 0 ? 0 : (currentPage - 1) * limit + 1}</span> to <span className="font-semibold text-[var(--color-text)]">{Math.min(currentPage * limit, totalCount)}</span> of <span className="font-semibold text-[var(--color-text)]">{totalCount}</span> candidates
-              </p>
-              <div className="flex items-center gap-2">
-                <label className="text-sm text-[var(--color-text-secondary)]">Rows per page:</label>
-                <div className="relative">
-                  <select
-                    value={limit}
-                    onChange={(e) => handleLimitChange(Number(e.target.value))}
-                    disabled={isPending}
-                    className="appearance-none pl-2 pr-7 py-1 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/50 disabled:opacity-50 cursor-pointer hover:bg-[var(--color-bg-tertiary)] transition-all"
+          {/* --- Pagination --- */}
+          {totalCount > 0 && (
+            <div className="p-4 border-t border-[var(--color-border)] flex flex-wrap items-center justify-between gap-4 bg-[var(--color-bg-tertiary)]/30">
+              <div className="flex items-center gap-4">
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  Showing <span className="text-[var(--color-text)] font-medium">{Math.min(totalCount, (currentPage - 1) * 10 + 1)}</span> to{" "}
+                  <span className="text-[var(--color-text)] font-medium">{Math.min(totalCount, currentPage * 10)}</span> of{" "}
+                  <span className="text-[var(--color-text)] font-medium">{totalCount}</span> candidates
+                </p>
+                
+                <div className="flex items-center gap-2 ml-4">
+                  <span className="text-xs text-[var(--color-text-secondary)]">Rows per page:</span>
+                  <select 
+                    value={10} 
+                    disabled
+                    className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg px-2 py-1 text-xs text-[var(--color-text)] outline-none cursor-not-allowed opacity-60"
                   >
-                    <option value={5}>5</option>
                     <option value={10}>10</option>
-                    <option value={20}>20</option>
-                    <option value={50}>50</option>
                   </select>
-                  <HiChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-secondary)] pointer-events-none" />
                 </div>
               </div>
+
+              <div className="flex items-center gap-4">
+                <button
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={currentPage === 1 || isPending}
+                  className="px-4 py-2 text-sm font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                >
+                  Previous
+                </button>
+                <span className="text-sm font-medium text-[var(--color-text)] px-3 py-1 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)]">
+                  {currentPage} / {totalPages}
+                </span>
+                <button
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={currentPage === totalPages || isPending}
+                  className="px-4 py-2 text-sm font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                >
+                  Next
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => handlePageChange(Math.max(1, currentPage - 1))}
-                disabled={currentPage <= 1 || isPending}
-                className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition"
-              >
-                Previous
-              </button>
-              <p className="text-sm text-[var(--color-text)] font-medium px-2">{totalPages === 0 ? 1 : currentPage} / {totalPages === 0 ? 1 : totalPages}</p>
-              <button
-                onClick={() => handlePageChange(Math.min(totalPages, currentPage + 1))}
-                disabled={currentPage >= totalPages || isPending}
-                className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-30 disabled:cursor-not-allowed transition"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+          )}
         </div>
       )}
 

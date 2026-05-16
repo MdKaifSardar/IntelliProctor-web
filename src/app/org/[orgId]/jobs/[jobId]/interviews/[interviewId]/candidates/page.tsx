@@ -124,30 +124,19 @@ async function CandidateListWrapper({
     dir,
   );
 
-  if (!sessionRes.success || !sessionRes.data) {
-    return (
-      <div className="p-12 text-center bg-[var(--color-bg-secondary)] rounded-2xl border border-[var(--color-border)]">
-        <HiOutlineUsers className="w-12 h-12 text-[var(--color-text-secondary)] mx-auto mb-4 opacity-20" />
-        <h3 className="text-lg font-medium text-[var(--color-text)] mb-2">Failed to load candidates</h3>
-        <p className="text-[var(--color-text-secondary)] max-w-xs mx-auto">
-          We encountered an error while fetching the candidate list. Please try again.
-        </p>
-      </div>
-    );
-  }
-
   return (
     <CandidateListClient
       orgId={orgId}
       jobId={jobId}
       interviewId={interviewId}
-      initialSessions={sessionRes.data.items}
-      totalCount={sessionRes.data.totalCount}
-      totalPages={sessionRes.data.totalPages}
-      currentPage={sessionRes.data.currentPage}
+      initialSessions={sessionRes.data?.items ?? []}
+      totalCount={sessionRes.data?.totalCount ?? 0}
+      totalPages={sessionRes.data?.totalPages ?? 0}
+      currentPage={sessionRes.data?.currentPage ?? 1}
       isAdmin={isAdmin}
       canInvite={canInvite}
       canAdvance={canAdvance}
+      fetchError={sessionRes.success ? undefined : (sessionRes.error ?? "Failed to load candidates")}
     />
   );
 }
