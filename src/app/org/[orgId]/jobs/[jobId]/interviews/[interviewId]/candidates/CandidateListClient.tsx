@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useTransition } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams, usePathname } from "next/navigation";
 import { toast } from "react-hot-toast";
 import {
   HiOutlineUsers,
@@ -92,11 +92,22 @@ export default function CandidateListClient({
 }: CandidateListClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const pathname = usePathname();
   const [isPending, startTransition] = useTransition();
+
+  // Reset manual refresh flag when transition ends
+  useEffect(() => {
+    if (!isPending) {
+      setIsManualRefresh(false);
+      setIsResetting(false);
+    }
+  }, [isPending]);
 
   // Local UI State
   const [localSearch, setLocalSearch] = useState(searchParams.get("q") || "");
   const [selectedSessions, setSelectedSessions] = useState<Set<string>>(new Set());
+  const [isManualRefresh, setIsManualRefresh] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteTab, setInviteTab] = useState<"single" | "bulk">("single");
@@ -138,7 +149,14 @@ export default function CandidateListClient({
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    updateQuery({ q: localSearch.trim() || null, page: 1 });
+    const currentQuery = searchParams.get("q") || "";
+    const newQuery = localSearch.trim();
+
+    // COST SAVING: If the query hasn't changed, or if both are empty, do nothing.
+    if (newQuery === currentQuery) return;
+    if (!newQuery && !currentQuery) return;
+
+    updateQuery({ q: newQuery || null, page: 1 });
   };
 
   const handleClearSearch = () => {
@@ -168,6 +186,23 @@ export default function CandidateListClient({
   const handlePageChange = (val: number) => {
     updateQuery({ page: val });
   };
+
+  const handleRefresh = () => {
+    setIsManualRefresh(true);
+    startTransition(() => {
+      router.refresh();
+    });
+  };
+
+  const handleResetTable = () => {
+    setIsResetting(true);
+    setLocalSearch("");
+    startTransition(() => {
+      router.push(pathname);
+    });
+  };
+
+  const hasActiveFilters = searchParams.toString().length > 0;
 
   // Actions
   const handleCopyCode = (id: string, code: string) => {
@@ -243,8 +278,13 @@ export default function CandidateListClient({
     setInviteBusy(true);
     const result = await bulkInviteCandidates(orgId, jobId, interviewId, valid);
     if (result.success && result.data) {
-      const { invited, skipped } = result.data;
+      const { invited, skipped, errors } = result.data;
       toast.success(`Invited ${invited} candidate${invited !== 1 ? "s" : ""}` + (skipped.length > 0 ? `, ${skipped.length} already invited` : ""));
+      
+      if (errors && errors.length > 0) {
+        toast.error(`${errors.length} batch(es) failed. Some candidates may not have been invited.`, { duration: 5000 });
+      }
+
       setBulkCSV("");
       setShowInviteModal(false);
       startTransition(() => {
@@ -278,8 +318,12 @@ export default function CandidateListClient({
 
     if (result.success) {
       if (decision === "ADVANCE" && result.data) {
-        const { advanced, skipped, failed } = result.data as any;
+        const { advanced, skipped, failed, errors } = result.data as any;
         toast.success(`Advanced ${advanced} candidate${advanced !== 1 ? "s" : ""}.${skipped > 0 ? ` (${skipped} skipped)` : ""}${failed > 0 ? ` (${failed} failed — next stage closed)` : ""}`);
+        
+        if (errors && errors.length > 0) {
+          toast.error(`${errors.length} batch(es) failed to process.`, { duration: 5000 });
+        }
       } else {
         toast.success(`Updated ${selectedSessions.size} candidates to ${decision}`);
       }
@@ -368,21 +412,23 @@ export default function CandidateListClient({
           <h2 className="text-lg font-semibold text-[var(--color-text)]">
             Candidates ({totalCount})
           </h2>
-          {isPending ? (
-            <span className="flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)] bg-[var(--color-bg)] px-2 py-1 rounded-md border border-[var(--color-border)]">
-              <svg className="animate-spin h-3 w-3 text-[var(--color-primary)]" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
-              Syncing...
-            </span>
-          ) : (
+          <button
+            onClick={handleRefresh}
+            className="p-1 rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-bg)] hover:text-[var(--color-text)] transition border border-transparent hover:border-[var(--color-border)]"
+            title="Refresh Live Data"
+          >
+            <HiOutlineRefresh className={`w-4 h-4 ${isPending ? "animate-spin" : ""}`} />
+          </button>
+
+          {hasActiveFilters && (
             <button
-              onClick={() => startTransition(() => router.refresh())}
-              className="p-1 rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-bg)] hover:text-[var(--color-text)] transition border border-transparent hover:border-[var(--color-border)]"
-              title="Refresh Live Data"
+              onClick={handleResetTable}
+              disabled={isPending}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-danger)] bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl transition-all hover:border-[var(--color-danger)]/30 hover:shadow-sm disabled:opacity-50 disabled:cursor-not-allowed group"
+              title="Clear all filters and sorting"
             >
-              <HiOutlineRefresh className="w-4 h-4" />
+              <HiOutlineX className={`w-3.5 h-3.5 transition-transform duration-500 ${isResetting && isPending ? "animate-spin" : "group-hover:rotate-90"}`} />
+              <span>Reset</span>
             </button>
           )}
         </div>
@@ -448,13 +494,28 @@ export default function CandidateListClient({
           <p className="text-[var(--color-text-secondary)]">No candidates found</p>
         </div>
       ) : (
-        <div className="relative">
-          {isPending && (
-            <div className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--color-bg-secondary)]/80 backdrop-blur-sm rounded-xl">
-              <svg className="animate-spin h-6 w-6 text-[var(--color-primary)]" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl overflow-hidden relative min-h-[400px]">
+          {/* Subtle Top Progress Bar for Sort/Search/Page */}
+          {isPending && !isManualRefresh && (
+            <div className="absolute top-0 left-0 right-0 z-20 h-[2px] overflow-hidden bg-[var(--color-bg-secondary)]">
+              <div className="h-full bg-[var(--color-primary)] animate-progress-indeterminate origin-left" />
+            </div>
+          )}
+
+          {/* ── "Hard" Loading Overlay (Only for Manual Refresh) ── */}
+          {isPending && isManualRefresh && (
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-[var(--color-bg)]/50 backdrop-blur-[2px] rounded-2xl transition-all animate-in fade-in duration-200">
+              <div className="flex flex-col items-center gap-3 p-5 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-xl shadow-2xl scale-95 animate-in zoom-in-95 duration-200">
+                <div className="w-8 h-8 border-2 border-[var(--color-primary)] border-t-transparent rounded-full animate-spin" />
+                <div className="flex flex-col items-center">
+                  <p className="text-sm font-semibold text-[var(--color-text)]">
+                    Refreshing Data
+                  </p>
+                  <p className="text-xs text-[var(--color-text-secondary)]">
+                    Syncing with Firestore...
+                  </p>
+                </div>
+              </div>
             </div>
           )}
 
