@@ -396,42 +396,28 @@ export async function listSessions(
           status: "status",
           createdAt: "created_at",
           riskScore: "risk_score",
+          verifiedScore: "verified_score",
+          joinCode: "join_code",
+          startedAt: "started_at",
         };
 
         const dbSortField = FIELD_MAP[sortField] || "created_at";
 
-        // 2. High-Efficiency Path: No Search Active
-        // This is the 95% case (Initial load, sorting, paging)
-        if (!search.trim()) {
-          const baseQuery = adminDb.collection(path);
-          let query = baseQuery.select(
-            "candidate_email",
-            "candidate_name",
-            "status",
-            "created_at",
-            "join_code",
-            "hm_decision",
-            "started_at",
-            "total_questions",
-            "questions_answered",
-            "risk_score"
+        // --- Helper: In-Memory Fallback (used for Search or Index failures) ---
+        const runInMemoryQuery = async () => {
+          let query = adminDb.collection(path).select(
+            "candidate_email", "candidate_name", "status", "created_at", 
+            "join_code", "hm_decision", "started_at", "total_questions", 
+            "questions_answered", "risk_score"
           );
 
-          // Apply Filter
+          // Apply status filter in DB if possible (Safe: single-field where usually doesn't need index)
           if (statusFilter !== "ALL") {
             query = query.where("status", "==", statusFilter);
           }
 
-          // Apply Native Sort and Pagination
-          // Note: Offset is fine for standard dashboard paging
-          const offset = (page - 1) * limit;
-          const snap = await query
-            .orderBy(dbSortField, sortDirection)
-            .offset(offset)
-            .limit(limit)
-            .get();
-
-          const items = snap.docs.map((doc: any) => {
+          const snap = await query.limit(500).get();
+          let sessions = snap.docs.map((doc: any) => {
             const d = doc.data();
             return {
               id: doc.id,
@@ -452,80 +438,101 @@ export async function listSessions(
             };
           });
 
-          // Get total count (Efficient count() call)
-          const countQuery = statusFilter !== "ALL" 
-            ? baseQuery.where("status", "==", statusFilter) 
-            : baseQuery;
-          const countSnap = await countQuery.count().get();
-          const totalCount = countSnap.data().count;
+          // Apply In-Memory Search
+          if (search.trim()) {
+            const q = search.toLowerCase().trim();
+            sessions = sessions.filter(s => 
+              (s.candidateEmail?.toLowerCase() ?? "").includes(q) ||
+              (s.candidateName?.toLowerCase() ?? "").includes(q) ||
+              (s.joinCode?.toLowerCase() ?? "").includes(q)
+            );
+          }
+
+          // Apply In-Memory Sort
+          sessions.sort((a: any, b: any) => {
+            let valA = a[sortField as keyof typeof a];
+            let valB = b[sortField as keyof typeof b];
+            if (valA < valB) return sortDirection === "asc" ? -1 : 1;
+            if (valA > valB) return sortDirection === "asc" ? 1 : -1;
+            return 0;
+          });
+
+          const totalCount = sessions.length;
+          const validPage = Math.max(1, page);
+          const startIndex = (validPage - 1) * limit;
 
           return {
-            items,
+            items: sessions.slice(startIndex, startIndex + limit),
             totalCount,
             totalPages: Math.ceil(totalCount / limit),
-            currentPage: page,
+            currentPage: validPage,
           };
+        };
+
+        // 2. High-Efficiency Path (Native Firestore Sort/Filter)
+        if (!search.trim()) {
+          try {
+            const baseQuery = adminDb.collection(path);
+            let query = baseQuery.select(
+              "candidate_email", "candidate_name", "status", "created_at", 
+              "join_code", "hm_decision", "started_at", "total_questions", 
+              "questions_answered", "risk_score"
+            );
+
+            if (statusFilter !== "ALL") {
+              query = query.where("status", "==", statusFilter);
+            }
+
+            const offset = (page - 1) * limit;
+            const snap = await query
+              .orderBy(dbSortField, sortDirection)
+              .offset(offset)
+              .limit(limit)
+              .get();
+
+            const items = snap.docs.map((doc: any) => {
+              const d = doc.data();
+              return {
+                id: doc.id,
+                candidateEmail: d.candidate_email,
+                candidateName: d.candidate_name,
+                status: d.status,
+                startedAt: d.started_at?.toDate?.()?.toISOString() ?? null,
+                completedAt: d.completed_at?.toDate?.()?.toISOString() ?? null,
+                duration: d.duration ?? null,
+                verifiedScore: d.verified_score ?? null,
+                maxScore: d.max_score ?? null,
+                manualScore: d.manual_score ?? null,
+                progress: d.total_questions ? Math.round((d.questions_answered / d.total_questions) * 100) : 0,
+                riskScore: d.risk_score ?? 0,
+                hmDecision: d.hm_decision ?? null,
+                createdAt: d.created_at?.toDate?.()?.toISOString() ?? null,
+                joinCode: d.join_code,
+              };
+            });
+
+            // Get total count
+            const countQuery = statusFilter !== "ALL" 
+              ? baseQuery.where("status", "==", statusFilter) 
+              : baseQuery;
+            const countSnap = await countQuery.count().get();
+            const totalCount = countSnap.data().count;
+
+            return {
+              items,
+              totalCount,
+              totalPages: Math.ceil(totalCount / limit),
+              currentPage: page,
+            };
+          } catch (err) {
+            console.warn("Optimized query failed, falling back to in-memory query. Check console for missing index link.");
+            if (err instanceof Error) console.error(err.message);
+            // Fall through to in-memory logic
+          }
         }
 
-        // 3. Search Path (Supports partial matches via In-Memory filter)
-        // We cap this at 500 records to prevent performance death
-        const searchSnap = await adminDb.collection(path)
-          .select("candidate_email", "candidate_name", "status", "created_at", "join_code", "hm_decision", "started_at", "total_questions", "questions_answered", "risk_score")
-          .limit(500) 
-          .get();
-
-        let sessions = searchSnap.docs.map((doc: any) => {
-          const d = doc.data();
-          return {
-            id: doc.id,
-            candidateEmail: d.candidate_email,
-            candidateName: d.candidate_name,
-            status: d.status,
-            startedAt: d.started_at?.toDate?.()?.toISOString() ?? null,
-            completedAt: d.completed_at?.toDate?.()?.toISOString() ?? null,
-            duration: d.duration ?? null,
-            verifiedScore: d.verified_score ?? null,
-            maxScore: d.max_score ?? null,
-            manualScore: d.manual_score ?? null,
-            progress: d.total_questions ? Math.round((d.questions_answered / d.total_questions) * 100) : 0,
-            riskScore: d.risk_score ?? 0,
-            hmDecision: d.hm_decision ?? null,
-            createdAt: d.created_at?.toDate?.()?.toISOString() ?? null,
-            joinCode: d.join_code,
-          };
-        });
-
-        // Apply Search
-        const q = search.toLowerCase().trim();
-        sessions = sessions.filter(
-          (s: any) =>
-            s.candidateEmail.toLowerCase().includes(q) ||
-            s.candidateName.toLowerCase().includes(q) ||
-            (s.joinCode && s.joinCode.toLowerCase().includes(q))
-        );
-
-        // Sort Search Results
-        sessions.sort((a: any, b: any) => {
-          let valA: any = a[sortField as keyof typeof a];
-          let valB: any = b[sortField as keyof typeof b];
-
-          if (valA < valB) return sortDirection === "asc" ? -1 : 1;
-          if (valA > valB) return sortDirection === "asc" ? 1 : -1;
-          return 0;
-        });
-
-        const totalCount = sessions.length;
-        const totalPages = Math.ceil(totalCount / limit);
-        const validPage = Math.max(1, page);
-        const startIndex = (validPage - 1) * limit;
-        const paginatedItems = sessions.slice(startIndex, startIndex + limit);
-
-        return {
-          items: paginatedItems,
-          totalCount,
-          totalPages,
-          currentPage: validPage,
-        };
+        // 3. Fallback/Search Path
+        return await runInMemoryQuery();
       },
       [`sessions-${interviewId}-${page}-${limit}-${search}-${statusFilter}-${sortField}-${sortDirection}`],
       { tags: [`sessions-${interviewId}`], revalidate: 3600 }
