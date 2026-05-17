@@ -99,6 +99,7 @@ export default function SessionReportPage() {
         const { advanced, skipped, failed } = result.data as any;
         if (advanced > 0) {
           toast.success("Candidate advanced and invited to the next stage!");
+          setReport(prev => prev ? { ...prev, hmDecision: decision } : null);
         } else if (skipped > 0) {
           toast.error("Advancement skipped. Ensure the session is submitted/completed.");
         } else if (failed > 0) {
