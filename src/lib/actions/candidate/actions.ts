@@ -335,7 +335,7 @@ export async function bulkInviteCandidates(
     // @ts-ignore - Environment type mismatch for revalidateTag
     revalidateTag(`sessions-${interviewId}`);
     return { 
-      success: errors.length < toInvite.length, 
+      success: errors.length === 0 || invited.length > 0, 
       data: { invited: invited.length, skipped, failed: [], errors: errors.length > 0 ? errors : undefined } 
     };
   } catch (err) {
@@ -558,28 +558,56 @@ export async function updateCandidateDecisions(
   interviewId: string,
   sessionIds: string[],
   decision: "ADVANCE" | "REJECT" | "OFFER" | "PENDING",
-): Promise<ActionResult> {
+): Promise<ActionResult<{ updated: number; skipped: number; errors?: string[] }>> {
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     const path = `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions`;
-    const batch = adminDb.batch();
-
-    for (const sessionId of sessionIds) {
-      const sessionRef = adminDb.collection(path).doc(sessionId);
-      batch.update(sessionRef, {
-        hm_decision: decision,
-        updated_at: FieldValue.serverTimestamp(),
-      });
+    
+    // 1. Fetch sessions in chunks to verify status
+    const sessions: any[] = [];
+    for (let i = 0; i < sessionIds.length; i += 30) {
+      const chunk = sessionIds.slice(i, i + 30);
+      const snap = await adminDb.collection(path).where("__name__", "in", chunk).get();
+      snap.docs.forEach(doc => sessions.push({ id: doc.id, ...doc.data() }));
     }
 
-    await batch.commit();
+    // 2. Filter for COMPLETED sessions
+    const eligible = sessions.filter(s => s.status === "COMPLETED");
+    const skipped = sessionIds.length - eligible.length;
+    let updated = 0;
+    const errors: string[] = [];
+
+    // 3. Batch Update (Chunks of 500 max)
+    for (let i = 0; i < eligible.length; i += 500) {
+      const chunk = eligible.slice(i, i + 500);
+      const batch = adminDb.batch();
+
+      for (const sess of chunk) {
+        const sessionRef = adminDb.collection(path).doc(sess.id);
+        batch.update(sessionRef, {
+          hm_decision: decision,
+          updated_at: FieldValue.serverTimestamp(),
+        });
+        updated++;
+      }
+      
+      try {
+        await batch.commit();
+      } catch (e) {
+        console.error("Batch commit failed during updateCandidateDecisions:", e);
+        errors.push(`Failed to process a batch of ${chunk.length} candidates.`);
+      }
+    }
+
     // @ts-ignore - Environment type mismatch for revalidateTag
     revalidateTag(`sessions-${interviewId}`);
-    return { success: true };
+    return { 
+      success: errors.length === 0 || updated > 0, 
+      data: { updated, skipped, errors: errors.length > 0 ? errors : undefined } 
+    };
   } catch (err) {
-    const msg =
-      err instanceof Error ? err.message : "Failed to update decisions";
+    const msg = err instanceof Error ? err.message : "Failed to update decisions";
     return { success: false, error: msg };
   }
 }
@@ -720,7 +748,7 @@ export async function bulkAdvanceCandidates(
     // @ts-ignore - Environment type mismatch for revalidateTag
     revalidateTag(`sessions-${interviewId}`);
     return { 
-      success: errors.length < eligible.length, 
+      success: errors.length === 0 || advanced > 0, 
       data: { advanced, skipped: skippedCount, failed: 0, errors: errors.length > 0 ? errors : undefined } 
     };
   } catch (err) {
@@ -755,7 +783,7 @@ export async function notifyCandidates(
     // 2. Map sessions to emails and filter valid ones
     const emailToSessionMap = new Map<string, any>();
     sessions.forEach(s => {
-      if (s.candidate_email && s.hm_decision && s.hm_decision !== "PENDING") {
+      if (s.candidate_email && s.status === "COMPLETED" && s.hm_decision && s.hm_decision !== "PENDING") {
         emailToSessionMap.set(s.candidate_email.toLowerCase(), s);
       }
     });

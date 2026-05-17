@@ -104,11 +104,19 @@ export default function SessionReportPage() {
         } else if (failed > 0) {
           toast.error("Failed to invite for the next stage. Check stage settings.");
         }
+      } else if (result.data) {
+        const { updated, skipped } = result.data as any;
+        if (updated > 0) {
+          toast.success(`Decision successfully updated to ${decision}`);
+          setReport(prev => prev ? { ...prev, hmDecision: decision } : null);
+        } else if (skipped > 0) {
+          toast.error("Decision skipped. Ensure the session is submitted/completed.");
+        }
       } else {
         toast.success(`Decision successfully updated to ${decision}`);
+        setReport(prev => prev ? { ...prev, hmDecision: decision } : null);
       }
       
-      setReport(prev => prev ? { ...prev, hmDecision: decision } : null);
       sessionStorage.setItem("candidateListStale", "true");
     } else {
       toast.error(result.error ?? "Failed to update decision");

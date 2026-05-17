@@ -674,6 +674,8 @@ export async function deleteSession(
   try {
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
+    const batch = adminDb.batch();
+
     // 1. Cleanup reverse lookup code for this specific session
     const codesSnap = await adminDb
       .collection("interview_codes")
@@ -681,16 +683,21 @@ export async function deleteSession(
       .get();
 
     if (!codesSnap.empty) {
-      const batch = adminDb.batch();
       codesSnap.docs.forEach((doc) => batch.delete(doc.ref));
-      await batch.commit();
     }
 
-    // 2. Delete the session document
+    // 2. Delete the session document AND its grading/secret subcollection
     const sessionRef = adminDb.doc(
       `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sessionId}`,
     );
-    await sessionRef.delete();
+    const secretRef = adminDb.doc(
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sessionId}/grading/secret`,
+    );
+    
+    batch.delete(secretRef);
+    batch.delete(sessionRef);
+
+    await batch.commit();
 
     // @ts-ignore
     revalidateTag(`sessions-${interviewId}`);
@@ -714,9 +721,9 @@ export async function bulkDeleteSessions(
     await requireRole(orgId, ["ORG_OWNER", "ORG_ADMIN", "HIRING_MANAGER"]);
 
     // Chunk size to stay within 500-op Firestore limit (batch can handle 500)
-    // Each session deletion involves: 1 session doc + potential join code doc
-    // So 200 is a safe chunk size.
-    const CHUNK_SIZE = 200;
+    // Each session deletion involves: 1 session doc + 1 secret doc + potential join code doc
+    // So 3 ops per session. 150 * 3 = 450 ops, which is safely under 500.
+    const CHUNK_SIZE = 150;
     const chunks: string[][] = [];
     for (let i = 0; i < sessionIds.length; i += CHUNK_SIZE) {
       chunks.push(sessionIds.slice(i, i + CHUNK_SIZE));
@@ -733,11 +740,16 @@ export async function bulkDeleteSessions(
 
       codesSnap.docs.forEach((doc) => batch.delete(doc.ref));
 
-      // 2. Delete the session documents
+      // 2. Delete the session documents AND their grading/secret subcollections
       chunk.forEach((sid) => {
         const sessionRef = adminDb.doc(
           `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sid}`,
         );
+        const secretRef = adminDb.doc(
+          `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sid}/grading/secret`,
+        );
+        
+        batch.delete(secretRef);
         batch.delete(sessionRef);
       });
 

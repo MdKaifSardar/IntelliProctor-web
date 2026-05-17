@@ -107,6 +107,16 @@ export default function CandidateListClient({
     }
   }, [isPending]);
 
+  // Stale Data Cache Buster
+  useEffect(() => {
+    if (sessionStorage.getItem("candidateListStale") === "true") {
+      sessionStorage.removeItem("candidateListStale");
+      startTransition(() => {
+        router.refresh();
+      });
+    }
+  }, [router]);
+
   // Handle Fetch Errors via Toast
   useEffect(() => {
     if (fetchError) {
@@ -329,8 +339,19 @@ export default function CandidateListClient({
         if (errors && errors.length > 0) {
           toast.error(`${errors.length} batch(es) failed to process.`, { duration: 5000 });
         }
+      } else if (result.data) {
+        const { updated, skipped, errors } = result.data as any;
+        if (updated > 0) {
+          toast.success(`Updated ${updated} candidate${updated !== 1 ? "s" : ""} to ${decision}${skipped > 0 ? ` (${skipped} skipped, incomplete)` : ""}`);
+        } else if (skipped > 0) {
+          toast.error(`Skipped ${skipped} candidate(s). Only COMPLETED sessions can be updated.`);
+        }
+        
+        if (errors && errors.length > 0) {
+          toast.error(`${errors.length} batch(es) failed to process.`, { duration: 5000 });
+        }
       } else {
-        toast.success(`Updated ${selectedSessions.size} candidates to ${decision}`);
+        toast.success(`Updated candidates to ${decision}`);
       }
       setSelectedSessions(new Set());
       startTransition(() => {
