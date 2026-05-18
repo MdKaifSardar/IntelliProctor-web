@@ -12,6 +12,7 @@ import {
   HiOutlineTrash,
   HiOutlineClipboardCopy,
   HiOutlineCheck,
+  HiOutlineLink,
   HiSelector,
   HiSortAscending,
   HiSortDescending,
@@ -59,6 +60,7 @@ interface CandidateListClientProps {
   canInvite: boolean;
   canAdvance: boolean;
   fetchError?: string;
+  deliveryMethod?: "WEB" | "DESKTOP";
 }
 
 const hmDecisionColors: Record<string, string> = {
@@ -93,6 +95,7 @@ export default function CandidateListClient({
   canInvite,
   canAdvance,
   fetchError,
+  deliveryMethod = "DESKTOP",
 }: CandidateListClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -221,9 +224,13 @@ export default function CandidateListClient({
 
   // Actions
   const handleCopyCode = (id: string, code: string) => {
-    navigator.clipboard.writeText(code);
+    const textToCopy = deliveryMethod === "WEB"
+      ? `${window.location.origin}/candidate/join?code=${code}`
+      : code;
+      
+    navigator.clipboard.writeText(textToCopy);
     setCopiedId(id);
-    toast.success("Code copied", { id: "copy-code" });
+    toast.success(deliveryMethod === "WEB" ? "Magic Link copied" : "Code copied", { id: "copy-code" });
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -653,12 +660,17 @@ export default function CandidateListClient({
                       {s.joinCode ? (
                         <div
                           onClick={() => handleCopyCode(s.id, s.joinCode!)}
-                          className="flex items-center gap-2 px-2 py-1.5 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)] hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5 transition cursor-pointer group/code w-fit min-w-[124px] justify-center relative"
-                          title="Click to copy join code"
+                          className={`flex items-center gap-2 px-2 py-1.5 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)] transition cursor-pointer group/code w-fit min-w-[124px] justify-center relative ${
+                            deliveryMethod === "WEB" 
+                              ? "hover:border-indigo-500/40 hover:bg-indigo-500/5" 
+                              : "hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5"
+                          }`}
+                          title={deliveryMethod === "WEB" ? "Click to copy Magic Link" : "Click to copy join code"}
                         >
-                          <code className="text-sm font-mono font-bold text-[var(--color-text)] tracking-wider">{s.joinCode}</code>
+                          {deliveryMethod === "WEB" && <HiOutlineLink className="w-3.5 h-3.5 text-indigo-500 shrink-0" />}
+                          <code className={`text-sm font-mono font-bold tracking-wider ${deliveryMethod === "WEB" ? "text-indigo-500" : "text-[var(--color-text)]"}`}>{s.joinCode}</code>
                           <div className="shrink-0">
-                            {copiedId === s.id ? <HiOutlineCheck className="w-4 h-4 text-green-500" /> : <HiOutlineClipboardCopy className="w-4 h-4 text-[var(--color-text-secondary)] opacity-0 group-hover/code:opacity-100 transition" />}
+                            {copiedId === s.id ? <HiOutlineCheck className="w-4 h-4 text-green-500" /> : <HiOutlineClipboardCopy className={`w-4 h-4 opacity-0 group-hover/code:opacity-100 transition ${deliveryMethod === "WEB" ? "text-indigo-500" : "text-[var(--color-text-secondary)]"}`} />}
                           </div>
                         </div>
                       ) : (
