@@ -17,6 +17,8 @@ import {
   HiOutlineRefresh,
   HiOutlineX,
   HiOutlineTrash,
+  HiOutlineClipboardCopy,
+  HiOutlineLink,
 } from "react-icons/hi";
 import ConfirmModal from "@/components/ConfirmModal";
 import {
@@ -138,6 +140,7 @@ export default function NotificationsPage() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [locallyRead, setLocallyRead] = useState<Set<string>>(new Set());
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Selection (for bulk delete)
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -257,6 +260,13 @@ export default function NotificationsPage() {
     setPaginatedItems((prev) => applyRead(prev));
     setAllItems((prev) => applyRead(prev));
     await markNotificationRead(id);
+  };
+
+  const handleCopyLink = (id: string, link: string) => {
+    navigator.clipboard.writeText(link);
+    setCopiedId(id);
+    toast.success("Magic Link copied", { id: "copy-link" });
+    setTimeout(() => setCopiedId(null), 2000);
   };
 
   const handleMarkAllRead = async () => {
@@ -655,6 +665,32 @@ export default function NotificationsPage() {
                       <p className="text-sm text-[var(--color-text-secondary)] mt-0.5 leading-relaxed">
                         {notif.message}
                       </p>
+                      {notif.link && notif.type === "INTERVIEW_INVITE" && notif.link.includes("code=") && (
+                        <div className="mt-3 flex items-center gap-3">
+                          <a
+                            href={notif.link}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition"
+                          >
+                            Join Web Interview
+                          </a>
+                          <button
+                            onClick={() => handleCopyLink(notif.id, notif.link)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[var(--color-bg)] border border-[var(--color-border)] hover:border-indigo-500/40 hover:bg-indigo-500/5 text-[var(--color-text-secondary)] hover:text-indigo-500 text-xs font-semibold rounded-lg transition"
+                          >
+                            {copiedId === notif.id ? (
+                              <>
+                                <HiOutlineCheckCircle className="w-4 h-4 text-green-500" />
+                                Copied!
+                              </>
+                            ) : (
+                              <>
+                                <HiOutlineLink className="w-4 h-4" />
+                                Copy Magic Link
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {/* Per-item actions */}

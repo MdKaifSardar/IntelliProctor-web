@@ -11,6 +11,7 @@ import {
   HiOutlineExclamationCircle,
   HiOutlineClipboardCopy,
   HiOutlineCheck,
+  HiOutlineLink,
 } from "react-icons/hi";
 import { toast } from "react-hot-toast";
 import { listMyInterviews } from "@/lib/actions/session/actions";
@@ -30,6 +31,7 @@ interface MyInterview {
   scheduledEnd: string | null;
   riskScore: number | null;
   interviewCode: string;
+  deliveryMethod?: "WEB" | "DESKTOP";
 }
 
 const statusColors: Record<string, string> = {
@@ -80,10 +82,14 @@ export default function InterviewsPage() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const handleCopyCode = (id: string, code: string) => {
-    navigator.clipboard.writeText(code);
+  const handleCopyCode = (id: string, code: string, deliveryMethod?: "WEB" | "DESKTOP") => {
+    const textToCopy = deliveryMethod === "WEB"
+      ? `${window.location.origin}/candidate/join?code=${code}`
+      : code;
+      
+    navigator.clipboard.writeText(textToCopy);
     setCopiedId(id);
-    toast.success("Code copied", { id: "copy-code" });
+    toast.success(deliveryMethod === "WEB" ? "Magic Link copied" : "Code copied", { id: "copy-code" });
     setTimeout(() => setCopiedId(null), 2000);
   };
   const [search, setSearch] = useState("");
@@ -299,18 +305,21 @@ export default function InterviewsPage() {
                     </div>
                   </div>
 
-                  {/* Copyable Interview Code - High prominence for INVITED */}
                   {iv.interviewCode && (
                     <div
-                      onClick={() => handleCopyCode(iv.sessionId, iv.interviewCode)}
-                      className="w-fit flex items-center gap-3 px-4 py-2 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5 cursor-pointer shadow-sm active:scale-95"
-                      title="Click to copy join code"
+                      onClick={() => handleCopyCode(iv.sessionId, iv.interviewCode, iv.deliveryMethod)}
+                      className={`w-fit flex items-center gap-3 px-4 py-2 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all cursor-pointer shadow-sm active:scale-95 ${
+                        iv.deliveryMethod === "WEB" 
+                          ? "hover:border-indigo-500/40 hover:bg-indigo-500/5" 
+                          : "hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5"
+                      }`}
+                      title={iv.deliveryMethod === "WEB" ? "Click to copy Magic Link" : "Click to copy join code"}
                     >
                       <div className="flex flex-col">
-                        <span className="text-[9px] uppercase tracking-widest font-black text-[var(--color-text-secondary)] opacity-60 leading-none mb-1">
-                          Interview Code
+                        <span className={`text-[9px] uppercase tracking-widest font-black opacity-60 leading-none mb-1 ${iv.deliveryMethod === "WEB" ? "text-indigo-500" : "text-[var(--color-text-secondary)]"}`}>
+                          {iv.deliveryMethod === "WEB" ? "Magic Link" : "Interview Code"}
                         </span>
-                        <code className="text-sm font-mono font-bold text-[var(--color-text)] tracking-wider">
+                        <code className={`text-sm font-mono font-bold tracking-wider ${iv.deliveryMethod === "WEB" ? "text-indigo-500" : "text-[var(--color-text)]"}`}>
                           {iv.interviewCode}
                         </code>
                       </div>
@@ -318,7 +327,9 @@ export default function InterviewsPage() {
                         {copiedId === iv.sessionId ? (
                           <HiOutlineCheck className="w-5 h-5 text-green-500" />
                         ) : (
-                          <HiOutlineClipboardCopy className="w-5 h-5 text-[var(--color-text-secondary)] opacity-40 group-hover/code:opacity-100 transition-opacity" />
+                          iv.deliveryMethod === "WEB"
+                            ? <HiOutlineLink className="w-5 h-5 text-indigo-500 opacity-40 group-hover/code:opacity-100 transition-opacity" />
+                            : <HiOutlineClipboardCopy className="w-5 h-5 text-[var(--color-text-secondary)] opacity-40 group-hover/code:opacity-100 transition-opacity" />
                         )}
                       </div>
                     </div>
