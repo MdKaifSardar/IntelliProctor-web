@@ -70,6 +70,7 @@ interface Interview {
   id: string;
   title: string;
   status: string;
+  deliveryMethod: "WEB" | "DESKTOP";
   scheduledStart: string | null;
   scheduledEnd: string | null;
   candidateCount: number;
@@ -116,6 +117,7 @@ export default function JobDetailPage() {
   const [newInterviewTitle, setNewInterviewTitle] = useState("");
   const [newInterviewStart, setNewInterviewStart] = useState("");
   const [newInterviewEnd, setNewInterviewEnd] = useState("");
+  const [newInterviewDelivery, setNewInterviewDelivery] = useState<"WEB" | "DESKTOP">("DESKTOP");
   const [addToStage, setAddToStage] = useState(true);
   const [createBusy, setCreateBusy] = useState(false);
   const [pipelineBusy, setPipelineBusy] = useState(false);
@@ -442,6 +444,7 @@ export default function JobDetailPage() {
     setCreateBusy(true);
     const result = await createInterview(orgId, jobId, {
       title: newInterviewTitle.trim(),
+      delivery_method: newInterviewDelivery,
       scheduled_start: newInterviewStart,
       scheduled_end: newInterviewEnd,
       addToStage,
@@ -467,6 +470,7 @@ export default function JobDetailPage() {
         id: result.data.interviewId,
         title: newInterviewTitle.trim(),
         status: "SCHEDULED",
+        deliveryMethod: newInterviewDelivery,
         scheduledStart: newInterviewStart,
         scheduledEnd: newInterviewEnd,
         candidateCount: 0,
@@ -859,8 +863,11 @@ export default function JobDetailPage() {
                         ) : (
                           <>
                             <div className="flex items-center gap-2 mb-1">
-                              <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
+                              <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm flex items-center gap-2">
                                 {iv.title}
+                                <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold tracking-wider uppercase border border-[var(--color-border)] text-[var(--color-text-secondary)] bg-[var(--color-bg-tertiary)]">
+                                  {iv.deliveryMethod}
+                                </span>
                               </h3>
                               {isAdmin && (
                                 <button
@@ -1091,8 +1098,11 @@ export default function JobDetailPage() {
                         ) : (
                           <>
                             <div className="flex items-center gap-2 mb-1">
-                              <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm">
+                              <h3 className="font-semibold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition text-sm flex items-center gap-2">
                                 {iv.title}
+                                <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold tracking-wider uppercase border border-[var(--color-border)] text-[var(--color-text-secondary)] bg-[var(--color-bg-tertiary)]">
+                                  {iv.deliveryMethod}
+                                </span>
                               </h3>
                               {isAdmin && (
                                 <button
@@ -1248,6 +1258,19 @@ export default function JobDetailPage() {
                         placeholder="e.g. Technical Screening"
                         className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
                       />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-[var(--color-text)] mb-1.5">
+                        Delivery Method
+                      </label>
+                      <select
+                        value={newInterviewDelivery}
+                        onChange={(e) => setNewInterviewDelivery(e.target.value as "WEB" | "DESKTOP")}
+                        className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+                      >
+                        <option value="DESKTOP">Flutter Desktop App</option>
+                        <option value="WEB">Web Browser (Magic Link)</option>
+                      </select>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>

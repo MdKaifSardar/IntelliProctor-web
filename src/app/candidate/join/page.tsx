@@ -1,0 +1,101 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { validateJoinCode } from "@/lib/actions/session/actions";
+import { HiOutlineLockClosed, HiOutlineArrowRight } from "react-icons/hi";
+import toast from "react-hot-toast";
+
+export default function CandidateJoinPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const [code, setCode] = useState(searchParams.get("code") ?? "");
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Auto-verify if code is in URL
+    const urlCode = searchParams.get("code");
+    if (urlCode) {
+      handleJoin(urlCode);
+    }
+  }, [searchParams]);
+
+  const handleJoin = async (submitCode: string) => {
+    if (!submitCode || submitCode.length < 6) return;
+    
+    setIsVerifying(true);
+    setError(null);
+    
+    try {
+      const res = await validateJoinCode(submitCode);
+      
+      if (res.success && res.data) {
+        toast.success("Code verified! Connecting to session...");
+        router.push(`/candidate/session/${res.data.sessionId}`);
+      } else {
+        if (res.error === "AUTH_REQUIRED") {
+          toast.error("Please log in to join this interview.");
+          router.push(`/login?callbackUrl=${encodeURIComponent(`/candidate/join?code=${submitCode}`)}`);
+        } else {
+          setError(res.error ?? "Invalid code");
+        }
+      }
+    } catch (err) {
+      setError("An unexpected error occurred.");
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const onSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    handleJoin(code);
+  };
+
+  return (
+    <div className="min-h-screen bg-[var(--color-bg)] flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-3xl p-8 shadow-2xl">
+        <div className="flex flex-col items-center text-center mb-8">
+          <div className="w-16 h-16 bg-indigo-500/10 rounded-2xl flex items-center justify-center mb-4 border border-indigo-500/20">
+            <HiOutlineLockClosed className="w-8 h-8 text-indigo-500" />
+          </div>
+          <h1 className="text-2xl font-bold text-[var(--color-text)] mb-2">Join Interview</h1>
+          <p className="text-[var(--color-text-secondary)]">Enter your 6-digit magic link code to begin</p>
+        </div>
+
+        <form onSubmit={onSubmit} className="space-y-6">
+          <div>
+            <input
+              type="text"
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              placeholder="IP-XXXXXX"
+              className="w-full px-5 py-4 rounded-2xl bg-[var(--color-bg)] border border-[var(--color-border)] text-center text-xl font-mono tracking-widest text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+              disabled={isVerifying}
+              autoComplete="off"
+            />
+            {error && (
+              <p className="mt-3 text-sm text-red-500 text-center font-medium">{error}</p>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={isVerifying || code.length < 6}
+            className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-4 rounded-2xl transition disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isVerifying ? (
+              <span className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+            ) : (
+              <>
+                Continue to Session
+                <HiOutlineArrowRight className="w-5 h-5" />
+              </>
+            )}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

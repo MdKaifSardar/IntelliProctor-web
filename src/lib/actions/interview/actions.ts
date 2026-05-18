@@ -53,6 +53,7 @@ export interface InterviewConfig {
 
 interface CreateInterviewInput {
   title: string;
+  delivery_method?: "WEB" | "DESKTOP";
   config?: Partial<InterviewConfig>;
   scheduled_start: string;
   scheduled_end: string;
@@ -118,6 +119,7 @@ export async function createInterview(
 
     await ref.set({
       title: input.title,
+      delivery_method: input.delivery_method ?? "DESKTOP",
       config: pruneConfig({
         ...defaultConfig,
         ...input.config,
@@ -157,6 +159,7 @@ interface InterviewListItem {
   id: string;
   title: string;
   status: string;
+  deliveryMethod: "WEB" | "DESKTOP";
   scheduledStart: string | null;
   scheduledEnd: string | null;
   candidateCount: number;
@@ -183,6 +186,7 @@ export async function listInterviews(
         .select(
           "title",
           "status",
+          "delivery_method",
           "scheduled_start",
           "scheduled_end",
           "created_at",
@@ -212,6 +216,7 @@ export async function listInterviews(
           id: doc.id,
           title: data.title,
           status: data.status,
+          deliveryMethod: data.delivery_method ?? "DESKTOP",
           scheduledStart: data.scheduled_start ?? null,
           scheduledEnd: data.scheduled_end ?? null,
           candidateCount: sessionsSnap.data().count,
@@ -286,6 +291,7 @@ export const getInterview = cache(async (
         id: interviewId,
         title: data.title,
         status: data.status,
+        deliveryMethod: data.delivery_method ?? "DESKTOP",
         scheduledStart: data.scheduled_start ?? null,
         scheduledEnd: data.scheduled_end ?? null,
         candidateCount: sessionsSnap.data().count,

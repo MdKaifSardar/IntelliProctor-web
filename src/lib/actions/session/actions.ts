@@ -25,6 +25,7 @@ interface MyInterview {
   scheduledEnd: string | null;
   riskScore: number | null;
   interviewCode: string;
+  deliveryMethod: "WEB" | "DESKTOP";
 }
 
 interface PaginatedInterviews {
@@ -84,7 +85,7 @@ export async function listMyInterviews(
     // Cache for parent docs to avoid redundant reads within this request
     const orgCache = new Map<string, string>();
     const jobCache = new Map<string, { title: string }>();
-    const intCache = new Map<string, { title: string; start: any; end: any }>();
+    const intCache = new Map<string, { title: string; start: any; end: any; deliveryMethod: "WEB" | "DESKTOP" }>();
 
     for (const sessDoc of sessionsSnap.docs) {
       const sessData = sessDoc.data();
@@ -124,6 +125,7 @@ export async function listMyInterviews(
           title: (d?.title as string) ?? "Unknown Interview",
           start: (d?.scheduled_start as string) ?? null,
           end: (d?.scheduled_end as string) ?? null,
+          deliveryMethod: (d?.delivery_method as "WEB" | "DESKTOP") ?? "DESKTOP",
         };
         intCache.set(intId, intData);
       }
@@ -143,6 +145,7 @@ export async function listMyInterviews(
         scheduledEnd: sessData.scheduled_end ?? intData.end,
         riskScore: sessData.risk_score ?? null,
         interviewCode: sessData.join_code ?? sessData.joinCode ?? sessData.code ?? "",
+        deliveryMethod: intData.deliveryMethod,
       };
 
       // Metadata Discovery (Collect unique values regardless of current filters)
@@ -406,5 +409,40 @@ export async function getMySession(
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to get session";
     return { success: false, error: msg };
+  }
+}
+
+// ─── Validate Join Code (Web Magic Link) ─────────────
+
+export async function validateJoinCode(code: string): Promise<ActionResult<{ sessionId: string }>> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: "AUTH_REQUIRED" };
+
+    const userDoc = await adminDb.doc(`users/${user.uid}`).get();
+    const email = userDoc.data()?.email;
+    if (!email) return { success: false, error: "AUTH_REQUIRED" };
+    const normalizedEmail = email.toLowerCase();
+
+    // Look up the code in the root collection
+    const codeDoc = await adminDb.doc(`interview_codes/${code}`).get();
+    if (!codeDoc.exists) return { success: false, error: "Invalid interview code." };
+
+    const codeData = codeDoc.data()!;
+    
+    // Check expiry
+    const expiresAt = codeData.expires_at?.toDate();
+    if (expiresAt && expiresAt < new Date()) {
+      return { success: false, error: "This interview link has expired." };
+    }
+
+    // Verify ownership
+    if (codeData.candidate_email.toLowerCase() !== normalizedEmail) {
+      return { success: false, error: "This interview code belongs to a different email address." };
+    }
+
+    return { success: true, data: { sessionId: codeData.session_id } };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : "Failed to validate code" };
   }
 }
