@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   HiOutlineClipboardCheck,
   HiOutlineClock,
@@ -23,6 +24,8 @@ interface MyInterview {
   scheduledStart: string | null;
   scheduledEnd: string | null;
   riskScore: number | null;
+  interviewCode: string;
+  deliveryMethod: "WEB" | "DESKTOP";
 }
 
 const statusIcons: Record<string, typeof HiOutlineClock> = {
@@ -164,19 +167,37 @@ export default function DashboardHome() {
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  {iv.scheduledStart && (
-                    <span className="text-xs text-[var(--color-text-secondary)] flex items-center gap-1">
-                      <HiOutlineCalendar className="w-3.5 h-3.5" />
-                      {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
-                    </span>
-                  )}
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                      statusColors[iv.status] ?? ""
-                    }`}
-                  >
-                    {iv.status.replace("_", " ")}
-                  </span>
+                  <div className="flex flex-col items-end gap-2">
+                    <div className="flex items-center gap-3">
+                      {iv.scheduledStart && (
+                        <span className="text-xs text-[var(--color-text-secondary)] flex items-center gap-1">
+                          <HiOutlineCalendar className="w-3.5 h-3.5" />
+                          {new Date(iv.scheduledStart).toLocaleDateString("en-IN")}
+                        </span>
+                      )}
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                          statusColors[iv.status] ?? ""
+                        }`}
+                      >
+                        {iv.status.replace("_", " ")}
+                      </span>
+                    </div>
+                    {/* Action Area */}
+                    {iv.deliveryMethod === "WEB" ? (
+                      <Link
+                        href={`/candidate/join?code=${iv.interviewCode}`}
+                        className="px-4 py-1.5 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors"
+                      >
+                        Start Web Interview
+                      </Link>
+                    ) : (
+                      <div className="flex items-center gap-2 bg-[var(--color-bg-primary)] border border-[var(--color-border)] px-3 py-1.5 rounded-lg">
+                        <span className="text-xs text-[var(--color-text-secondary)]">Desktop Code:</span>
+                        <code className="text-sm font-bold text-[var(--color-text)] tracking-wider">{iv.interviewCode}</code>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             );

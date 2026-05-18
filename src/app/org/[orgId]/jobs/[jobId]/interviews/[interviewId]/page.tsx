@@ -419,9 +419,16 @@ export default function InterviewDetailPage() {
                   className="text-2xl font-bold text-[var(--color-text)] bg-transparent border-b-2 border-[var(--color-primary)] outline-none w-full pb-1 mb-2"
                 />
               ) : (
-                <h1 className="text-2xl font-bold text-[var(--color-text)]">
-                  {interview.title}
-                </h1>
+                <div className="flex items-center gap-3">
+                  <h1 className="text-2xl font-bold text-[var(--color-text)]">
+                    {interview.title}
+                  </h1>
+                  {interview.deliveryMethod && (
+                    <span className="px-2 py-1 rounded-md text-[10px] font-bold tracking-wider uppercase border border-[var(--color-border)] text-[var(--color-text-secondary)] bg-[var(--color-bg-tertiary)] mt-1">
+                      {interview.deliveryMethod}
+                    </span>
+                  )}
+                </div>
               )}
 
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-sm text-[var(--color-text-secondary)]">

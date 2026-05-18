@@ -186,15 +186,20 @@ export async function inviteCandidate(
       const orgName = orgDoc.data()?.name ?? "An organization";
       const intData = interviewDoc.data()!;
 
+      const deliveryMethod = intData.delivery_method ?? "DESKTOP";
+      const message = deliveryMethod === "WEB"
+        ? `${orgName} invited you to "${intData.title}". Click here to start: /candidate/join?code=${joinCode}`
+        : `${orgName} invited you to "${intData.title}". Your interview code: ${joinCode}`;
+
       await adminDb
         .collection(`users/${candidateUid}/notifications`)
         .doc()
         .set({
           type: "INTERVIEW_INVITE",
           title: "New Interview Invitation",
-          message: `${orgName} invited you to "${intData.title}". Your interview code: ${joinCode}`,
+          message,
           join_code: joinCode,
-          link: `/dashboard`,
+          link: deliveryMethod === "WEB" ? `/candidate/join?code=${joinCode}` : `/dashboard`,
           read: false,
           created_at: FieldValue.serverTimestamp(),
         });

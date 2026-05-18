@@ -87,7 +87,10 @@ async function getMetadata(uid: string, orgId: string, jobId: string, interviewI
   const role = await verifyOrgMembership(uid, orgId);
   const isAdmin = role === "ORG_OWNER" || role === "ORG_ADMIN";
   const canInvite = isAdmin || role === "HIRING_MANAGER";
-  const canAdvance = isAdmin || role === "HIRING_MANAGER";
+  const stageIds = jobRes.data.stageIds || [];
+  const idx = stageIds.indexOf(interviewId);
+  const isNotLastStage = idx !== -1 && idx < stageIds.length - 1;
+  const canAdvance = (isAdmin || role === "HIRING_MANAGER") && isNotLastStage;
 
   return {
     interview: interviewRes.data,

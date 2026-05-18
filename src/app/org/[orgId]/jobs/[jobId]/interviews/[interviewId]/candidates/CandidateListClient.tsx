@@ -300,11 +300,13 @@ export default function CandidateListClient({
         toast.error(`${errors.length} batch(es) failed. Some candidates may not have been invited.`, { duration: 5000 });
       }
 
-      setBulkCSV("");
-      setShowInviteModal(false);
-      startTransition(() => {
-        router.refresh();
-      });
+      if (invited > 0) {
+        setBulkCSV("");
+        setShowInviteModal(false);
+        startTransition(() => {
+          router.refresh();
+        });
+      }
     } else {
       toast.error(result.error ?? "Bulk invite failed");
     }
@@ -332,9 +334,12 @@ export default function CandidateListClient({
     }
 
     if (result.success) {
+      let madeChanges = false;
+
       if (decision === "ADVANCE" && result.data) {
         const { advanced, skipped, failed, errors } = result.data as any;
         toast.success(`Advanced ${advanced} candidate${advanced !== 1 ? "s" : ""}.${skipped > 0 ? ` (${skipped} skipped)` : ""}${failed > 0 ? ` (${failed} failed — next stage closed)` : ""}`);
+        if (advanced > 0) madeChanges = true;
         
         if (errors && errors.length > 0) {
           toast.error(`${errors.length} batch(es) failed to process.`, { duration: 5000 });
@@ -343,6 +348,7 @@ export default function CandidateListClient({
         const { updated, skipped, errors } = result.data as any;
         if (updated > 0) {
           toast.success(`Updated ${updated} candidate${updated !== 1 ? "s" : ""} to ${decision}${skipped > 0 ? ` (${skipped} skipped, incomplete)` : ""}`);
+          madeChanges = true;
         } else if (skipped > 0) {
           toast.error(`Skipped ${skipped} candidate(s). Only COMPLETED sessions can be updated.`);
         }
@@ -352,11 +358,15 @@ export default function CandidateListClient({
         }
       } else {
         toast.success(`Updated candidates to ${decision}`);
+        madeChanges = true;
       }
-      setSelectedSessions(new Set());
-      startTransition(() => {
-        router.refresh();
-      });
+
+      if (madeChanges) {
+        setSelectedSessions(new Set());
+        startTransition(() => {
+          router.refresh();
+        });
+      }
     } else {
       toast.error(result.error ?? "Failed to update decisions");
     }

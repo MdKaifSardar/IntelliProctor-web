@@ -25,6 +25,7 @@ export type DetectionConfig = z.infer<typeof DetectionConfigSchema>;
 export const InterviewSchema = z.object({
   id: z.string().optional(),
   title: z.string().min(2),
+  delivery_method: z.enum(["WEB", "DESKTOP"]).default("DESKTOP"),
   config: DetectionConfigSchema,
   status: InterviewStatusSchema.default("DRAFT"),
   scheduled_start: z.string().optional(), // ISO 8601
@@ -41,6 +42,7 @@ export type Interview = z.infer<typeof InterviewSchema>;
 
 export const CreateInterviewSchema = z.object({
   title: z.string().min(2, "Interview title is required"),
+  delivery_method: z.enum(["WEB", "DESKTOP"]).default("DESKTOP"),
   config: DetectionConfigSchema.optional(),
   scheduled_start: z.string().optional(),
   scheduled_end: z.string().optional(),
