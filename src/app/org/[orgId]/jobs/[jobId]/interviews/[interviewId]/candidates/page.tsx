@@ -68,6 +68,7 @@ export default async function CandidatesPage({ params, searchParams }: PageProps
           isAdmin={isAdmin}
           canInvite={canInvite}
           canAdvance={canAdvance}
+          interview={interview}
         />
       </Suspense>
     </div>
@@ -103,10 +104,10 @@ async function getMetadata(uid: string, orgId: string, jobId: string, interviewI
 
 // ── Data Wrapper for Suspense ──
 async function CandidateListWrapper({ 
-  orgId, jobId, interviewId, sParams, isAdmin, canInvite, canAdvance 
+  orgId, jobId, interviewId, sParams, isAdmin, canInvite, canAdvance, interview 
 }: { 
   orgId: string, jobId: string, interviewId: string, sParams: any, 
-  isAdmin: boolean, canInvite: boolean, canAdvance: boolean 
+  isAdmin: boolean, canInvite: boolean, canAdvance: boolean, interview: any
 }) {
   const page = Number(sParams.page) || 1;
   const limit = Number(sParams.limit) || 10;
@@ -141,6 +142,7 @@ async function CandidateListWrapper({
       canInvite={canInvite}
       canAdvance={canAdvance}
       fetchError={sessionRes.success ? undefined : (sessionRes.error ?? "Failed to load candidates")}
+      deliveryMethod={interview.deliveryMethod}
     />
   );
 }
