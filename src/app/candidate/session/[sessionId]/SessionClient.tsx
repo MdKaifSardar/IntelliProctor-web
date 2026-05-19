@@ -70,11 +70,11 @@ function WebcamThumbnail() {
 
   // Mirror the proctoring video source into the visible thumbnail
   useEffect(() => {
-    if (thumbRef.current && videoRef.current?.srcObject) {
+    if (isEngineReady && thumbRef.current && videoRef.current?.srcObject) {
       thumbRef.current.srcObject = videoRef.current.srcObject;
       thumbRef.current.play().catch(() => {});
     }
-  }, [videoRef.current?.srcObject]);
+  }, [isEngineReady, videoRef]);
 
   const borderColor =
     faceCount === 1

@@ -111,11 +111,22 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
   const [isStarting, setIsStarting] = useState(false);
 
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
+  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
   const audioLevel = useAudioLevel(micStream);
   const faceCount = useFaceDetectionPreview(
-    videoPreviewRef.current,
+    videoElement,
     modelStatus === "ready",
   );
+
+  // ─── Sync camera stream to video element (after React renders it) ───
+
+  useEffect(() => {
+    if (cameraStatus === "granted" && cameraStream && videoPreviewRef.current) {
+      console.log("[Preflight] Video element mounted, syncing srcObject");
+      videoPreviewRef.current.srcObject = cameraStream;
+      videoPreviewRef.current.play().catch(() => {});
+    }
+  }, [cameraStatus, cameraStream, videoElement]); // videoElement triggers when ref callback fires
 
   // ─── Load Session Context ──────────────────────────
 
@@ -167,30 +178,23 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
   const testCamera = useCallback(async () => {
     setCameraStatus("testing");
     try {
+      console.log("[Preflight] Requesting camera stream...");
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 640, height: 480, facingMode: "user" },
       });
+      console.log("[Preflight] Camera stream acquired");
       setCameraStream(stream);
-
-      if (videoPreviewRef.current) {
-        videoPreviewRef.current.srcObject = stream;
-        videoPreviewRef.current.play().catch(() => {});
-      }
-
       setCameraStatus("granted");
       toast.success("Camera connected");
-
-      // Fire-and-forget: update preflight status without awaiting (prevents revalidation)
-      updatePreflightStatus(sessionId, { camera: true });
 
       // Start loading AI model immediately after camera is ready
       loadAIModel();
     } catch (err) {
-      console.error("Camera access denied:", err);
+      console.error("[Preflight] Camera access denied:", err);
       setCameraStatus("denied");
       toast.error("Camera access was denied. Please enable it in your browser settings.");
     }
-  }, [sessionId]);
+  }, []);
 
   // ─── AI Model Loading ─────────────────────────────
 
@@ -221,15 +225,12 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
       setMicStream(stream);
       setMicStatus("granted");
       toast.success("Microphone connected");
-
-      // Fire-and-forget
-      updatePreflightStatus(sessionId, { microphone: true });
     } catch (err) {
-      console.error("Microphone access denied:", err);
+      console.error("[Preflight] Microphone access denied:", err);
       setMicStatus("denied");
       toast.error("Microphone access was denied. Please enable it in your browser settings.");
     }
-  }, [sessionId]);
+  }, []);
 
   // ─── Cleanup streams on unmount ────────────────────
 
@@ -251,6 +252,21 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
     if (!allChecksPass || !context) return;
 
     setIsStarting(true);
+
+    // Persist all preflight checks in one atomic write
+    console.log("[Preflight] Saving preflight status...");
+    const res = await updatePreflightStatus(sessionId, {
+      camera: true,
+      microphone: true,
+      calibration_completed: modelStatus === "ready",
+    });
+
+    if (!res.success) {
+      toast.error("Failed to save preflight status. Please try again.");
+      setIsStarting(false);
+      return;
+    }
+    console.log("[Preflight] Preflight status saved, navigating to session...");
 
     // Release preflight streams before navigating (prevents hardware lock)
     cameraStream?.getTracks().forEach((t) => t.stop());
@@ -376,7 +392,7 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
                 {cameraStatus === "granted" ? (
                   <>
                     <video
-                      ref={videoPreviewRef}
+                      ref={(el) => { videoPreviewRef.current = el; setVideoElement(el); }}
                       autoPlay
                       playsInline
                       muted
