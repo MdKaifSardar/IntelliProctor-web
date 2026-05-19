@@ -1,0 +1,237 @@
+"use client";
+
+/**
+ * ProctoringProvider — Thin React Orchestrator
+ *
+ * Consumes MediaPipeEngine, BrowserGuard, and ViolationBuffer.
+ * Contains zero AI logic — only bridges modules to React state.
+ */
+
+import {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  useCallback,
+  useEffect,
+  type ReactNode,
+} from "react";
+import * as MediaPipeEngine from "@/lib/proctoring/MediaPipeEngine";
+import * as BrowserGuard from "@/lib/proctoring/BrowserGuard";
+import * as ViolationBuffer from "@/lib/proctoring/ViolationBuffer";
+import { flushRiskEvents } from "@/lib/actions/session/actions";
+import type { WebSessionContext } from "@/lib/actions/session/actions";
+import type { BrowserViolation } from "@/lib/proctoring/BrowserGuard";
+import type { Violation } from "@/lib/proctoring/ViolationBuffer";
+
+// ─── Context Types ───────────────────────────────────
+
+export interface ProctoringState {
+  isEngineReady: boolean;
+  faceCount: number;
+  tabSwitchCount: number;
+  isFullscreen: boolean;
+  violationCount: number;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  startEngine: (stream: MediaStream) => void;
+  stopEngine: () => void;
+  requestFullscreen: () => void;
+}
+
+const ProctoringContext = createContext<ProctoringState | null>(null);
+
+export function useProctoring() {
+  const ctx = useContext(ProctoringContext);
+  if (!ctx) throw new Error("useProctoring must be used within ProctoringProvider");
+  return ctx;
+}
+
+// ─── Provider ────────────────────────────────────────
+
+interface ProctoringProviderProps {
+  children: ReactNode;
+  sessionContext: WebSessionContext;
+}
+
+export function ProctoringProvider({
+  children,
+  sessionContext,
+}: ProctoringProviderProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const animFrameRef = useRef<number>(0);
+  const engineRunningRef = useRef(false);
+  const lastCheckRef = useRef<number>(0);
+  const faceAbsentSinceRef = useRef<number | null>(null);
+
+  const [isEngineReady, setIsEngineReady] = useState(MediaPipeEngine.isReady());
+  const [faceCount, setFaceCount] = useState(1);
+  const [tabSwitchCount, setTabSwitchCount] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [violationCount, setViolationCount] = useState(0);
+
+  const config = sessionContext.config;
+  const sessionId = sessionContext.sessionId;
+
+  // ─── Violation Handler (shared by all modules) ─────
+
+  const handleViolation = useCallback(
+    (violation: BrowserViolation | Violation) => {
+      ViolationBuffer.push(violation as Violation);
+      setViolationCount((c) => c + 1);
+
+      // Sync tab switch count from BrowserGuard
+      const guardState = BrowserGuard.getState();
+      setTabSwitchCount(guardState.tabSwitchCount);
+      setIsFullscreen(guardState.isFullscreen);
+    },
+    [],
+  );
+
+  // ─── Face Detection Loop ──────────────────────────
+
+  const analyzeFrame = useCallback(() => {
+    if (!engineRunningRef.current) return;
+
+    const video = videoRef.current;
+    const now = performance.now();
+
+    // Throttle to ~4fps (every 250ms)
+    if (video && video.readyState >= 2 && now - lastCheckRef.current > 250) {
+      lastCheckRef.current = now;
+      const result = MediaPipeEngine.detectFaces(video, now);
+      setFaceCount(result.faceCount);
+
+      // Face absence tracking (3-second grace)
+      if (result.faceCount === 0) {
+        if (!faceAbsentSinceRef.current) {
+          faceAbsentSinceRef.current = Date.now();
+        } else if (Date.now() - faceAbsentSinceRef.current > 3000) {
+          handleViolation({
+            type: "FACE_ABSENT",
+            timestamp: new Date().toISOString(),
+            severity: "MEDIUM",
+            detail: "No face detected for more than 3 seconds",
+          });
+          faceAbsentSinceRef.current = Date.now(); // Reset cooldown
+        }
+      } else {
+        faceAbsentSinceRef.current = null;
+      }
+
+      // Multiple face detection
+      if (result.faceCount > 1 && config.multiple_face_detection) {
+        handleViolation({
+          type: "MULTIPLE_FACES",
+          timestamp: new Date().toISOString(),
+          severity: "HIGH",
+          detail: `${result.faceCount} faces detected in frame`,
+        });
+      }
+    }
+
+    animFrameRef.current = requestAnimationFrame(analyzeFrame);
+  }, [config.multiple_face_detection, handleViolation]);
+
+  // ─── Engine Controls ──────────────────────────────
+
+  const startEngine = useCallback(
+    (stream: MediaStream) => {
+      // Attach video source
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.play().catch(() => {});
+      }
+
+      engineRunningRef.current = true;
+
+      // Initialize MediaPipe if not already ready (should be warm from preflight)
+      if (MediaPipeEngine.isReady()) {
+        setIsEngineReady(true);
+        animFrameRef.current = requestAnimationFrame(analyzeFrame);
+      } else {
+        MediaPipeEngine.initialize().then(() => {
+          setIsEngineReady(MediaPipeEngine.isReady());
+          if (engineRunningRef.current) {
+            animFrameRef.current = requestAnimationFrame(analyzeFrame);
+          }
+        });
+      }
+
+      // Attach browser guard
+      BrowserGuard.attach({
+        tabSwitchTolerance: config.tab_switch_tolerance,
+        onViolation: handleViolation,
+      });
+
+      // Start violation buffer auto-flush
+      ViolationBuffer.startAutoFlush(async (violations) => {
+        await flushRiskEvents(sessionId, violations);
+      });
+    },
+    [analyzeFrame, config.tab_switch_tolerance, handleViolation, sessionId],
+  );
+
+  const stopEngine = useCallback(() => {
+    engineRunningRef.current = false;
+
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+    }
+
+    // Stop video stream
+    if (videoRef.current?.srcObject) {
+      const tracks = (videoRef.current.srcObject as MediaStream).getTracks();
+      tracks.forEach((t) => t.stop());
+      videoRef.current.srcObject = null;
+    }
+
+    // Detach browser guard
+    BrowserGuard.detach();
+
+    // Stop and flush remaining violations
+    ViolationBuffer.stop();
+  }, []);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      engineRunningRef.current = false;
+      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      BrowserGuard.detach();
+      ViolationBuffer.stop();
+    };
+  }, []);
+
+  return (
+    <ProctoringContext.Provider
+      value={{
+        isEngineReady,
+        faceCount,
+        tabSwitchCount,
+        isFullscreen,
+        violationCount,
+        videoRef,
+        startEngine,
+        stopEngine,
+        requestFullscreen: BrowserGuard.requestFullscreen,
+      }}
+    >
+      {/* Hidden video element for MediaPipe processing */}
+      <video
+        ref={videoRef}
+        playsInline
+        muted
+        style={{
+          position: "fixed",
+          top: -9999,
+          left: -9999,
+          width: 320,
+          height: 240,
+          opacity: 0,
+          pointerEvents: "none",
+        }}
+      />
+      {children}
+    </ProctoringContext.Provider>
+  );
+}
