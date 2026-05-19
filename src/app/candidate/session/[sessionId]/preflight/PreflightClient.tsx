@@ -1,0 +1,598 @@
+"use client";
+
+import { useEffect, useRef, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import {
+  HiOutlineVideoCamera,
+  HiOutlineMicrophone,
+  HiOutlineShieldCheck,
+  HiOutlineExclamationCircle,
+  HiOutlineArrowRight,
+  HiOutlineRefresh,
+  HiOutlineSwitchHorizontal,
+  HiOutlineEye,
+} from "react-icons/hi";
+import toast from "react-hot-toast";
+import { signOutClient } from "@/lib/firebase-client";
+import {
+  getWebSessionContext,
+  updatePreflightStatus,
+  type WebSessionContext,
+} from "@/lib/actions/session/actions";
+import * as MediaPipeEngine from "@/lib/proctoring/MediaPipeEngine";
+
+// ─── Types ───────────────────────────────────────────
+
+type CheckStatus = "pending" | "testing" | "granted" | "denied";
+type ModelStatus = "idle" | "loading" | "ready" | "error";
+
+// ─── Audio Level Analyzer ────────────────────────────
+
+function useAudioLevel(stream: MediaStream | null) {
+  const [level, setLevel] = useState(0);
+  const rafRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!stream) {
+      setLevel(0);
+      return;
+    }
+
+    const ctx = new AudioContext();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    const source = ctx.createMediaStreamSource(stream);
+    source.connect(analyser);
+    const data = new Uint8Array(analyser.frequencyBinCount);
+
+    const tick = () => {
+      analyser.getByteFrequencyData(data);
+      const avg = data.reduce((a, b) => a + b, 0) / data.length;
+      setLevel(Math.min(100, avg * 1.5));
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      source.disconnect();
+      ctx.close();
+    };
+  }, [stream]);
+
+  return level;
+}
+
+// ─── Live Face Detection Preview ─────────────────────
+
+function useFaceDetectionPreview(
+  videoEl: HTMLVideoElement | null,
+  isModelReady: boolean,
+) {
+  const [faceCount, setFaceCount] = useState(0);
+  const rafRef = useRef<number>(0);
+  const lastCheckRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!videoEl || !isModelReady) return;
+
+    const tick = () => {
+      const now = performance.now();
+      if (videoEl.readyState >= 2 && now - lastCheckRef.current > 300) {
+        lastCheckRef.current = now;
+        const result = MediaPipeEngine.detectFaces(videoEl, now);
+        setFaceCount(result.faceCount);
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [videoEl, isModelReady]);
+
+  return faceCount;
+}
+
+// ─── Main Component ──────────────────────────────────
+
+export default function PreflightClient({ sessionId }: { sessionId: string }) {
+  const router = useRouter();
+
+  const [context, setContext] = useState<WebSessionContext | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [cameraStatus, setCameraStatus] = useState<CheckStatus>("pending");
+  const [micStatus, setMicStatus] = useState<CheckStatus>("pending");
+  const [modelStatus, setModelStatus] = useState<ModelStatus>("idle");
+
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [micStream, setMicStream] = useState<MediaStream | null>(null);
+  const [isStarting, setIsStarting] = useState(false);
+
+  const videoPreviewRef = useRef<HTMLVideoElement>(null);
+  const audioLevel = useAudioLevel(micStream);
+  const faceCount = useFaceDetectionPreview(
+    videoPreviewRef.current,
+    modelStatus === "ready",
+  );
+
+  // ─── Load Session Context ──────────────────────────
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const res = await getWebSessionContext(sessionId);
+      if (cancelled) return;
+
+      if (!res.success || !res.data) {
+        if (res.error === "AUTH_REQUIRED") {
+          toast.error("Please sign in to access this interview.");
+          router.replace("/login");
+          return;
+        }
+        if (res.error === "UNAUTHORIZED") {
+          toast.error("This session belongs to a different account.");
+          setError("You are not authorized to access this interview. Please sign in with the correct account.");
+          setIsLoading(false);
+          return;
+        }
+        toast.error(res.error ?? "Failed to load session");
+        setError(res.error ?? "Failed to load session");
+        setIsLoading(false);
+        return;
+      }
+
+      if (res.data.status === "IN_PROGRESS") {
+        toast.success("Resuming your session...");
+        router.replace(`/candidate/session/${sessionId}`);
+        return;
+      }
+      if (res.data.status === "COMPLETED") {
+        toast.error("This session has already been completed.");
+        setError("This interview session has already been completed.");
+        setIsLoading(false);
+        return;
+      }
+
+      setContext(res.data);
+      setIsLoading(false);
+    })();
+
+    return () => { cancelled = true; };
+  }, [sessionId, router]);
+
+  // ─── Camera Test ───────────────────────────────────
+
+  const testCamera = useCallback(async () => {
+    setCameraStatus("testing");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 640, height: 480, facingMode: "user" },
+      });
+      setCameraStream(stream);
+
+      if (videoPreviewRef.current) {
+        videoPreviewRef.current.srcObject = stream;
+        videoPreviewRef.current.play().catch(() => {});
+      }
+
+      setCameraStatus("granted");
+      toast.success("Camera connected");
+
+      // Fire-and-forget: update preflight status without awaiting (prevents revalidation)
+      updatePreflightStatus(sessionId, { camera: true });
+
+      // Start loading AI model immediately after camera is ready
+      loadAIModel();
+    } catch (err) {
+      console.error("Camera access denied:", err);
+      setCameraStatus("denied");
+      toast.error("Camera access was denied. Please enable it in your browser settings.");
+    }
+  }, [sessionId]);
+
+  // ─── AI Model Loading ─────────────────────────────
+
+  const loadAIModel = useCallback(async () => {
+    if (MediaPipeEngine.isReady()) {
+      setModelStatus("ready");
+      return;
+    }
+
+    setModelStatus("loading");
+    await MediaPipeEngine.initialize();
+
+    if (MediaPipeEngine.isReady()) {
+      setModelStatus("ready");
+      toast.success("AI proctoring engine ready");
+    } else {
+      setModelStatus("error");
+      toast.error("AI model failed to load. You can still proceed.");
+    }
+  }, []);
+
+  // ─── Microphone Test ───────────────────────────────
+
+  const testMicrophone = useCallback(async () => {
+    setMicStatus("testing");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      setMicStream(stream);
+      setMicStatus("granted");
+      toast.success("Microphone connected");
+
+      // Fire-and-forget
+      updatePreflightStatus(sessionId, { microphone: true });
+    } catch (err) {
+      console.error("Microphone access denied:", err);
+      setMicStatus("denied");
+      toast.error("Microphone access was denied. Please enable it in your browser settings.");
+    }
+  }, [sessionId]);
+
+  // ─── Cleanup streams on unmount ────────────────────
+
+  useEffect(() => {
+    return () => {
+      cameraStream?.getTracks().forEach((t) => t.stop());
+      micStream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [cameraStream, micStream]);
+
+  // ─── Start Interview ──────────────────────────────
+
+  const allChecksPass =
+    cameraStatus === "granted" &&
+    micStatus === "granted" &&
+    (modelStatus === "ready" || modelStatus === "error"); // Allow proceeding even if model failed
+
+  const handleStartInterview = async () => {
+    if (!allChecksPass || !context) return;
+
+    setIsStarting(true);
+
+    // Release preflight streams before navigating (prevents hardware lock)
+    cameraStream?.getTracks().forEach((t) => t.stop());
+    micStream?.getTracks().forEach((t) => t.stop());
+    setCameraStream(null);
+    setMicStream(null);
+
+    // Small delay to ensure hardware is fully released
+    await new Promise((r) => setTimeout(r, 200));
+
+    router.push(`/candidate/session/${sessionId}`);
+  };
+
+  // ─── Render ────────────────────────────────────────
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[var(--color-bg)] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <div className="w-12 h-12 border-4 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
+          <p className="text-[var(--color-text-secondary)] font-medium">Loading session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    const isUnauthorized = error.includes("not authorized") || error.includes("correct account");
+    const isCompleted = error.includes("completed");
+
+    const handleSwitchAccount = async () => {
+      await signOutClient();
+      toast.success("Signed out. Redirecting to login...");
+      router.replace("/login");
+    };
+
+    return (
+      <div className="min-h-screen bg-[var(--color-bg)] flex items-center justify-center p-4">
+        <div className={`w-full max-w-md bg-[var(--color-bg-secondary)] border rounded-3xl p-8 text-center ${
+          isUnauthorized ? "border-orange-500/20" : isCompleted ? "border-[var(--color-border)]" : "border-red-500/20"
+        }`}>
+          <HiOutlineExclamationCircle className={`w-14 h-14 mx-auto mb-4 ${
+            isUnauthorized ? "text-orange-500" : isCompleted ? "text-[var(--color-text-secondary)]" : "text-red-500"
+          }`} />
+          <h1 className="text-xl font-bold text-[var(--color-text)] mb-2">
+            {isUnauthorized ? "Wrong Account" : isCompleted ? "Session Completed" : "Something Went Wrong"}
+          </h1>
+          <p className="text-sm text-[var(--color-text-secondary)] mb-6 leading-relaxed">{error}</p>
+          <div className="flex flex-col gap-3">
+            {isUnauthorized && (
+              <button
+                onClick={handleSwitchAccount}
+                className="w-full flex items-center justify-center gap-2 px-6 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl font-medium transition"
+              >
+                <HiOutlineSwitchHorizontal className="w-4 h-4" />
+                Switch Account
+              </button>
+            )}
+            <button
+              onClick={() => router.push("/dashboard")}
+              className="w-full px-6 py-2.5 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-xl font-medium hover:bg-[var(--color-bg)] transition"
+            >
+              Return to Dashboard
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[var(--color-bg)] flex items-center justify-center p-4">
+      <div className="w-full max-w-2xl">
+        {/* Header */}
+        <div className="text-center mb-8">
+          <div className="w-16 h-16 bg-indigo-500/10 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-indigo-500/20">
+            <HiOutlineShieldCheck className="w-8 h-8 text-indigo-500" />
+          </div>
+          <h1 className="text-2xl font-bold text-[var(--color-text)] mb-1">
+            Pre-Interview System Check
+          </h1>
+          <p className="text-[var(--color-text-secondary)]">
+            {context?.interviewTitle}
+          </p>
+          <p className="text-sm text-[var(--color-text-secondary)] mt-1">
+            Please verify your camera, microphone, and AI proctoring before starting
+          </p>
+        </div>
+
+        {/* Main Card */}
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-3xl p-6 sm:p-8 shadow-xl">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+            {/* Camera Section */}
+            <div className="flex flex-col gap-4">
+              <div className="flex items-center gap-3">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition ${
+                  cameraStatus === "granted"
+                    ? "bg-green-500/10 border border-green-500/20"
+                    : cameraStatus === "denied"
+                    ? "bg-red-500/10 border border-red-500/20"
+                    : "bg-[var(--color-bg-tertiary)] border border-[var(--color-border)]"
+                }`}>
+                  <HiOutlineVideoCamera className={`w-5 h-5 ${
+                    cameraStatus === "granted" ? "text-green-500"
+                      : cameraStatus === "denied" ? "text-red-500"
+                      : "text-[var(--color-text-secondary)]"
+                  }`} />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-[var(--color-text)]">Camera</h3>
+                  <p className="text-xs text-[var(--color-text-secondary)]">
+                    {cameraStatus === "granted" ? "Connected"
+                      : cameraStatus === "denied" ? "Access denied"
+                      : cameraStatus === "testing" ? "Requesting..."
+                      : "Not connected"}
+                  </p>
+                </div>
+              </div>
+
+              {/* Video Preview */}
+              <div className="relative aspect-[4/3] bg-black/80 rounded-2xl overflow-hidden border border-[var(--color-border)]">
+                {cameraStatus === "granted" ? (
+                  <>
+                    <video
+                      ref={videoPreviewRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="w-full h-full object-cover scale-x-[-1]"
+                    />
+                    {/* Face detection overlay */}
+                    {modelStatus === "ready" && (
+                      <div className={`absolute top-2 right-2 flex items-center gap-1.5 px-2.5 py-1 rounded-lg backdrop-blur-sm text-xs font-medium ${
+                        faceCount === 1
+                          ? "bg-green-500/20 text-green-400 border border-green-500/30"
+                          : faceCount === 0
+                          ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30"
+                          : "bg-red-500/20 text-red-400 border border-red-500/30"
+                      }`}>
+                        <HiOutlineEye className="w-3.5 h-3.5" />
+                        {faceCount === 1 ? "Face Detected" : faceCount === 0 ? "No Face" : `${faceCount} Faces`}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+                    <HiOutlineVideoCamera className="w-10 h-10 text-white/20" />
+                    <p className="text-sm text-white/40">Camera preview</p>
+                  </div>
+                )}
+              </div>
+
+              {cameraStatus !== "granted" && (
+                <button
+                  onClick={testCamera}
+                  disabled={cameraStatus === "testing"}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition disabled:opacity-50"
+                >
+                  {cameraStatus === "testing" ? (
+                    <span className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                  ) : cameraStatus === "denied" ? (
+                    <><HiOutlineRefresh className="w-4 h-4" /> Retry Camera</>
+                  ) : (
+                    <><HiOutlineVideoCamera className="w-4 h-4" /> Enable Camera</>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* Microphone Section */}
+            <div className="flex flex-col gap-4">
+              <div className="flex items-center gap-3">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition ${
+                  micStatus === "granted"
+                    ? "bg-green-500/10 border border-green-500/20"
+                    : micStatus === "denied"
+                    ? "bg-red-500/10 border border-red-500/20"
+                    : "bg-[var(--color-bg-tertiary)] border border-[var(--color-border)]"
+                }`}>
+                  <HiOutlineMicrophone className={`w-5 h-5 ${
+                    micStatus === "granted" ? "text-green-500"
+                      : micStatus === "denied" ? "text-red-500"
+                      : "text-[var(--color-text-secondary)]"
+                  }`} />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-[var(--color-text)]">Microphone</h3>
+                  <p className="text-xs text-[var(--color-text-secondary)]">
+                    {micStatus === "granted" ? "Connected"
+                      : micStatus === "denied" ? "Access denied"
+                      : micStatus === "testing" ? "Requesting..."
+                      : "Not connected"}
+                  </p>
+                </div>
+              </div>
+
+              {/* Audio Level Visualizer */}
+              <div className="aspect-[4/3] bg-[var(--color-bg-tertiary)] rounded-2xl border border-[var(--color-border)] flex flex-col items-center justify-center gap-4 p-6">
+                {micStatus === "granted" ? (
+                  <>
+                    <div className="flex items-end gap-1 h-20">
+                      {Array.from({ length: 12 }).map((_, i) => {
+                        const barHeight = Math.max(4, (audioLevel / 100) * 80 * (1 - Math.abs(i - 5.5) / 8));
+                        return (
+                          <div
+                            key={i}
+                            className="w-3 rounded-full transition-all duration-75"
+                            style={{
+                              height: `${barHeight}px`,
+                              backgroundColor: audioLevel > 50
+                                ? "rgb(34, 197, 94)"
+                                : audioLevel > 20
+                                ? "rgb(99, 102, 241)"
+                                : "rgb(107, 114, 128)",
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                    <p className="text-sm text-green-500 font-medium">Microphone active</p>
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center gap-3">
+                    <HiOutlineMicrophone className="w-10 h-10 text-[var(--color-text-secondary)] opacity-20" />
+                    <p className="text-sm text-[var(--color-text-secondary)] opacity-40">Audio level preview</p>
+                  </div>
+                )}
+              </div>
+
+              {micStatus !== "granted" && (
+                <button
+                  onClick={testMicrophone}
+                  disabled={micStatus === "testing"}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition disabled:opacity-50"
+                >
+                  {micStatus === "testing" ? (
+                    <span className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                  ) : micStatus === "denied" ? (
+                    <><HiOutlineRefresh className="w-4 h-4" /> Retry Microphone</>
+                  ) : (
+                    <><HiOutlineMicrophone className="w-4 h-4" /> Enable Microphone</>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* AI Proctoring Status */}
+          <div className="mt-6 pt-5 border-t border-[var(--color-border)]">
+            <div className="flex items-center gap-3">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition ${
+                modelStatus === "ready"
+                  ? "bg-green-500/10 border border-green-500/20"
+                  : modelStatus === "error"
+                  ? "bg-yellow-500/10 border border-yellow-500/20"
+                  : modelStatus === "loading"
+                  ? "bg-indigo-500/10 border border-indigo-500/20"
+                  : "bg-[var(--color-bg-tertiary)] border border-[var(--color-border)]"
+              }`}>
+                <HiOutlineEye className={`w-5 h-5 ${
+                  modelStatus === "ready" ? "text-green-500"
+                    : modelStatus === "error" ? "text-yellow-500"
+                    : modelStatus === "loading" ? "text-indigo-500 animate-pulse"
+                    : "text-[var(--color-text-secondary)]"
+                }`} />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-semibold text-[var(--color-text)]">AI Proctoring</h3>
+                <p className="text-xs text-[var(--color-text-secondary)]">
+                  {modelStatus === "ready"
+                    ? "Engine loaded — face tracking active"
+                    : modelStatus === "loading"
+                    ? "Downloading AI model..."
+                    : modelStatus === "error"
+                    ? "Model failed to load — proctoring degraded"
+                    : "Waiting for camera"}
+                </p>
+              </div>
+              {modelStatus === "loading" && (
+                <div className="w-5 h-5 border-2 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
+              )}
+              {modelStatus === "ready" && (
+                <span className="text-xs font-medium text-green-500 bg-green-500/10 px-2.5 py-1 rounded-lg border border-green-500/20">
+                  Ready
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Start Interview Button */}
+          <div className="mt-6 pt-5 border-t border-[var(--color-border)]">
+            <button
+              onClick={handleStartInterview}
+              disabled={!allChecksPass || isStarting}
+              className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl bg-green-600 hover:bg-green-700 text-white font-semibold text-lg transition disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              {isStarting ? (
+                <>
+                  <span className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                  Preparing session...
+                </>
+              ) : (
+                <>
+                  Start Interview
+                  <HiOutlineArrowRight className="w-5 h-5" />
+                </>
+              )}
+            </button>
+            {!allChecksPass && (
+              <p className="text-xs text-center text-[var(--color-text-secondary)] mt-3">
+                {cameraStatus !== "granted" || micStatus !== "granted"
+                  ? "Please enable both camera and microphone to proceed"
+                  : "Waiting for AI model to finish loading..."}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Guidelines */}
+        <div className="mt-6 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5">
+          <h3 className="font-semibold text-[var(--color-text)] mb-3 text-sm">Interview Guidelines</h3>
+          <ul className="space-y-2 text-sm text-[var(--color-text-secondary)]">
+            <li className="flex items-start gap-2">
+              <span className="text-indigo-500 mt-0.5">•</span>
+              Ensure you are in a well-lit, quiet environment
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="text-indigo-500 mt-0.5">•</span>
+              Your face must remain visible in the camera throughout the interview
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="text-indigo-500 mt-0.5">•</span>
+              Do not switch tabs or leave the interview window
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="text-indigo-500 mt-0.5">•</span>
+              The interview will be proctored — all activity is monitored
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}

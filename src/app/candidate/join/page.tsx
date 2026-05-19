@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { validateJoinCode } from "@/lib/actions/session/actions";
-import { HiOutlineLockClosed, HiOutlineArrowRight } from "react-icons/hi";
+import { HiOutlineLockClosed, HiOutlineArrowRight, HiOutlineExclamationCircle } from "react-icons/hi";
 import toast from "react-hot-toast";
 
 function CandidateJoinForm() {
@@ -32,17 +32,27 @@ function CandidateJoinForm() {
       
       if (res.success && res.data) {
         toast.success("Code verified! Connecting to session...");
-        router.push(`/candidate/session/${res.data.sessionId}`);
+        router.replace(`/candidate/session/${res.data.sessionId}/preflight`);
       } else {
         if (res.error === "AUTH_REQUIRED") {
-          toast.error("Please log in to join this interview.");
+          toast.error("Please sign in to access this interview.");
           router.push(`/login?callbackUrl=${encodeURIComponent(`/candidate/join?code=${submitCode}`)}`);
         } else {
-          setError(res.error ?? "Invalid code");
+          const msg = res.error ?? "Invalid code";
+          // Show specific toast messages for known error types
+          if (msg.includes("different email")) {
+            toast.error("This interview belongs to a different account.");
+          } else if (msg.includes("expired")) {
+            toast.error("This interview link has expired.");
+          } else {
+            toast.error(msg);
+          }
+          setError(msg);
         }
       }
     } catch (err) {
-      setError("An unexpected error occurred.");
+      toast.error("Something went wrong. Please try again.");
+      setError("An unexpected error occurred. Please try again.");
     } finally {
       setIsVerifying(false);
     }
@@ -75,7 +85,17 @@ function CandidateJoinForm() {
             autoComplete="off"
           />
           {error && (
-            <p className="mt-3 text-sm text-red-500 text-center font-medium">{error}</p>
+            <div className="mt-4 flex items-start gap-3 p-3 rounded-xl bg-red-500/5 border border-red-500/15">
+              <HiOutlineExclamationCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+              <div className="text-left">
+                <p className="text-sm text-red-500 font-medium">{error}</p>
+                {error.includes("different email") && (
+                  <p className="text-xs text-[var(--color-text-secondary)] mt-1">
+                    Try signing out and logging in with the invited email address.
+                  </p>
+                )}
+              </div>
+            </div>
           )}
         </div>
 

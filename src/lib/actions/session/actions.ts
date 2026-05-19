@@ -1,6 +1,7 @@
 "use server";
 
 import { adminDb } from "@/lib/db/db";
+import { FieldValue } from "firebase-admin/firestore";
 import { getCurrentUser } from "@/lib/activity/auth";
 
 interface ActionResult<T = null> {
@@ -444,5 +445,232 @@ export async function validateJoinCode(code: string): Promise<ActionResult<{ ses
     return { success: true, data: { sessionId: codeData.session_id } };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to validate code" };
+  }
+}
+
+// ─── Get Web Session Context (Preflight + Session Pages) ─────────────
+
+export interface WebSessionContext {
+  sessionId: string;
+  orgId: string;
+  jobId: string;
+  interviewId: string;
+  candidateEmail: string;
+  candidateName: string;
+  status: string;
+  interviewTitle: string;
+  duration: number | null;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  startedAt: string | null;
+  snapshot: any[];
+  answers: Record<string, any>;
+  preflight: {
+    camera: boolean;
+    microphone: boolean;
+    calibration_completed: boolean;
+  };
+  config: {
+    active_modules: string[];
+    forbidden_objects: string[];
+    multiple_face_detection: boolean;
+    tab_switch_tolerance: number;
+    duration_minutes: number;
+  };
+  deliveryMethod: "WEB" | "DESKTOP";
+}
+
+export async function getWebSessionContext(
+  sessionId: string,
+): Promise<ActionResult<WebSessionContext>> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: "AUTH_REQUIRED" };
+
+    const userDoc = await adminDb.doc(`users/${user.uid}`).get();
+    const email = userDoc.data()?.email?.toLowerCase();
+    if (!email) return { success: false, error: "AUTH_REQUIRED" };
+
+    // Reverse-lookup via interview_codes to resolve the full document path
+    const codeSnap = await adminDb
+      .collection("interview_codes")
+      .where("session_id", "==", sessionId)
+      .limit(1)
+      .get();
+
+    if (codeSnap.empty) {
+      return { success: false, error: "Session not found" };
+    }
+
+    const codeData = codeSnap.docs[0].data();
+    const orgId = codeData.org_id;
+    const jobId = codeData.job_id;
+    const interviewId = codeData.interview_id;
+
+    // Direct document read using the resolved full path
+    const sessDoc = await adminDb
+      .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sessionId}`)
+      .get();
+
+    if (!sessDoc.exists) {
+      return { success: false, error: "Session not found" };
+    }
+
+    const sessData = sessDoc.data()!;
+
+    // Ownership check
+    if (sessData.candidate_email?.toLowerCase() !== email) {
+      return { success: false, error: "UNAUTHORIZED" };
+    }
+
+    // Fetch interview document for config and metadata
+    const intDoc = await adminDb
+      .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`)
+      .get();
+    const intData = intDoc.data() ?? {};
+    const config = intData.config || {};
+
+    const preflight = sessData.preflight || {};
+
+    return {
+      success: true,
+      data: {
+        sessionId: sessDoc.id,
+        orgId,
+        jobId,
+        interviewId,
+        candidateEmail: sessData.candidate_email,
+        candidateName: sessData.candidate_name ?? "",
+        status: sessData.status,
+        interviewTitle: intData.title ?? "Interview",
+        duration: sessData.duration ?? null,
+        scheduledStart: sessData.scheduled_start ?? intData.scheduled_start ?? null,
+        scheduledEnd: sessData.scheduled_end ?? intData.scheduled_end ?? null,
+        startedAt: sessData.started_at?.toDate?.()?.toISOString?.() ?? null,
+        snapshot: sessData.snapshot || [],
+        answers: sessData.answers || {},
+        preflight: {
+          camera: preflight.camera === true,
+          microphone: preflight.microphone === true,
+          calibration_completed: preflight.calibration_completed === true,
+        },
+        config: {
+          active_modules: config.active_modules || [],
+          forbidden_objects: config.forbidden_objects || [],
+          multiple_face_detection: config.multiple_face_detection ?? true,
+          tab_switch_tolerance: config.tab_switch_tolerance ?? 3,
+          duration_minutes: config.duration_minutes ?? intData.duration ?? 60,
+        },
+        deliveryMethod: intData.delivery_method ?? "DESKTOP",
+      },
+    };
+  } catch (err) {
+    console.error("[getWebSessionContext] Error:", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to load session",
+    };
+  }
+}
+
+// ─── Update Preflight Status ─────────────────────────
+
+export async function updatePreflightStatus(
+  sessionId: string,
+  updates: { camera?: boolean; microphone?: boolean; calibration_completed?: boolean },
+): Promise<ActionResult> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: "Not authenticated" };
+
+    const userDoc = await adminDb.doc(`users/${user.uid}`).get();
+    const email = userDoc.data()?.email?.toLowerCase();
+    if (!email) return { success: false, error: "Not authenticated" };
+
+    // Reverse-lookup via interview_codes to resolve the full document path
+    const codeSnap = await adminDb
+      .collection("interview_codes")
+      .where("session_id", "==", sessionId)
+      .limit(1)
+      .get();
+
+    if (codeSnap.empty) return { success: false, error: "Session not found" };
+
+    const codeData = codeSnap.docs[0].data();
+    const sessionRef = adminDb.doc(
+      `organizations/${codeData.org_id}/jobs/${codeData.job_id}/interviews/${codeData.interview_id}/sessions/${sessionId}`,
+    );
+
+    const sessDoc = await sessionRef.get();
+    if (!sessDoc.exists) return { success: false, error: "Session not found" };
+
+    const sessData = sessDoc.data()!;
+    if (sessData.candidate_email?.toLowerCase() !== email) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    // Atomically update only the preflight fields provided
+    const updateFields: Record<string, any> = {};
+    if (updates.camera !== undefined) updateFields["preflight.camera"] = updates.camera;
+    if (updates.microphone !== undefined) updateFields["preflight.microphone"] = updates.microphone;
+    if (updates.calibration_completed !== undefined) {
+      updateFields["preflight.calibration_completed"] = updates.calibration_completed;
+    }
+
+    await sessionRef.update(updateFields);
+
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to update preflight",
+    };
+  }
+}
+
+// ─── Flush Risk Events (Batched Violations) ─────────────
+
+interface RiskEvent {
+  type: string;
+  timestamp: string;
+  severity: string;
+  detail: string;
+}
+
+export async function flushRiskEvents(
+  sessionId: string,
+  events: RiskEvent[],
+): Promise<ActionResult> {
+  try {
+    if (!events.length) return { success: true };
+
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: "Not authenticated" };
+
+    // Resolve session path via interview_codes
+    const codeSnap = await adminDb
+      .collection("interview_codes")
+      .where("session_id", "==", sessionId)
+      .limit(1)
+      .get();
+
+    if (codeSnap.empty) return { success: false, error: "Session not found" };
+
+    const codeData = codeSnap.docs[0].data();
+    const sessionRef = adminDb.doc(
+      `organizations/${codeData.org_id}/jobs/${codeData.job_id}/interviews/${codeData.interview_id}/sessions/${sessionId}`,
+    );
+
+    // Atomically append to risk_events array
+    await sessionRef.update({
+      risk_events: FieldValue.arrayUnion(...events),
+    });
+
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to flush violations",
+    };
   }
 }
