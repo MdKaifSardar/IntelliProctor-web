@@ -24,14 +24,25 @@ let _status: InitStatus = "idle";
 let _initPromise: Promise<void> | null = null;
 let _error: string | null = null;
 
+function log(...args: unknown[]) {
+  console.log("[MediaPipeEngine]", ...args);
+}
+
 /**
  * Initialize the MediaPipe FaceLandmarker model.
  * Safe to call multiple times — subsequent calls return the same promise.
  */
 export function initialize(): Promise<void> {
-  if (_status === "ready") return Promise.resolve();
-  if (_initPromise) return _initPromise;
+  if (_status === "ready") {
+    log("Already initialized, skipping");
+    return Promise.resolve();
+  }
+  if (_initPromise) {
+    log("Init already in progress, returning existing promise");
+    return _initPromise;
+  }
 
+  log("Status: idle → loading");
   _status = "loading";
   _initPromise = _doInit();
   return _initPromise;
@@ -39,24 +50,43 @@ export function initialize(): Promise<void> {
 
 async function _doInit(): Promise<void> {
   try {
+    log("Importing @mediapipe/tasks-vision...");
     const vision = await import("@mediapipe/tasks-vision");
     const { FaceLandmarker, FilesetResolver } = vision;
 
+    log("Loading WASM fileset from CDN...");
     const wasmFileset = await FilesetResolver.forVisionTasks(
       "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm",
     );
+    log("WASM fileset loaded");
 
-    const landmarker = await FaceLandmarker.createFromOptions(wasmFileset, {
+    const modelOptions = {
       baseOptions: {
         modelAssetPath:
           "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-        delegate: "GPU",
+        delegate: "GPU" as const,
       },
-      runningMode: "VIDEO",
+      runningMode: "VIDEO" as const,
       numFaces: 3,
       outputFaceBlendshapes: false,
       outputFacialTransformationMatrixes: false,
-    });
+    };
+
+    let landmarker: Awaited<ReturnType<typeof FaceLandmarker.createFromOptions>>;
+
+    // Try GPU first, fallback to CPU
+    try {
+      log("Creating FaceLandmarker (delegate: GPU)...");
+      landmarker = await FaceLandmarker.createFromOptions(wasmFileset, modelOptions);
+      log("FaceLandmarker created (GPU)");
+    } catch (gpuErr) {
+      log("GPU delegate failed, falling back to CPU:", gpuErr);
+      landmarker = await FaceLandmarker.createFromOptions(wasmFileset, {
+        ...modelOptions,
+        baseOptions: { ...modelOptions.baseOptions, delegate: "CPU" },
+      });
+      log("FaceLandmarker created (CPU fallback)");
+    }
 
     _instance = {
       detectFaces: (video: HTMLVideoElement, timestamp: number): DetectionResult => {
@@ -75,11 +105,13 @@ async function _doInit(): Promise<void> {
         _instance = null;
         _status = "idle";
         _initPromise = null;
+        log("Disposed");
       },
     };
 
     _status = "ready";
     _error = null;
+    log("Status: loading → ready ✅");
   } catch (err) {
     _status = "error";
     _error = err instanceof Error ? err.message : "MediaPipe initialization failed";

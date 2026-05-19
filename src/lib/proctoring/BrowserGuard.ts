@@ -12,6 +12,10 @@ export interface BrowserViolation {
   detail: string;
 }
 
+function log(...args: unknown[]) {
+  console.log("[BrowserGuard]", ...args);
+}
+
 interface BrowserGuardConfig {
   tabSwitchTolerance: number;
   onViolation: (violation: BrowserViolation) => void;
@@ -44,11 +48,13 @@ export function attach(config: BrowserGuardConfig): void {
 
   _config = config;
   _state.isFullscreen = !!document.fullscreenElement;
+  log(`Attached (tolerance: ${config.tabSwitchTolerance})`);
 
   _handleVisibility = () => {
     if (document.hidden) {
       _state.tabSwitchCount++;
       const count = _state.tabSwitchCount;
+      log(`Violation: TAB_SWITCH #${count} (${count >= config.tabSwitchTolerance ? "HIGH" : "MEDIUM"})`);
       _config?.onViolation({
         type: "TAB_SWITCH",
         timestamp: new Date().toISOString(),
@@ -64,6 +70,7 @@ export function attach(config: BrowserGuardConfig): void {
     _state.isFullscreen = isFs;
 
     if (wasFs && !isFs) {
+      log("Violation: FULLSCREEN_EXIT (MEDIUM)");
       _config?.onViolation({
         type: "FULLSCREEN_EXIT",
         timestamp: new Date().toISOString(),
@@ -74,6 +81,7 @@ export function attach(config: BrowserGuardConfig): void {
   };
 
   _handleCopyPaste = (e: Event) => {
+    log(`Violation: COPY_PASTE — ${e.type} (LOW)`);
     _config?.onViolation({
       type: "COPY_PASTE",
       timestamp: new Date().toISOString(),
@@ -103,6 +111,7 @@ export function detach(): void {
   _handleFullscreen = null;
   _handleCopyPaste = null;
   _state.isAttached = false;
+  log("Detached");
 }
 
 /** Get the current guard state. */

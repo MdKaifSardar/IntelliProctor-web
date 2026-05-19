@@ -15,6 +15,10 @@ export interface Violation {
 
 type FlushCallback = (violations: Violation[]) => Promise<void>;
 
+function log(...args: unknown[]) {
+  console.log("[ViolationBuffer]", ...args);
+}
+
 const FLUSH_INTERVAL_MS = 30_000; // 30 seconds
 
 let _buffer: Violation[] = [];
@@ -25,6 +29,7 @@ let _isFlushing = false;
 /** Add a violation to the buffer. */
 export function push(violation: Violation): void {
   _buffer.push(violation);
+  log(`Push: ${violation.type} (buffer: ${_buffer.length})`);
 }
 
 /** Get the current buffer size (for UI display). */
@@ -57,12 +62,16 @@ export async function flush(): Promise<void> {
   const batch = [..._buffer];
   _buffer = [];
 
+  log(`Flushing ${batch.length} violations → server action`);
+
   try {
     await _flushCallback(batch);
+    log("Flush success");
   } catch (err) {
     // On failure, put the violations back at the front of the buffer
     _buffer = [...batch, ..._buffer];
-    console.error("[ViolationBuffer] Flush failed, re-queued:", err);
+    log(`Flush FAILED, re-queued ${batch.length} violations`);
+    console.error("[ViolationBuffer] Flush failed:", err);
   } finally {
     _isFlushing = false;
   }
