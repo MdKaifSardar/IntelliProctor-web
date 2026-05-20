@@ -174,6 +174,10 @@ function SessionInner({
   const [isStarting, setIsStarting] = useState(!context.startedAt);
   const [startError, setStartError] = useState<string | null>(null);
 
+  const activeModules = context.config?.active_modules || [];
+  const isCameraRequired = activeModules.includes("face") || activeModules.includes("object");
+  const isMicRequired = activeModules.includes("audio");
+
   const { remaining, isExpired } = useCountdown(context.config.duration_minutes, startedAt);
 
   // ─── Start Session via API ─────────────────────────
@@ -218,14 +222,24 @@ function SessionInner({
         setStartedAt(data.started_at);
         setIsStarting(false);
 
-        // Initialize proctoring engine with camera
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: 640, height: 480, facingMode: "user" },
-          });
-          proctoring.startEngine(stream);
-        } catch {
-          toast.error("Camera access is required for proctoring.");
+        // Initialize proctoring engine with required media devices
+        if (isCameraRequired || isMicRequired) {
+          try {
+            const constraints: MediaStreamConstraints = {
+              video: isCameraRequired ? { width: 640, height: 480, facingMode: "user" } : false,
+              audio: isMicRequired,
+            };
+            const stream = await navigator.mediaDevices.getUserMedia(constraints);
+            proctoring.startEngine(stream);
+          } catch (err) {
+            console.error("Failed to get media devices:", err);
+            toast.error(
+              `Required devices (${isCameraRequired ? "Camera" : ""}${isCameraRequired && isMicRequired ? " & " : ""}${isMicRequired ? "Microphone" : ""}) are blocked or unavailable.`,
+            );
+            proctoring.startEngine(null);
+          }
+        } else {
+          proctoring.startEngine(null);
         }
 
         // Enter fullscreen
@@ -237,7 +251,7 @@ function SessionInner({
         setIsStarting(false);
       }
     })();
-  }, [context, proctoring, router]);
+  }, [context, proctoring, router, isCameraRequired, isMicRequired]);
 
   // ─── Prevent Accidental Page Exit ──────────────────
 
@@ -478,9 +492,11 @@ function SessionInner({
         </main>
 
         {/* Webcam Thumbnail (Fixed Position) */}
-        <div className="fixed bottom-4 right-4 z-20">
-          <WebcamThumbnail />
-        </div>
+        {isCameraRequired && (
+          <div className="fixed bottom-4 right-4 z-20">
+            <WebcamThumbnail />
+          </div>
+        )}
       </div>
 
       {/* Submit Modal */}
