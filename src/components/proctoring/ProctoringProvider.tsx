@@ -34,7 +34,7 @@ export interface ProctoringState {
   violationCount: number;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   activeStream: MediaStream | null;
-  startEngine: (stream: MediaStream) => void;
+  startEngine: (stream: MediaStream | null) => void;
   stopEngine: () => void;
   requestFullscreen: () => void;
 }
@@ -137,9 +137,9 @@ export function ProctoringProvider({
   // ─── Engine Controls ──────────────────────────────
 
   const startEngine = useCallback(
-    (stream: MediaStream) => {
+    (stream: MediaStream | null) => {
       // Attach video source
-      if (videoRef.current) {
+      if (stream && videoRef.current) {
         videoRef.current.srcObject = stream;
         videoRef.current.play().catch(() => {});
       }
@@ -147,17 +147,24 @@ export function ProctoringProvider({
       setActiveStream(stream);
       engineRunningRef.current = true;
 
-      // Initialize MediaPipe if not already ready (should be warm from preflight)
-      if (MediaPipeEngine.isReady()) {
-        setIsEngineReady(true);
-        animFrameRef.current = requestAnimationFrame(analyzeFrame);
+      const isFaceEnabled = config.active_modules?.includes("face");
+
+      // Initialize MediaPipe if not already ready (should be warm from preflight) and face module is enabled
+      if (stream && isFaceEnabled) {
+        if (MediaPipeEngine.isReady()) {
+          setIsEngineReady(true);
+          animFrameRef.current = requestAnimationFrame(analyzeFrame);
+        } else {
+          MediaPipeEngine.initialize().then(() => {
+            setIsEngineReady(MediaPipeEngine.isReady());
+            if (engineRunningRef.current) {
+              animFrameRef.current = requestAnimationFrame(analyzeFrame);
+            }
+          });
+        }
       } else {
-        MediaPipeEngine.initialize().then(() => {
-          setIsEngineReady(MediaPipeEngine.isReady());
-          if (engineRunningRef.current) {
-            animFrameRef.current = requestAnimationFrame(analyzeFrame);
-          }
-        });
+        // If face detection is not enabled or there is no stream, engine is "ready" by default
+        setIsEngineReady(true);
       }
 
       // Attach browser guard
@@ -171,7 +178,7 @@ export function ProctoringProvider({
         await flushRiskEvents(sessionId, violations);
       });
     },
-    [analyzeFrame, config.tab_switch_tolerance, handleViolation, sessionId, setActiveStream],
+    [analyzeFrame, config.tab_switch_tolerance, handleViolation, sessionId, setActiveStream, config.active_modules],
   );
 
   const stopEngine = useCallback(() => {
@@ -188,6 +195,10 @@ export function ProctoringProvider({
       videoRef.current.srcObject = null;
     }
 
+    if (activeStream) {
+      activeStream.getTracks().forEach((t) => t.stop());
+    }
+
     setActiveStream(null);
 
     // Detach browser guard
@@ -195,7 +206,7 @@ export function ProctoringProvider({
 
     // Stop and flush remaining violations
     ViolationBuffer.stop();
-  }, [setActiveStream]);
+  }, [activeStream, setActiveStream]);
 
   // Cleanup on unmount
   useEffect(() => {
