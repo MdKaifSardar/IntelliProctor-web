@@ -864,3 +864,14 @@ export async function notifyCandidates(
     return { success: false, error: err instanceof Error ? err.message : "Failed to notify candidates" };
   }
 }
+
+// ─── Revalidate Sessions Cache Tag ───────────────────
+export async function revalidateSessions(interviewId: string): Promise<ActionResult> {
+  try {
+    // @ts-ignore - Environment type mismatch for revalidateTag
+    revalidateTag(`sessions-${interviewId}`);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : "Failed to revalidate cache" };
+  }
+}

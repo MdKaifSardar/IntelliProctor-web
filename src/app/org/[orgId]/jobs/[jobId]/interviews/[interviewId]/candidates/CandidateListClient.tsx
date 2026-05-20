@@ -25,6 +25,7 @@ import {
   updateCandidateDecisions,
   bulkAdvanceCandidates,
   notifyCandidates,
+  revalidateSessions,
 } from "@/lib/actions/candidate/actions";
 import { deleteSession, bulkDeleteSessions } from "@/lib/actions/interview/actions";
 import { parseCandidateCSV } from "@/lib/utils/csv";
@@ -201,8 +202,9 @@ export default function CandidateListClient({
     updateQuery({ page: val });
   };
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
     setIsManualRefresh(true);
+    await revalidateSessions(interviewId);
     startTransition(() => {
       router.refresh();
     });
