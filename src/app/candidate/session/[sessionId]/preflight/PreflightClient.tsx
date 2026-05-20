@@ -232,14 +232,25 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
     }
   }, []);
 
-  // ─── Cleanup streams on unmount ────────────────────
+  // ─── Stream Refs for Unmount Cleanup ────────────────
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+
+  useEffect(() => {
+    cameraStreamRef.current = cameraStream;
+  }, [cameraStream]);
+
+  useEffect(() => {
+    micStreamRef.current = micStream;
+  }, [micStream]);
 
   useEffect(() => {
     return () => {
-      cameraStream?.getTracks().forEach((t) => t.stop());
-      micStream?.getTracks().forEach((t) => t.stop());
+      console.log("[Preflight] Unmounting, cleaning up streams");
+      cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+      micStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
-  }, [cameraStream, micStream]);
+  }, []);
 
   // ─── Start Interview ──────────────────────────────
 

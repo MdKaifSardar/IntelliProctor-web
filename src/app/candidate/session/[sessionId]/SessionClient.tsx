@@ -437,6 +437,23 @@ function SessionInner({
   );
 }
 
+function isPreflightIncomplete(context: WebSessionContext): boolean {
+  const activeModules = context.config?.active_modules || [];
+  const preflight = context.preflight || {};
+
+  if (activeModules.includes("face")) {
+    if (!preflight.camera || !preflight.calibration_completed) return true;
+  } else if (activeModules.includes("object")) {
+    if (!preflight.camera) return true;
+  }
+
+  if (activeModules.includes("audio")) {
+    if (!preflight.microphone) return true;
+  }
+
+  return false;
+}
+
 // ─── Main Client Component (Wraps with ProctoringProvider) ───
 
 export default function SessionClient({ sessionId }: { sessionId: string }) {
@@ -470,8 +487,8 @@ export default function SessionClient({ sessionId }: { sessionId: string }) {
         return;
       }
 
-      // Route guard: if still INVITED, redirect to preflight
-      if (res.data.status === "INVITED") {
+      // Route guard: if still INVITED and preflight checks are incomplete, redirect to preflight
+      if (res.data.status === "INVITED" && isPreflightIncomplete(res.data)) {
         toast("Redirecting to system check...", { icon: "🔧" });
         router.replace(`/candidate/session/${sessionId}/preflight`);
         return;
