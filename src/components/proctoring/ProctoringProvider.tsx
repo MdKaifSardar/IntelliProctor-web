@@ -33,6 +33,7 @@ export interface ProctoringState {
   isFullscreen: boolean;
   violationCount: number;
   videoRef: React.RefObject<HTMLVideoElement | null>;
+  activeStream: MediaStream | null;
   startEngine: (stream: MediaStream) => void;
   stopEngine: () => void;
   requestFullscreen: () => void;
@@ -68,6 +69,7 @@ export function ProctoringProvider({
   const [tabSwitchCount, setTabSwitchCount] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [violationCount, setViolationCount] = useState(0);
+  const [activeStream, setActiveStream] = useState<MediaStream | null>(null);
 
   const config = sessionContext.config;
   const sessionId = sessionContext.sessionId;
@@ -142,6 +144,7 @@ export function ProctoringProvider({
         videoRef.current.play().catch(() => {});
       }
 
+      setActiveStream(stream);
       engineRunningRef.current = true;
 
       // Initialize MediaPipe if not already ready (should be warm from preflight)
@@ -168,7 +171,7 @@ export function ProctoringProvider({
         await flushRiskEvents(sessionId, violations);
       });
     },
-    [analyzeFrame, config.tab_switch_tolerance, handleViolation, sessionId],
+    [analyzeFrame, config.tab_switch_tolerance, handleViolation, sessionId, setActiveStream],
   );
 
   const stopEngine = useCallback(() => {
@@ -185,12 +188,14 @@ export function ProctoringProvider({
       videoRef.current.srcObject = null;
     }
 
+    setActiveStream(null);
+
     // Detach browser guard
     BrowserGuard.detach();
 
     // Stop and flush remaining violations
     ViolationBuffer.stop();
-  }, []);
+  }, [setActiveStream]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -211,6 +216,7 @@ export function ProctoringProvider({
         isFullscreen,
         violationCount,
         videoRef,
+        activeStream,
         startEngine,
         stopEngine,
         requestFullscreen: BrowserGuard.requestFullscreen,

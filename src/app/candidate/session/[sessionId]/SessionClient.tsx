@@ -65,16 +65,18 @@ function formatTime(seconds: number): string {
 // ─── Webcam Thumbnail ────────────────────────────────
 
 function WebcamThumbnail() {
-  const { faceCount, isEngineReady, videoRef } = useProctoring();
+  const { faceCount, isEngineReady, activeStream } = useProctoring();
   const thumbRef = useRef<HTMLVideoElement>(null);
 
-  // Mirror the proctoring video source into the visible thumbnail
+  // Mirror the active stream reactively into the visible thumbnail
   useEffect(() => {
-    if (isEngineReady && thumbRef.current && videoRef.current?.srcObject) {
-      thumbRef.current.srcObject = videoRef.current.srcObject;
-      thumbRef.current.play().catch(() => {});
+    if (thumbRef.current) {
+      thumbRef.current.srcObject = activeStream;
+      if (activeStream) {
+        thumbRef.current.play().catch(() => {});
+      }
     }
-  }, [isEngineReady, videoRef]);
+  }, [activeStream]);
 
   const borderColor =
     faceCount === 1
@@ -170,6 +172,7 @@ function SessionInner({
   const hasStartedRef = useRef(false);
   const [startedAt, setStartedAt] = useState<string | null>(context.startedAt);
   const [isStarting, setIsStarting] = useState(!context.startedAt);
+  const [startError, setStartError] = useState<string | null>(null);
 
   const { remaining, isExpired } = useCountdown(context.config.duration_minutes, startedAt);
 
@@ -181,11 +184,10 @@ function SessionInner({
 
     (async () => {
       try {
+        setStartError(null);
         const token = await getIdToken();
         if (!token) {
-          toast.error("Authentication expired. Please log in again.");
-          router.replace("/login");
-          return;
+          throw new Error("Authentication expired. Please log in again.");
         }
 
         const res = await fetch("/api/interviews/start", {
@@ -210,8 +212,7 @@ function SessionInner({
             router.replace(`/candidate/session/${context.sessionId}/preflight`);
             return;
           }
-          toast.error(data.error || "Failed to start session");
-          return;
+          throw new Error(data.error || "Failed to start session");
         }
 
         setStartedAt(data.started_at);
@@ -231,10 +232,29 @@ function SessionInner({
         proctoring.requestFullscreen();
       } catch (err) {
         console.error("Start session error:", err);
-        toast.error("Failed to start session");
+        const errMsg = err instanceof Error ? err.message : "Failed to start session";
+        setStartError(errMsg);
+        setIsStarting(false);
       }
     })();
   }, [context, proctoring, router]);
+
+  // ─── Prevent Accidental Page Exit ──────────────────
+
+  useEffect(() => {
+    if (isStarting || startError) return;
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "Are you sure you want to exit the interview? Your progress will not be saved automatically.";
+      return e.returnValue;
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [isStarting, startError]);
 
   // ─── Auto-Submit on Timer Expiry ───────────────────
 
@@ -253,6 +273,7 @@ function SessionInner({
       const token = await getIdToken();
       if (!token) {
         toast.error("Authentication expired.");
+        setIsSubmitting(false);
         return;
       }
 
@@ -309,6 +330,42 @@ function SessionInner({
         <div className="flex flex-col items-center gap-4">
           <div className="w-12 h-12 border-4 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
           <p className="text-[var(--color-text-secondary)] font-medium">Initializing session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (startError) {
+    return (
+      <div className="min-h-screen bg-[var(--color-bg)] flex items-center justify-center p-4">
+        <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-8 max-w-md w-full text-center shadow-xl">
+          <div className="w-16 h-16 rounded-full bg-red-500/10 flex items-center justify-center mx-auto mb-4">
+            <HiOutlineExclamationCircle className="w-8 h-8 text-red-500" />
+          </div>
+          <h2 className="text-xl font-bold text-[var(--color-text)] mb-2">
+            Failed to Start Session
+          </h2>
+          <p className="text-[var(--color-text-secondary)] text-sm mb-6">
+            {startError}
+          </p>
+          <div className="flex gap-3">
+            <button
+              onClick={() => router.replace("/dashboard")}
+              className="flex-1 py-2.5 rounded-xl border border-[var(--color-border)] text-sm text-[var(--color-text)] font-semibold hover:bg-[var(--color-bg-tertiary)] transition"
+            >
+              Back to Dashboard
+            </button>
+            <button
+              onClick={() => {
+                hasStartedRef.current = false;
+                setIsStarting(true);
+                setStartError(null);
+              }}
+              className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-sm text-white font-semibold transition"
+            >
+              Try Again
+            </button>
+          </div>
         </div>
       </div>
     );
