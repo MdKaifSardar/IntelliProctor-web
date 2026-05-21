@@ -305,21 +305,28 @@ export default function InterviewsPage() {
                     </div>
                   </div>
 
-                  {iv.interviewCode && (
+                  {iv.interviewCode && iv.deliveryMethod === "WEB" ? (
+                    <a
+                      href={`/candidate/join?code=${iv.interviewCode}`}
+                      className="w-fit flex items-center gap-3 px-4 py-3 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all cursor-pointer shadow-sm active:scale-95 hover:border-indigo-500/40 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/5 text-indigo-600 dark:text-indigo-400"
+                      title="Click to launch web interview"
+                    >
+                      <span className="text-sm font-mono font-bold tracking-wider">
+                        Join Now
+                      </span>
+                      <HiOutlineLink className="w-5 h-5 text-indigo-600 dark:text-indigo-400 opacity-60 group-hover/code:opacity-100 transition-opacity" />
+                    </a>
+                  ) : iv.interviewCode && (
                     <div
                       onClick={() => handleCopyCode(iv.sessionId, iv.interviewCode, iv.deliveryMethod)}
-                      className={`w-fit flex items-center gap-3 px-4 py-2 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all cursor-pointer shadow-sm active:scale-95 ${
-                        iv.deliveryMethod === "WEB" 
-                          ? "hover:border-indigo-500/40 hover:bg-indigo-500/5" 
-                          : "hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5"
-                      }`}
-                      title={iv.deliveryMethod === "WEB" ? "Click to copy Magic Link" : "Click to copy join code"}
+                      className="w-fit flex items-center gap-3 px-4 py-2 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all cursor-pointer shadow-sm active:scale-95 hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5"
+                      title="Click to copy join code"
                     >
                       <div className="flex flex-col">
-                        <span className={`text-[9px] uppercase tracking-widest font-black opacity-60 leading-none mb-1 ${iv.deliveryMethod === "WEB" ? "text-indigo-500" : "text-[var(--color-text-secondary)]"}`}>
-                          {iv.deliveryMethod === "WEB" ? "Magic Link" : "Interview Code"}
+                        <span className="text-[9px] uppercase tracking-widest font-black opacity-60 leading-none mb-1 text-[var(--color-text-secondary)]">
+                          Interview Code
                         </span>
-                        <code className={`text-sm font-mono font-bold tracking-wider ${iv.deliveryMethod === "WEB" ? "text-indigo-500" : "text-[var(--color-text)]"}`}>
+                        <code className="text-sm font-mono font-bold tracking-wider text-[var(--color-text)]">
                           {iv.interviewCode}
                         </code>
                       </div>
@@ -327,9 +334,7 @@ export default function InterviewsPage() {
                         {copiedId === iv.sessionId ? (
                           <HiOutlineCheck className="w-5 h-5 text-green-500" />
                         ) : (
-                          iv.deliveryMethod === "WEB"
-                            ? <HiOutlineLink className="w-5 h-5 text-indigo-500 opacity-40 group-hover/code:opacity-100 transition-opacity" />
-                            : <HiOutlineClipboardCopy className="w-5 h-5 text-[var(--color-text-secondary)] opacity-40 group-hover/code:opacity-100 transition-opacity" />
+                          <HiOutlineClipboardCopy className="w-5 h-5 text-[var(--color-text-secondary)] opacity-40 group-hover/code:opacity-100 transition-opacity" />
                         )}
                       </div>
                     </div>

@@ -32,7 +32,11 @@ function CandidateJoinForm() {
       
       if (res.success && res.data) {
         toast.success("Code verified! Connecting to session...");
-        router.replace(`/candidate/session/${res.data.sessionId}/preflight`);
+        if (res.data.status === "IN_PROGRESS") {
+          router.replace(`/candidate/session/${res.data.sessionId}`);
+        } else {
+          router.replace(`/candidate/session/${res.data.sessionId}/preflight`);
+        }
       } else {
         if (res.error === "AUTH_REQUIRED") {
           toast.error("Please sign in to access this interview.");
@@ -40,10 +44,14 @@ function CandidateJoinForm() {
         } else {
           const msg = res.error ?? "Invalid code";
           // Show specific toast messages for known error types
-          if (msg.includes("different email")) {
+          if (msg.includes("different email") || msg.includes("belongs to a different email")) {
             toast.error("This interview belongs to a different account.");
           } else if (msg.includes("expired")) {
             toast.error("This interview link has expired.");
+          } else if (msg.includes("completed")) {
+            toast.error("This interview has already been completed.");
+          } else if (msg.includes("could not be found")) {
+            toast.error("The interview session could not be found.");
           } else {
             toast.error(msg);
           }
