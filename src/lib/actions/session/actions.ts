@@ -285,7 +285,7 @@ export async function getCalendarInterviews(): Promise<ActionResult<CalendarInte
     const orgRefs = Array.from(orgIds).map(id => adminDb.doc(`organizations/${id}`));
     const uniqueJobIds = Array.from(new Set(sessionData.map(s => `${s.orgId}/jobs/${s.jobId}`)));
     const jobRefs = uniqueJobIds.map(path => adminDb.doc(`organizations/${path}`));
-    
+
     const uniqueIntIds = Array.from(new Set(sessionData.map(s => `${s.orgId}/jobs/${s.jobId}/interviews/${s.intId}`)));
     const intRefs = uniqueIntIds.map(path => adminDb.doc(`organizations/${path}`));
 
@@ -433,7 +433,7 @@ export async function validateJoinCode(code: string): Promise<ActionResult<{ ses
     if (!codeData.org_id || !codeData.job_id || !codeData.interview_id || !codeData.session_id) {
       return { success: false, error: "Invalid interview code configuration." };
     }
-    
+
     // Check expiry
     const expiresAt = codeData.expires_at?.toDate();
     if (expiresAt && expiresAt < new Date()) {
@@ -691,3 +691,59 @@ export async function flushRiskEvents(
     };
   }
 }
+
+// ─── Save Question Draft (Non-Code Questions) ────────
+export async function saveQuestionDraft(
+  sessionId: string,
+  questionId: string,
+  answer: any,
+): Promise<ActionResult> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: "Not authenticated" };
+
+    const userDoc = await adminDb.doc(`users/${user.uid}`).get();
+    const email = userDoc.data()?.email?.toLowerCase();
+    if (!email) return { success: false, error: "Not authenticated" };
+
+    // Reverse-lookup via interview_codes to resolve the full document path
+    const codeSnap = await adminDb
+      .collection("interview_codes")
+      .where("session_id", "==", sessionId)
+      .limit(1)
+      .get();
+
+    if (codeSnap.empty) return { success: false, error: "Session not found" };
+
+    const codeData = codeSnap.docs[0].data();
+    const sessionRef = adminDb.doc(
+      `organizations/${codeData.org_id}/jobs/${codeData.job_id}/interviews/${codeData.interview_id}/sessions/${sessionId}`,
+    );
+
+    const sessDoc = await sessionRef.get();
+    if (!sessDoc.exists) return { success: false, error: "Session not found" };
+
+    const sessData = sessDoc.data()!;
+    if (sessData.candidate_email?.toLowerCase() !== email) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    if (sessData.status !== "IN_PROGRESS") {
+      return { success: false, error: "Session is not active" };
+    }
+
+    // Update dynamically under answers.${questionId}
+    await sessionRef.update({
+      [`answers.${questionId}`]: answer,
+      updated_at: FieldValue.serverTimestamp(),
+    });
+
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to save draft",
+    };
+  }
+}
+
