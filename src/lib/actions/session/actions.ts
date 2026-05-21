@@ -415,7 +415,7 @@ export async function getMySession(
 
 // ─── Validate Join Code (Web Magic Link) ─────────────
 
-export async function validateJoinCode(code: string): Promise<ActionResult<{ sessionId: string }>> {
+export async function validateJoinCode(code: string): Promise<ActionResult<{ sessionId: string; status: string }>> {
   try {
     const user = await getCurrentUser();
     if (!user) return { success: false, error: "AUTH_REQUIRED" };
@@ -430,6 +430,9 @@ export async function validateJoinCode(code: string): Promise<ActionResult<{ ses
     if (!codeDoc.exists) return { success: false, error: "Invalid interview code." };
 
     const codeData = codeDoc.data()!;
+    if (!codeData.org_id || !codeData.job_id || !codeData.interview_id || !codeData.session_id) {
+      return { success: false, error: "Invalid interview code configuration." };
+    }
     
     // Check expiry
     const expiresAt = codeData.expires_at?.toDate();
@@ -442,7 +445,21 @@ export async function validateJoinCode(code: string): Promise<ActionResult<{ ses
       return { success: false, error: "This interview code belongs to a different email address." };
     }
 
-    return { success: true, data: { sessionId: codeData.session_id } };
+    // Check if the session itself exists and status is COMPLETED
+    const sessionDoc = await adminDb
+      .doc(`organizations/${codeData.org_id}/jobs/${codeData.job_id}/interviews/${codeData.interview_id}/sessions/${codeData.session_id}`)
+      .get();
+
+    if (!sessionDoc.exists) {
+      return { success: false, error: "The interview session could not be found." };
+    }
+
+    const sessionData = sessionDoc.data()!;
+    if (sessionData.status === "COMPLETED") {
+      return { success: false, error: "This interview has already been completed." };
+    }
+
+    return { success: true, data: { sessionId: codeData.session_id, status: sessionData.status || "INVITED" } };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to validate code" };
   }
