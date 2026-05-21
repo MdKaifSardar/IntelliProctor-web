@@ -10,10 +10,19 @@ import {
   HiOutlineX,
   HiOutlineStatusOnline,
   HiOutlineEye,
+  HiOutlineChevronLeft,
+  HiOutlineChevronRight,
+  HiOutlineDocumentText,
+  HiOutlineCheckCircle,
+  HiOutlineCode,
+  HiOutlineClipboardList,
 } from "react-icons/hi";
 import toast from "react-hot-toast";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   getWebSessionContext,
+  saveQuestionDraft,
   type WebSessionContext,
 } from "@/lib/actions/session/actions";
 import { getIdToken, signOutClient } from "@/lib/firebase-client";
@@ -180,6 +189,164 @@ function SessionInner({
 
   const { remaining, isExpired } = useCountdown(context.config.duration_minutes, startedAt);
 
+  const questions = context.snapshot || [];
+  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+
+  // Unwrap TEXT answers if they are stored as objects, and keep all others (including CODE questions)
+  const [answers, setAnswers] = useState<Record<string, any>>(() => {
+    const initialAnswers = { ...context.answers };
+    questions.forEach((q: any) => {
+      if (q.type === "TEXT" && initialAnswers[q.id]) {
+        const val = initialAnswers[q.id];
+        if (val && typeof val === "object" && typeof val.text === "string") {
+          initialAnswers[q.id] = val.text;
+        }
+      }
+    });
+    return initialAnswers;
+  });
+
+  const answersRef = useRef(answers);
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "offline">("saved");
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+
+  const pendingSaveRef = useRef<{ questionId: string; answer: any } | null>(null);
+  const debounceTimeoutRef = useRef<any>(null);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimeoutRef.current) {
+        clearTimeout(debounceTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const getQuestionIcon = (type: string) => {
+    switch (type) {
+      case "MCQ":
+        return HiOutlineClipboardList;
+      case "MULTI_SELECT":
+        return HiOutlineCheckCircle;
+      case "TEXT":
+        return HiOutlineDocumentText;
+      case "CODE":
+        return HiOutlineCode;
+      default:
+        return HiOutlineDocumentText;
+    }
+  };
+
+  const isQuestionAnswered = (q: any) => {
+    const ans = answers[q.id];
+    if (ans === undefined || ans === null) return false;
+    if (q.type === "MCQ") return ans !== "";
+    if (q.type === "MULTI_SELECT") return Array.isArray(ans) && ans.length > 0;
+    if (q.type === "TEXT") return typeof ans === "string" && ans.trim() !== "";
+    if (q.type === "CODE") {
+      return !!(
+        ans.active_work &&
+        Array.isArray(ans.active_work) &&
+        ans.active_work.some((w: any) => w.code && w.code.trim() !== "")
+      );
+    }
+    return false;
+  };
+
+  const performSave = async (qId: string, value: any) => {
+    try {
+      setSaveStatus("saving");
+      const res = await saveQuestionDraft(context.sessionId, qId, value);
+      if (res.success) {
+        setSaveStatus("saved");
+        setLastSavedAt(new Date());
+        if (pendingSaveRef.current?.questionId === qId && pendingSaveRef.current?.answer === value) {
+          pendingSaveRef.current = null;
+        }
+      } else {
+        console.error("Save draft error:", res.error);
+        setSaveStatus("offline");
+      }
+    } catch (err) {
+      console.error("Save draft exception:", err);
+      setSaveStatus("offline");
+    }
+  };
+
+  const flushPendingSave = async () => {
+    if (debounceTimeoutRef.current) {
+      clearTimeout(debounceTimeoutRef.current);
+      debounceTimeoutRef.current = null;
+    }
+    if (pendingSaveRef.current) {
+      const { questionId, answer } = pendingSaveRef.current;
+      pendingSaveRef.current = null;
+      await performSave(questionId, answer);
+    }
+  };
+
+  const handleQuestionChange = async (newIndex: number) => {
+    if (newIndex < 0 || newIndex >= questions.length) return;
+    await flushPendingSave();
+    setCurrentQuestionIndex(newIndex);
+  };
+
+  const handleAnswerChange = async (qId: string, qType: string, value: any) => {
+    setAnswers((prev) => ({
+      ...prev,
+      [qId]: value,
+    }));
+
+    if (qType === "TEXT") {
+      pendingSaveRef.current = { questionId: qId, answer: value };
+      setSaveStatus("saving");
+      if (debounceTimeoutRef.current) {
+        clearTimeout(debounceTimeoutRef.current);
+      }
+      debounceTimeoutRef.current = setTimeout(async () => {
+        await performSave(qId, value);
+      }, 2500);
+    } else {
+      if (debounceTimeoutRef.current && pendingSaveRef.current?.questionId === qId) {
+        clearTimeout(debounceTimeoutRef.current);
+        debounceTimeoutRef.current = null;
+        pendingSaveRef.current = null;
+      }
+      await performSave(qId, value);
+    }
+  };
+
+  const handleMcqSelect = (option: string) => {
+    const q = questions[currentQuestionIndex];
+    if (q) {
+      handleAnswerChange(q.id, "MCQ", option);
+    }
+  };
+
+  const handleMultiSelectToggle = (option: string) => {
+    const q = questions[currentQuestionIndex];
+    if (q) {
+      const currentVal = answers[q.id] || [];
+      let newVal: string[];
+      if (currentVal.includes(option)) {
+        newVal = currentVal.filter((x: string) => x !== option);
+      } else {
+        newVal = [...currentVal, option];
+      }
+      handleAnswerChange(q.id, "MULTI_SELECT", newVal);
+    }
+  };
+
+  const handleTextChange = (text: string) => {
+    const q = questions[currentQuestionIndex];
+    if (q) {
+      handleAnswerChange(q.id, "TEXT", text);
+    }
+  };
+
   // ─── Start Session via API ─────────────────────────
 
   useEffect(() => {
@@ -284,6 +451,13 @@ function SessionInner({
     setIsSubmitting(true);
 
     try {
+      // Flush pending save first so Firestore draft is up-to-date
+      let latestAnswers = { ...answersRef.current };
+      if (pendingSaveRef.current) {
+        latestAnswers[pendingSaveRef.current.questionId] = pendingSaveRef.current.answer;
+      }
+      await flushPendingSave();
+
       const token = await getIdToken();
       if (!token) {
         toast.error("Authentication expired.");
@@ -306,7 +480,7 @@ function SessionInner({
           jobId: context.jobId,
           interviewId: context.interviewId,
           sessionId: context.sessionId,
-          answers: context.answers, // Pass current answers (for Phase 1, this is minimal)
+          answers: latestAnswers, // Pass current latest answers
           duration_seconds: durationSeconds,
         }),
       });
@@ -332,6 +506,148 @@ function SessionInner({
       console.error("Submit error:", err);
       toast.error("Submission failed. Please try again.");
       setIsSubmitting(false);
+    }
+  };
+
+  const renderQuestionInput = () => {
+    const q = questions[currentQuestionIndex];
+    if (!q) return null;
+
+    const currentAnswer = answers[q.id];
+
+    switch (q.type) {
+      case "MCQ": {
+        const options: string[] = q.options || [];
+        return (
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-4">
+              Select One Option
+            </h3>
+            <div className="grid gap-3">
+              {options.map((option, idx) => {
+                const isSelected = currentAnswer === option;
+                const optionLetter = String.fromCharCode(65 + idx); // A, B, C, D...
+                return (
+                  <button
+                    key={idx}
+                    onClick={() => handleMcqSelect(option)}
+                    className={`w-full flex items-start gap-4 p-4 rounded-xl border text-left transition group ${
+                      isSelected
+                        ? "bg-indigo-600/10 border-indigo-500 text-white font-medium shadow-[0_0_12px_rgba(99,102,241,0.1)]"
+                        : "border-[var(--color-border)] bg-[var(--color-bg-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)]"
+                    }`}
+                  >
+                    <div className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold font-mono shrink-0 transition ${
+                      isSelected
+                        ? "bg-indigo-500 text-white"
+                        : "bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] group-hover:bg-[var(--color-bg)]"
+                    }`}>
+                      {optionLetter}
+                    </div>
+                    <span className="text-sm font-medium pt-0.5 leading-relaxed">{option}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
+
+      case "MULTI_SELECT": {
+        const options: string[] = q.options || [];
+        const selectedList = Array.isArray(currentAnswer) ? currentAnswer : [];
+        return (
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-4">
+              Select All That Apply
+            </h3>
+            <div className="grid gap-3">
+              {options.map((option, idx) => {
+                const isSelected = selectedList.includes(option);
+                const optionLetter = String.fromCharCode(65 + idx);
+                return (
+                  <button
+                    key={idx}
+                    onClick={() => handleMultiSelectToggle(option)}
+                    className={`w-full flex items-start gap-4 p-4 rounded-xl border text-left transition group ${
+                      isSelected
+                        ? "bg-indigo-600/10 border-indigo-500 text-white font-medium shadow-[0_0_12px_rgba(99,102,241,0.1)]"
+                        : "border-[var(--color-border)] bg-[var(--color-bg-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)]"
+                    }`}
+                  >
+                    <div className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold font-mono shrink-0 transition ${
+                      isSelected
+                        ? "bg-indigo-500 text-white"
+                        : "bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] group-hover:bg-[var(--color-bg)]"
+                    }`}>
+                      {optionLetter}
+                    </div>
+                    <div className="flex-1 text-sm font-medium pt-0.5 leading-relaxed">{option}</div>
+                    <div className={`w-5 h-5 rounded-md border flex items-center justify-center transition shrink-0 mt-0.5 ${
+                      isSelected
+                        ? "bg-indigo-600 border-indigo-500 text-white"
+                        : "border-[var(--color-border)] bg-[var(--color-bg-tertiary)]"
+                    }`}>
+                      {isSelected && (
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                           <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
+
+      case "TEXT": {
+        const textVal = typeof currentAnswer === "string" ? currentAnswer : "";
+        const charCount = textVal.length;
+        const wordCount = textVal.trim().split(/\s+/).filter(Boolean).length;
+        return (
+          <div className="space-y-3 flex flex-col h-full min-h-[220px]">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-2">
+              Your Written Response
+            </h3>
+            <textarea
+              value={textVal}
+              onChange={(e) => handleTextChange(e.target.value)}
+              placeholder="Type your essay response here. Your answer is automatically saved in the background..."
+              className="flex-1 w-full p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] text-[var(--color-text)] placeholder-[var(--color-text-secondary)]/50 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-sans text-sm leading-relaxed min-h-[160px] resize-y"
+            />
+            <div className="flex justify-between items-center text-xs text-[var(--color-text-secondary)] font-medium px-1">
+              <span>Debounced auto-save (2.5s)</span>
+              <div className="space-x-3 font-mono">
+                <span>{charCount} characters</span>
+                <span>{wordCount} words</span>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case "CODE": {
+        return (
+          <div className="border border-amber-500/20 bg-amber-500/5 rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-amber-500/10 flex items-center justify-center">
+              <HiOutlineCode className="w-6 h-6 text-amber-500" />
+            </div>
+            <div className="max-w-md space-y-2">
+              <h3 className="text-base font-semibold text-[var(--color-text)]">
+                Coding Question (Read-Only Warning)
+              </h3>
+              <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
+                Coding questions are not supported in the web sandbox yet. Please continue with other questions or use the desktop client.
+              </p>
+            </div>
+          </div>
+        );
+      }
+
+      default:
+        return null;
     }
   };
 
@@ -385,6 +701,8 @@ function SessionInner({
     );
   }
 
+  const currentQuestion = questions[currentQuestionIndex];
+
   return (
     <div className="min-h-screen bg-[var(--color-bg)] flex flex-col">
       {/* ─── Header Bar ─────────────────────────────── */}
@@ -407,7 +725,7 @@ function SessionInner({
           {remaining !== null && (
             <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl font-mono text-sm font-bold ${
               remaining < 300
-                ? "bg-red-500/10 text-red-500 border border-red-500/20"
+                ? "bg-red-500/10 text-red-500 border border-red-500/20 animate-pulse"
                 : remaining < 600
                 ? "bg-yellow-500/10 text-yellow-500 border border-yellow-500/20"
                 : "bg-[var(--color-bg-tertiary)] text-[var(--color-text)] border border-[var(--color-border)]"
@@ -419,8 +737,11 @@ function SessionInner({
 
           {/* Submit Button */}
           <button
-            onClick={() => setShowSubmitModal(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition"
+            onClick={async () => {
+              await flushPendingSave();
+              setShowSubmitModal(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition shadow-lg shadow-indigo-600/10 cursor-pointer"
           >
             <HiOutlineUpload className="w-4 h-4" />
             <span className="hidden sm:inline">Submit</span>
@@ -429,20 +750,57 @@ function SessionInner({
       </header>
 
       {/* ─── Main Content Area ──────────────────────── */}
-      <div className="flex-1 flex">
-        {/* Sidebar (Question Navigator Placeholder) */}
-        <aside className="hidden md:flex w-64 bg-[var(--color-bg-secondary)] border-r border-[var(--color-border)] flex-col p-4">
+      <div className="flex-1 flex overflow-hidden">
+        {/* Sidebar (Question Navigator Grid/List) */}
+        <aside className="hidden md:flex w-72 bg-[var(--color-bg-secondary)] border-r border-[var(--color-border)] flex-col p-4 shrink-0 overflow-hidden">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-4">
             Questions
           </h2>
-          <div className="flex-1 flex items-center justify-center">
-            <p className="text-sm text-[var(--color-text-secondary)] text-center opacity-50">
-              Question navigator will appear here
-            </p>
+          
+          {/* Question List */}
+          <div className="flex-1 overflow-y-auto space-y-2 pr-1 min-h-0">
+            {questions.map((q, idx) => {
+              const isActive = idx === currentQuestionIndex;
+              const isAnswered = isQuestionAnswered(q);
+              const Icon = getQuestionIcon(q.type);
+              
+              return (
+                <button
+                  key={q.id}
+                  onClick={() => handleQuestionChange(idx)}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border text-left transition cursor-pointer ${
+                    isActive
+                      ? "bg-indigo-600/10 border-indigo-500 text-white font-medium shadow-[0_0_12px_rgba(99,102,241,0.08)]"
+                      : isAnswered
+                      ? "bg-emerald-500/5 border-emerald-500/20 text-[var(--color-text)] hover:bg-emerald-500/10"
+                      : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text)]"
+                  }`}
+                >
+                  <div className={`p-1.5 rounded-lg shrink-0 transition ${
+                    isActive
+                      ? "bg-indigo-500/20 text-indigo-400"
+                      : isAnswered
+                      ? "bg-emerald-500/20 text-emerald-400"
+                      : "bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)]"
+                  }`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold">Question {idx + 1}</p>
+                    <p className="text-[10px] text-[var(--color-text-secondary)] uppercase font-mono tracking-wider">
+                      {q.type.replace("_", " ")}
+                    </p>
+                  </div>
+                  {isAnswered && (
+                    <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {/* Proctoring Status */}
-          <div className="mt-auto pt-4 border-t border-[var(--color-border)]">
+          <div className="mt-auto pt-4 border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] shrink-0">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-3">
               Proctoring
             </h3>
@@ -476,19 +834,130 @@ function SessionInner({
         </aside>
 
         {/* Main Pane */}
-        <main className="flex-1 p-4 sm:p-8 overflow-y-auto">
-          <div className="max-w-3xl mx-auto">
-            <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-8 min-h-[400px] flex flex-col items-center justify-center text-center">
-              <HiOutlineShieldCheck className="w-16 h-16 text-indigo-500/20 mb-4" />
-              <h2 className="text-xl font-semibold text-[var(--color-text)] mb-2">
-                Interview Session Active
-              </h2>
-              <p className="text-[var(--color-text-secondary)] max-w-md">
-                Question rendering will be implemented in Phase 2. 
-                Your proctoring session is active and monitoring is in progress.
+        <main className="flex-1 flex flex-col min-w-0 bg-[var(--color-bg)] overflow-hidden">
+          {questions.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+              <HiOutlineExclamationCircle className="w-16 h-16 text-neutral-500/30 mb-4" />
+              <h2 className="text-xl font-semibold text-[var(--color-text)] mb-2">No Questions Available</h2>
+              <p className="text-[var(--color-text-secondary)] max-w-sm text-sm">
+                This interview does not have any questions configured. Please contact the administrator.
               </p>
             </div>
-          </div>
+          ) : (
+            <>
+              {/* Mobile Question Selector Dropdown */}
+              <div className="md:hidden p-4 bg-[var(--color-bg-secondary)] border-b border-[var(--color-border)] shrink-0 flex items-center justify-between">
+                <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+                  Question {currentQuestionIndex + 1} of {questions.length}
+                </span>
+                <select
+                  value={currentQuestionIndex}
+                  onChange={(e) => handleQuestionChange(Number(e.target.value))}
+                  className="bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-xl text-xs font-semibold text-[var(--color-text)] px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  {questions.map((q, idx) => (
+                    <option key={q.id} value={idx}>
+                      Q{idx + 1}: {q.type.replace("_", " ")} ({isQuestionAnswered(q) ? "Saved" : "Unanswered"})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Main Split Layout: Top Pane (Question statement), Bottom Pane (Inputs) */}
+              <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+                {/* Top Pane: Scrollable question details (40% height approx or flex-1) */}
+                <div className="flex-[4] border-b border-[var(--color-border)] overflow-y-auto p-6 sm:p-8 min-h-[150px]">
+                  <div className="max-w-3xl mx-auto space-y-4">
+                    {/* Badges row */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 uppercase tracking-wider font-mono">
+                        Question {currentQuestionIndex + 1}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[var(--color-bg-tertiary)] text-[var(--color-text)] border border-[var(--color-border)] font-mono">
+                        {currentQuestion.points ?? 10} Points
+                      </span>
+                      {currentQuestion.difficulty && (
+                        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border uppercase tracking-wider font-mono ${
+                          currentQuestion.difficulty === "easy"
+                            ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                            : currentQuestion.difficulty === "medium"
+                            ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
+                            : "bg-rose-500/10 text-rose-400 border-rose-500/20"
+                        }`}>
+                          {currentQuestion.difficulty}
+                        </span>
+                      )}
+                      {currentQuestion.groupId && currentQuestion.groupId !== "untagged" && (
+                        <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-neutral-500/10 text-neutral-400 border border-neutral-500/20 truncate max-w-[150px]">
+                          Topic: {currentQuestion.groupId}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Question Markdown Text */}
+                    <div className="prose prose-invert max-w-none text-[var(--color-text)] leading-relaxed space-y-4 text-sm sm:text-base [&>h1]:text-2xl [&>h1]:font-extrabold [&>h1]:text-white [&>h1]:mb-4 [&>h2]:text-xl [&>h2]:font-bold [&>h2]:text-white [&>h2]:mt-6 [&>h2]:mb-3 [&>h3]:text-lg [&>h3]:font-bold [&>h3]:text-white [&>h3]:mt-4 [&>h3]:mb-2 [&>p]:text-[var(--color-text-secondary)] [&>p]:leading-relaxed [&>p]:mb-4 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:mb-4 [&>ul]:space-y-1 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:mb-4 [&>ol]:space-y-1 [&>li]:text-[var(--color-text-secondary)] [&>pre]:bg-black/40 [&>pre]:border [&>pre]:border-[var(--color-border)] [&>pre]:p-4 [&>pre]:rounded-xl [&>pre]:overflow-x-auto [&>pre]:my-4 [&>code]:font-mono [&>code]:text-xs [&>code]:bg-neutral-800/60 [&>code]:px-1.5 [&>code]:py-0.5 [&>code]:rounded [&>code]:text-indigo-300 [&>a]:text-indigo-400 [&>a]:hover:underline [&>strong]:text-white [&>strong]:font-semibold">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {currentQuestion.text || ""}
+                      </ReactMarkdown>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bottom Pane: Styled Input View (60% height approx or flex-2) */}
+                <div className="flex-[6] overflow-y-auto p-6 sm:p-8 bg-[var(--color-bg-secondary)]/30 min-h-[250px]">
+                  <div className="max-w-3xl mx-auto">
+                    {/* Clicks are locked when saveStatus is saving */}
+                    <div className={saveStatus === "saving" && currentQuestion.type !== "TEXT" ? "pointer-events-none opacity-80" : ""}>
+                      {renderQuestionInput()}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Navigation Footer */}
+              <footer className="h-16 border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] flex items-center justify-between px-6 shrink-0">
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => handleQuestionChange(currentQuestionIndex - 1)}
+                    disabled={currentQuestionIndex === 0}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] transition disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+                  >
+                    <HiOutlineChevronLeft className="w-4 h-4" />
+                    Previous
+                  </button>
+                  <button
+                    onClick={() => handleQuestionChange(currentQuestionIndex + 1)}
+                    disabled={currentQuestionIndex === questions.length - 1}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg-tertiary)] transition disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+                  >
+                    Next
+                    <HiOutlineChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Draft Saving Status Indicator */}
+                <div className="flex items-center gap-2">
+                  {saveStatus === "saving" && (
+                    <div className="flex items-center gap-1.5 text-xs text-indigo-400 font-semibold bg-indigo-500/5 border border-indigo-500/10 px-3 py-1.5 rounded-xl">
+                      <span className="w-3.5 h-3.5 border-2 border-indigo-500/20 border-t-indigo-400 rounded-full animate-spin" />
+                      <span>Syncing draft...</span>
+                    </div>
+                  )}
+                  {saveStatus === "saved" && (
+                    <span className="text-xs text-[var(--color-text-secondary)] font-medium">
+                      All changes saved {lastSavedAt ? `at ${lastSavedAt.toLocaleTimeString()}` : ""}
+                    </span>
+                  )}
+                  {saveStatus === "offline" && (
+                    <div className="flex items-center gap-1.5 text-xs text-rose-500 font-semibold bg-rose-500/10 border border-rose-500/20 px-3 py-1.5 rounded-xl">
+                      <HiOutlineExclamationCircle className="w-4 h-4 animate-bounce" />
+                      <span>Offline - draft not saved</span>
+                    </div>
+                  )}
+                </div>
+              </footer>
+            </>
+          )}
         </main>
 
         {/* Webcam Thumbnail (Fixed Position) */}
