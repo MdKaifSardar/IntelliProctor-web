@@ -32,11 +32,7 @@ function CandidateJoinForm() {
       
       if (res.success && res.data) {
         toast.success("Code verified! Connecting to session...");
-        if (res.data.status === "IN_PROGRESS") {
-          router.replace(`/candidate/session/${res.data.sessionId}`);
-        } else {
-          router.replace(`/candidate/session/${res.data.sessionId}/preflight`);
-        }
+        router.replace(`/candidate/session/${res.data.sessionId}/preflight`);
       } else {
         if (res.error === "AUTH_REQUIRED") {
           toast.error("Please sign in to access this interview.");

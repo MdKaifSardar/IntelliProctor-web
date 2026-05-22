@@ -459,6 +459,10 @@ export async function validateJoinCode(code: string): Promise<ActionResult<{ ses
       return { success: false, error: "This interview has already been completed." };
     }
 
+    if (sessionData.status === "IN_PROGRESS") {
+      return { success: false, error: "This interview is already in progress and cannot be resumed." };
+    }
+
     return { success: true, data: { sessionId: codeData.session_id, status: sessionData.status || "INVITED" } };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to validate code" };
