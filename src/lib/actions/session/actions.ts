@@ -463,6 +463,18 @@ export async function validateJoinCode(code: string): Promise<ActionResult<{ ses
       return { success: false, error: "This interview is already in progress and cannot be resumed." };
     }
 
+    const interviewDoc = await adminDb
+      .doc(`organizations/${codeData.org_id}/jobs/${codeData.job_id}/interviews/${codeData.interview_id}`)
+      .get();
+    
+    if (interviewDoc.exists) {
+      const intData = interviewDoc.data();
+      const deliveryMethod = intData?.config?.delivery_method ?? intData?.delivery_method ?? "DESKTOP";
+      if (deliveryMethod === "DESKTOP") {
+        return { success: false, error: "DESKTOP_REQUIRED" };
+      }
+    }
+
     return { success: true, data: { sessionId: codeData.session_id, status: sessionData.status || "INVITED" } };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to validate code" };
@@ -549,6 +561,10 @@ export async function getWebSessionContext(
       .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`)
       .get();
     const intData = intDoc.data() ?? {};
+    const deliveryMethod = intData.config?.delivery_method ?? intData.delivery_method ?? "DESKTOP";
+    if (deliveryMethod === "DESKTOP") {
+      return { success: false, error: "DESKTOP_REQUIRED" };
+    }
     const config = intData.config || {};
 
     const preflight = sessData.preflight || {};

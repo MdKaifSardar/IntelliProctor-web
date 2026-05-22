@@ -11,6 +11,7 @@ import {
   HiOutlineRefresh,
   HiOutlineSwitchHorizontal,
   HiOutlineEye,
+  HiOutlineLockClosed,
 } from "react-icons/hi";
 import toast from "react-hot-toast";
 import { signOutClient } from "@/lib/firebase-client";
@@ -145,6 +146,12 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
         if (res.error === "UNAUTHORIZED") {
           toast.error("This session belongs to a different account.");
           setError("You are not authorized to access this interview. Please sign in with the correct account.");
+          setIsLoading(false);
+          return;
+        }
+        if (res.error === "DESKTOP_REQUIRED") {
+          toast.error("Desktop application is required for this interview.");
+          setError("DESKTOP_REQUIRED");
           setIsLoading(false);
           return;
         }
@@ -316,6 +323,7 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
   if (error) {
     const isUnauthorized = error.includes("not authorized") || error.includes("correct account");
     const isCompleted = error.includes("completed");
+    const isDesktopRequired = error === "DESKTOP_REQUIRED";
 
     const handleSwitchAccount = async () => {
       await signOutClient();
@@ -326,15 +334,25 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
     return (
       <div className="min-h-screen bg-[var(--color-bg)] flex items-center justify-center p-4">
         <div className={`w-full max-w-md bg-[var(--color-bg-secondary)] border rounded-3xl p-8 text-center ${
-          isUnauthorized ? "border-orange-500/20" : isCompleted ? "border-[var(--color-border)]" : "border-red-500/20"
+          isUnauthorized ? "border-orange-500/20" : isCompleted ? "border-[var(--color-border)]" : isDesktopRequired ? "border-indigo-500/20" : "border-red-500/20"
         }`}>
-          <HiOutlineExclamationCircle className={`w-14 h-14 mx-auto mb-4 ${
-            isUnauthorized ? "text-orange-500" : isCompleted ? "text-[var(--color-text-secondary)]" : "text-red-500"
-          }`} />
+          {isDesktopRequired ? (
+            <div className="w-14 h-14 bg-indigo-500/10 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-indigo-500/20">
+              <HiOutlineLockClosed className="w-8 h-8 text-indigo-500" />
+            </div>
+          ) : (
+            <HiOutlineExclamationCircle className={`w-14 h-14 mx-auto mb-4 ${
+              isUnauthorized ? "text-orange-500" : isCompleted ? "text-[var(--color-text-secondary)]" : "text-red-500"
+            }`} />
+          )}
           <h1 className="text-xl font-bold text-[var(--color-text)] mb-2">
-            {isUnauthorized ? "Wrong Account" : isCompleted ? "Session Completed" : "Something Went Wrong"}
+            {isUnauthorized ? "Wrong Account" : isCompleted ? "Session Completed" : isDesktopRequired ? "Desktop App Required" : "Something Went Wrong"}
           </h1>
-          <p className="text-sm text-[var(--color-text-secondary)] mb-6 leading-relaxed">{error}</p>
+          <p className="text-sm text-[var(--color-text-secondary)] mb-6 leading-relaxed">
+            {isDesktopRequired 
+              ? "This interview is configured for secure desktop application delivery. Please download and open our desktop app to proceed." 
+              : error}
+          </p>
           <div className="flex flex-col gap-3">
             {isUnauthorized && (
               <button
