@@ -231,6 +231,11 @@ function SessionInner({
         setStartedAt(data.started_at);
         setIsStarting(false);
 
+        // Clean up preflight sessionStorage flag
+        if (typeof window !== "undefined") {
+          sessionStorage.removeItem(`preflight_passed_${context.sessionId}`);
+        }
+
         // Initialize proctoring engine with required media devices
         if (isCameraRequired || isMicRequired) {
           try {
@@ -1001,8 +1006,20 @@ export default function SessionClient({ sessionId }: { sessionId: string }) {
         return;
       }
 
+      // Block re-entry if the session is already in progress
+      if (res.data.status === "IN_PROGRESS") {
+        toast.error("This session is already in progress and cannot be resumed.");
+        setError("This interview session is already in progress and cannot be resumed.");
+        setIsLoading(false);
+        return;
+      }
+
+      const isPreflightPassedLocal = typeof window !== "undefined"
+        ? sessionStorage.getItem(`preflight_passed_${sessionId}`) === "true"
+        : false;
+
       // Route guard: if still INVITED and preflight checks are incomplete, redirect to preflight
-      if (res.data.status === "INVITED" && isPreflightIncomplete(res.data)) {
+      if (res.data.status === "INVITED" && isPreflightIncomplete(res.data) && !isPreflightPassedLocal) {
         toast("Redirecting to system check...", { icon: "🔧" });
         router.replace(`/candidate/session/${sessionId}/preflight`);
         return;

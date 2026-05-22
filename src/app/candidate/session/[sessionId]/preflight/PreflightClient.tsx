@@ -155,8 +155,9 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
       }
 
       if (res.data.status === "IN_PROGRESS") {
-        toast.success("Resuming your session...");
-        router.replace(`/candidate/session/${sessionId}`);
+        toast.error("This session is already in progress and cannot be resumed.");
+        setError("This interview session is already in progress and cannot be resumed.");
+        setIsLoading(false);
         return;
       }
       if (res.data.status === "COMPLETED") {
@@ -283,6 +284,9 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
       return;
     }
     console.log("[Preflight] Preflight status saved, navigating to session...");
+
+    // Set client-side session storage flag to bypass Next.js layout cache loop
+    sessionStorage.setItem(`preflight_passed_${sessionId}`, "true");
 
     // Release preflight streams before navigating (prevents hardware lock)
     cameraStream?.getTracks().forEach((t) => t.stop());

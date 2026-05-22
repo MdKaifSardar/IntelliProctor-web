@@ -40,6 +40,17 @@ function getFirebaseAuth(): Auth {
   return _auth;
 }
 
+if (typeof window !== "undefined") {
+  // Eagerly pre-warm the Firebase Auth instance to load credentials from IndexedDB in the background
+  setTimeout(() => {
+    try {
+      getFirebaseAuth();
+    } catch (e) {
+      console.warn("Failed to eager-initialize Firebase Auth:", e);
+    }
+  }, 0);
+}
+
 /**
  * Sign in with email/password. Returns the Firebase ID token.
  */
@@ -98,7 +109,7 @@ export async function getIdToken(): Promise<string | null> {
         unsubscribe();
         resolve(null);
       }
-    }, 5000);
+    }, 15000);
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!resolved) {

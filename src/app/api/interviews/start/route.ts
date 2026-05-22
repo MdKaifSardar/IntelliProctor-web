@@ -153,16 +153,26 @@ export async function POST(req: Request) {
     }
 
     if (sessionData.status === "IN_PROGRESS") {
-      // Resume case: return the existing started_at and server time
-      const serverNow = Date.now();
-      return NextResponse.json({
-        success: true,
-        resumed: true,
-        started_at:
-          sessionData.started_at?.toDate?.()?.toISOString?.() ??
-          new Date().toISOString(),
-        server_time: new Date(serverNow).toISOString(),
-      });
+      const startedAtDate = sessionData.started_at?.toDate?.();
+      const now = Date.now();
+      
+      // Allow a 30-second grace period for network retry/glitch on initial start
+      if (startedAtDate && now - startedAtDate.getTime() < 30000) {
+        return NextResponse.json({
+          success: true,
+          resumed: true,
+          started_at: startedAtDate.toISOString(),
+          server_time: new Date(now).toISOString(),
+        });
+      }
+
+      return NextResponse.json(
+        {
+          error: "This interview session is already in progress and cannot be resumed.",
+          code: "resume_disallowed",
+        },
+        { status: 400 },
+      );
     }
 
     if (sessionData.status !== "INVITED") {
