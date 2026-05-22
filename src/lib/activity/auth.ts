@@ -31,17 +31,22 @@ export async function setAuthCookie(idToken: string) {
  * Uses verifySessionCookie which works with long-lived session tokens.
  * The `true` flag checks for token revocation (e.g. password change).
  */
-export async function getCurrentUser() {
-  const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get(AUTH_COOKIE)?.value;
-  if (!sessionCookie) return null;
+import { cache } from "react";
 
+const getCachedCurrentUser = cache(async (sessionCookie: string | undefined) => {
+  if (!sessionCookie) return null;
   try {
     const decoded = await adminAuth.verifySessionCookie(sessionCookie, true);
     return { uid: decoded.uid, email: decoded.email ?? "" };
   } catch {
     return null;
   }
+});
+
+export async function getCurrentUser() {
+  const cookieStore = await cookies();
+  const sessionCookie = cookieStore.get(AUTH_COOKIE)?.value;
+  return getCachedCurrentUser(sessionCookie);
 }
 
 /**
