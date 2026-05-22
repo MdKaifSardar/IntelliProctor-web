@@ -285,7 +285,7 @@ export async function getCalendarInterviews(): Promise<ActionResult<CalendarInte
     const orgRefs = Array.from(orgIds).map(id => adminDb.doc(`organizations/${id}`));
     const uniqueJobIds = Array.from(new Set(sessionData.map(s => `${s.orgId}/jobs/${s.jobId}`)));
     const jobRefs = uniqueJobIds.map(path => adminDb.doc(`organizations/${path}`));
-
+    
     const uniqueIntIds = Array.from(new Set(sessionData.map(s => `${s.orgId}/jobs/${s.jobId}/interviews/${s.intId}`)));
     const intRefs = uniqueIntIds.map(path => adminDb.doc(`organizations/${path}`));
 
@@ -433,7 +433,7 @@ export async function validateJoinCode(code: string): Promise<ActionResult<{ ses
     if (!codeData.org_id || !codeData.job_id || !codeData.interview_id || !codeData.session_id) {
       return { success: false, error: "Invalid interview code configuration." };
     }
-
+    
     // Check expiry
     const expiresAt = codeData.expires_at?.toDate();
     if (expiresAt && expiresAt < new Date()) {
@@ -692,7 +692,6 @@ export async function flushRiskEvents(
   }
 }
 
-// ─── Save Question Draft (Non-Code Questions) ────────
 export async function saveQuestionDraft(
   sessionId: string,
   questionId: string,
@@ -706,7 +705,7 @@ export async function saveQuestionDraft(
     const email = userDoc.data()?.email?.toLowerCase();
     if (!email) return { success: false, error: "Not authenticated" };
 
-    // Reverse-lookup via interview_codes to resolve the full document path
+    // Resolve session path via interview_codes
     const codeSnap = await adminDb
       .collection("interview_codes")
       .where("session_id", "==", sessionId)
@@ -729,10 +728,16 @@ export async function saveQuestionDraft(
     }
 
     if (sessData.status !== "IN_PROGRESS") {
-      return { success: false, error: "Session is not active" };
+      return { success: false, error: "SESSION_COMPLETED" };
     }
 
-    // Update dynamically under answers.${questionId}
+    // Size check
+    const serializedAnswer = typeof answer === "string" ? answer : JSON.stringify(answer);
+    if (serializedAnswer.length > 200000) {
+      return { success: false, error: "Draft response is too large." };
+    }
+
+    // Dynamic field update under answers map
     await sessionRef.update({
       [`answers.${questionId}`]: answer,
       updated_at: FieldValue.serverTimestamp(),
