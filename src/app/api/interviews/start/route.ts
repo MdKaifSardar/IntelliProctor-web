@@ -31,8 +31,8 @@ export async function POST(req: Request) {
     }
 
     // 2. Parse Payload
-    const body = (await req.json()) as StartPayload;
-    const { orgId, jobId, interviewId, sessionId } = body;
+    const body = (await req.json()) as StartPayload & { client?: string };
+    const { orgId, jobId, interviewId, sessionId, client } = body;
 
     if (!orgId || !jobId || !interviewId || !sessionId) {
       return NextResponse.json(
@@ -67,6 +67,21 @@ export async function POST(req: Request) {
 
     const sessionData = sessionDoc.data()!;
     const interviewData = interviewDoc.data()!;
+
+    // Validate client type matches delivery method
+    const deliveryMethod = interviewData.config?.delivery_method ?? interviewData.delivery_method ?? "DESKTOP";
+    if (deliveryMethod === "DESKTOP" && client !== "DESKTOP") {
+      return NextResponse.json(
+        { error: "This interview must be taken on the secure desktop application.", code: "desktop_required" },
+        { status: 400 }
+      );
+    }
+    if (deliveryMethod === "WEB" && client !== "WEB") {
+      return NextResponse.json(
+        { error: "This interview must be taken on the web browser client.", code: "web_required" },
+        { status: 400 }
+      );
+    }
 
     // 4a. Cross-verify Pre-flight Requirements against Config
     const config = interviewData.config || {};
@@ -153,19 +168,6 @@ export async function POST(req: Request) {
     }
 
     if (sessionData.status === "IN_PROGRESS") {
-      const startedAtDate = sessionData.started_at?.toDate?.();
-      const now = Date.now();
-      
-      // Allow a 30-second grace period for network retry/glitch on initial start
-      if (startedAtDate && now - startedAtDate.getTime() < 30000) {
-        return NextResponse.json({
-          success: true,
-          resumed: true,
-          started_at: startedAtDate.toISOString(),
-          server_time: new Date(now).toISOString(),
-        });
-      }
-
       return NextResponse.json(
         {
           error: "This interview session is already in progress and cannot be resumed.",

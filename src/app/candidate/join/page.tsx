@@ -48,6 +48,8 @@ function CandidateJoinForm() {
             toast.error("This interview has already been completed.");
           } else if (msg.includes("could not be found")) {
             toast.error("The interview session could not be found.");
+          } else if (msg === "DESKTOP_REQUIRED") {
+            toast.error("Desktop application is required for this interview.");
           } else {
             toast.error(msg);
           }
@@ -92,10 +94,17 @@ function CandidateJoinForm() {
             <div className="mt-4 flex items-start gap-3 p-3 rounded-xl bg-red-500/5 border border-red-500/15">
               <HiOutlineExclamationCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
               <div className="text-left">
-                <p className="text-sm text-red-500 font-medium">{error}</p>
+                <p className="text-sm text-red-500 font-medium">
+                  {error === "DESKTOP_REQUIRED" ? "Desktop Application Required" : error}
+                </p>
                 {error.includes("different email") && (
                   <p className="text-xs text-[var(--color-text-secondary)] mt-1">
                     Try signing out and logging in with the invited email address.
+                  </p>
+                )}
+                {error === "DESKTOP_REQUIRED" && (
+                  <p className="text-xs text-[var(--color-text-secondary)] mt-1">
+                    This interview is configured for desktop delivery only. Please download and start our secure desktop application to proceed.
                   </p>
                 )}
               </div>
