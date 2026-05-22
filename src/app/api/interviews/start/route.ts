@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/db/db";
 import { FieldValue } from "firebase-admin/firestore";
+import { revalidateTag } from "next/cache";
+
 
 interface StartPayload {
   orgId: string;
@@ -193,6 +195,14 @@ export async function POST(req: Request) {
       started_at: FieldValue.serverTimestamp(),
       updated_at: FieldValue.serverTimestamp(),
     });
+
+    try {
+      // @ts-ignore - Environment type mismatch for revalidateTag
+      revalidateTag(`sessions-${interviewId}`);
+    } catch (e) {
+      console.error("Failed to revalidate sessions cache:", e);
+    }
+
 
     return NextResponse.json({
       success: true,

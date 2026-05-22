@@ -9,16 +9,22 @@ export type OrgRole = "ORG_OWNER" | "ORG_ADMIN" | "HIRING_MANAGER";
  * Verify that the current user is a member of the given org.
  * Returns the member's role, or null if not a member.
  */
-export async function verifyOrgMembership(
-  uid: string,
-  orgId: string,
-): Promise<OrgRole | null> {
+import { cache } from "react";
+
+const getCachedOrgMembership = cache(async (uid: string, orgId: string) => {
   const memberDoc = await adminDb
     .doc(`organizations/${orgId}/members/${uid}`)
     .get();
 
   if (!memberDoc.exists) return null;
   return memberDoc.data()?.role as OrgRole;
+});
+
+export async function verifyOrgMembership(
+  uid: string,
+  orgId: string,
+): Promise<OrgRole | null> {
+  return getCachedOrgMembership(uid, orgId);
 }
 
 /**
