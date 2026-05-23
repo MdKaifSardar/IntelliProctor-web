@@ -509,6 +509,8 @@ export interface WebSessionContext {
     multiple_face_detection: boolean;
     tab_switch_tolerance: number;
     duration_minutes: number;
+    audio_enabled: boolean;
+    noise_sensitivity: number;
   };
   deliveryMethod: "WEB" | "DESKTOP";
 }
@@ -597,6 +599,8 @@ export async function getWebSessionContext(
           multiple_face_detection: config.multiple_face_detection ?? true,
           tab_switch_tolerance: config.tab_switch_tolerance ?? 3,
           duration_minutes: config.duration_minutes ?? intData.duration ?? 60,
+          audio_enabled: config.audio_enabled ?? false,
+          noise_sensitivity: config.noise_sensitivity ?? 0.01,
         },
         deliveryMethod: intData.delivery_method ?? "DESKTOP",
       },

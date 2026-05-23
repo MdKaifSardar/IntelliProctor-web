@@ -692,6 +692,14 @@ function SessionInner({
                   {proctoring.isFullscreen ? "Active" : "Inactive"}
                 </span>
               </div>
+              {context.config.active_modules.includes("audio") && (
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[var(--color-text-secondary)]">Audio Monitor</span>
+                  <span className={`font-medium ${context.config.audio_enabled ? "text-green-500" : "text-[var(--color-text-secondary)]"}`}>
+                    {context.config.audio_enabled ? "Active" : "Disabled"}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </aside>
