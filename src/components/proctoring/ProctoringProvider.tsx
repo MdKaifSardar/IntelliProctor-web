@@ -115,16 +115,18 @@ export function ProctoringProvider({
       const result = MediaPipeEngine.detectFaces(video, now);
       setFaceCount(result.faceCount);
 
-      // Face absence tracking (3-second grace)
+      // Face absence tracking (dynamic grace window from config)
+      const faceAbsenceTimeoutSec = config.face_absence_timeout ?? 3;
+      const absenceTimeoutMs = faceAbsenceTimeoutSec * 1000;
       if (result.faceCount === 0) {
         if (!faceAbsentSinceRef.current) {
           faceAbsentSinceRef.current = Date.now();
-        } else if (Date.now() - faceAbsentSinceRef.current > 3000) {
+        } else if (Date.now() - faceAbsentSinceRef.current > absenceTimeoutMs) {
           handleViolation({
             type: "FACE_ABSENT",
             timestamp: new Date().toISOString(),
             severity: "MEDIUM",
-            detail: "No face detected for more than 3 seconds",
+            detail: `No face detected for more than ${faceAbsenceTimeoutSec} seconds`,
           });
           faceAbsentSinceRef.current = Date.now(); // Reset cooldown
         }
@@ -144,7 +146,7 @@ export function ProctoringProvider({
     }
 
     animFrameRef.current = requestAnimationFrame(analyzeFrame);
-  }, [config.multiple_face_detection, handleViolation]);
+  }, [config.multiple_face_detection, config.face_absence_timeout, handleViolation]);
 
   // ─── Engine Controls ──────────────────────────────
 

@@ -511,6 +511,7 @@ export interface WebSessionContext {
     duration_minutes: number;
     audio_enabled: boolean;
     noise_sensitivity: number;
+    face_absence_timeout: number;
   };
   deliveryMethod: "WEB" | "DESKTOP";
 }
@@ -601,6 +602,7 @@ export async function getWebSessionContext(
           duration_minutes: config.duration_minutes ?? intData.duration ?? 60,
           audio_enabled: config.audio_enabled ?? false,
           noise_sensitivity: config.noise_sensitivity ?? 0.01,
+          face_absence_timeout: config.face_absence_timeout ?? 3,
         },
         deliveryMethod: intData.delivery_method ?? "DESKTOP",
       },
