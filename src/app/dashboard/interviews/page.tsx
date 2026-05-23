@@ -156,9 +156,19 @@ export default function InterviewsPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-[var(--color-text)] mb-6">
-        My Interviews
-      </h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold text-[var(--color-text)]">
+          My Interviews
+        </h1>
+        <button
+          onClick={() => fetchAllData(true)}
+          disabled={isLoading}
+          className="flex items-center justify-center w-10 h-10 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-secondary)] hover:bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] disabled:opacity-50 transition cursor-pointer shadow-sm"
+          title="Refresh interview list"
+        >
+          <HiOutlineRefresh className={`w-5 h-5 ${isLoading ? "animate-spin" : ""}`} />
+        </button>
+      </div>
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3 mb-6">

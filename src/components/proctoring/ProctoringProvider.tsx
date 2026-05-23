@@ -64,6 +64,12 @@ export function ProctoringProvider({
   const lastCheckRef = useRef<number>(0);
   const faceAbsentSinceRef = useRef<number | null>(null);
 
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const audioAnalyserRef = useRef<AnalyserNode | null>(null);
+  const audioSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const audioIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const lastNoiseTimeRef = useRef<number>(0);
+
   const [isEngineReady, setIsEngineReady] = useState(MediaPipeEngine.isReady());
   const [faceCount, setFaceCount] = useState(1);
   const [tabSwitchCount, setTabSwitchCount] = useState(0);
@@ -167,6 +173,56 @@ export function ProctoringProvider({
         setIsEngineReady(true);
       }
 
+      // Initialize audio levels checking if audio module is enabled
+      const isAudioEnabled = config.active_modules?.includes("audio") && config.audio_enabled;
+      if (stream && isAudioEnabled && stream.getAudioTracks().length > 0) {
+        try {
+          const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+          const ctx = new AudioContextClass();
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 512;
+
+          const source = ctx.createMediaStreamSource(stream);
+          source.connect(analyser);
+
+          audioCtxRef.current = ctx;
+          audioAnalyserRef.current = analyser;
+          audioSourceRef.current = source;
+
+          ctx.resume().catch(() => {});
+
+          const bufferLength = analyser.frequencyBinCount;
+          const dataArray = new Float32Array(bufferLength);
+          const sensitivity = config.noise_sensitivity ?? 0.01;
+
+          audioIntervalRef.current = setInterval(() => {
+            if (!engineRunningRef.current) return;
+            analyser.getFloatTimeDomainData(dataArray);
+
+            let sum = 0;
+            for (let i = 0; i < bufferLength; i++) {
+              sum += dataArray[i] * dataArray[i];
+            }
+            const rms = Math.sqrt(sum / bufferLength);
+
+            if (rms > sensitivity) {
+              const now = Date.now();
+              if (now - lastNoiseTimeRef.current > 5000) {
+                lastNoiseTimeRef.current = now;
+                handleViolation({
+                  type: "NOISE_DETECTED",
+                  timestamp: new Date().toISOString(),
+                  severity: "LOW",
+                  detail: `Ambient audio volume (${rms.toFixed(4)}) exceeded sensitivity threshold (${sensitivity})`,
+                });
+              }
+            }
+          }, 500);
+        } catch (err) {
+          console.error("Failed to initialize Web Audio proctoring:", err);
+        }
+      }
+
       // Attach browser guard
       BrowserGuard.attach({
         tabSwitchTolerance: config.tab_switch_tolerance,
@@ -178,7 +234,16 @@ export function ProctoringProvider({
         await flushRiskEvents(sessionId, violations);
       });
     },
-    [analyzeFrame, config.tab_switch_tolerance, handleViolation, sessionId, setActiveStream, config.active_modules],
+    [
+      analyzeFrame,
+      config.tab_switch_tolerance,
+      handleViolation,
+      sessionId,
+      setActiveStream,
+      config.active_modules,
+      config.audio_enabled,
+      config.noise_sensitivity,
+    ],
   );
 
   const stopEngine = useCallback(() => {
@@ -186,6 +251,21 @@ export function ProctoringProvider({
 
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current);
+    }
+
+    // Stop and clean up audio context & interval
+    if (audioIntervalRef.current) {
+      clearInterval(audioIntervalRef.current);
+      audioIntervalRef.current = null;
+    }
+    try {
+      audioSourceRef.current?.disconnect();
+      audioSourceRef.current = null;
+      audioCtxRef.current?.close();
+      audioCtxRef.current = null;
+      audioAnalyserRef.current = null;
+    } catch (err) {
+      console.error("Error closing AudioContext:", err);
     }
 
     // Stop video stream
@@ -213,6 +293,11 @@ export function ProctoringProvider({
     return () => {
       engineRunningRef.current = false;
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      if (audioIntervalRef.current) clearInterval(audioIntervalRef.current);
+      try {
+        audioSourceRef.current?.disconnect();
+        audioCtxRef.current?.close();
+      } catch (_) {}
       BrowserGuard.detach();
       ViolationBuffer.stop();
     };
@@ -233,21 +318,32 @@ export function ProctoringProvider({
         requestFullscreen: BrowserGuard.requestFullscreen,
       }}
     >
-      {/* Hidden video element for MediaPipe processing */}
-      <video
-        ref={videoRef}
-        playsInline
-        muted
+      {/* Tiny active video wrapper to prevent browser decoding/compositing throttling */}
+      <div
         style={{
           position: "fixed",
-          top: -9999,
-          left: -9999,
-          width: 320,
-          height: 240,
-          opacity: 0,
+          bottom: 0,
+          right: 0,
+          width: "1px",
+          height: "1px",
+          overflow: "hidden",
+          opacity: 0.01,
           pointerEvents: "none",
+          zIndex: -9999,
         }}
-      />
+      >
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+          }}
+        />
+      </div>
       {children}
     </ProctoringContext.Provider>
   );
