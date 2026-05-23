@@ -15,6 +15,7 @@ import {
   HiOutlineDocumentText,
   HiOutlineCheckCircle,
   HiOutlineLockClosed,
+  HiOutlineMicrophone,
 } from "react-icons/hi";
 import toast from "react-hot-toast";
 import {
@@ -75,7 +76,15 @@ function formatTime(seconds: number): string {
 // ─── Webcam Thumbnail ────────────────────────────────
 
 function WebcamThumbnail() {
-  const { faceCount, isEngineReady, activeStream } = useProctoring();
+  const {
+    faceCount,
+    isEngineReady,
+    activeStream,
+    audioLevel,
+    isNoiseDetected,
+    noiseSensitivity,
+    audioEnabled,
+  } = useProctoring();
   const thumbRef = useRef<HTMLVideoElement>(null);
 
   // Mirror the active stream reactively into the visible thumbnail
@@ -105,9 +114,31 @@ function WebcamThumbnail() {
         className="w-full h-full object-cover scale-x-[-1]"
       />
       {isEngineReady && (
-        <div className="absolute bottom-1 left-1 flex items-center gap-1 bg-black/60 rounded-md px-1.5 py-0.5">
+        <div className="absolute bottom-1 left-1 flex items-center gap-1 bg-black/60 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-white/10">
           <HiOutlineEye className={`w-3 h-3 ${faceCount === 1 ? "text-green-400" : "text-red-400"}`} />
           <span className="text-[10px] font-mono text-white">{faceCount}</span>
+        </div>
+      )}
+      {audioEnabled && (
+        <div className="absolute bottom-1 right-1 flex items-center gap-1 bg-black/60 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-white/10">
+          <HiOutlineMicrophone
+            className={`w-3 h-3 transition-colors duration-150 ${
+              isNoiseDetected ? "text-red-400 animate-pulse" : "text-green-400"
+            }`}
+          />
+          <div className="w-8 h-1 bg-white/20 rounded-full overflow-hidden relative">
+            <div
+              className={`h-full transition-all duration-75 ${
+                isNoiseDetected ? "bg-red-500" : "bg-green-400"
+              }`}
+              style={{
+                width: `${Math.min(
+                  100,
+                  audioLevel > 0 ? (audioLevel / noiseSensitivity) * 50 : 0
+                )}%`,
+              }}
+            />
+          </div>
         </div>
       )}
     </div>
@@ -448,6 +479,9 @@ function SessionInner({
     setIsSubmitting(true);
 
     try {
+      // Stop proctoring and wait for the final telemetry flush to complete
+      await proctoring.stopEngine();
+
       const token = await getIdToken();
       if (!token) {
         toast.error("Authentication expired.");
@@ -481,9 +515,6 @@ function SessionInner({
         setIsSubmitting(false);
         return;
       }
-
-      // Stop proctoring
-      proctoring.stopEngine();
 
       // Exit fullscreen
       if (document.fullscreenElement) {
@@ -693,11 +724,51 @@ function SessionInner({
                 </span>
               </div>
               {context.config.active_modules.includes("audio") && (
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-[var(--color-text-secondary)]">Audio Monitor</span>
-                  <span className={`font-medium ${context.config.audio_enabled ? "text-green-500" : "text-[var(--color-text-secondary)]"}`}>
-                    {context.config.audio_enabled ? "Active" : "Disabled"}
-                  </span>
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[var(--color-text-secondary)]">Audio Monitor</span>
+                    <span className={`font-semibold flex items-center gap-1 transition-colors duration-200 ${
+                      proctoring.audioEnabled
+                        ? proctoring.isNoiseDetected
+                          ? "text-red-500 animate-pulse"
+                          : "text-green-500"
+                        : "text-[var(--color-text-secondary)]"
+                    }`}>
+                      {proctoring.audioEnabled
+                        ? proctoring.isNoiseDetected
+                          ? "⚠️ Noise Alert"
+                          : "Active"
+                        : "Disabled"}
+                    </span>
+                  </div>
+                  {proctoring.audioEnabled && (
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-2 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full overflow-hidden relative">
+                        <div
+                          className="absolute top-0 bottom-0 w-0.5 bg-yellow-500/70 z-10"
+                          style={{ left: "50%" }}
+                        />
+                        <div
+                          className={`h-full transition-all duration-75 ${
+                            proctoring.isNoiseDetected
+                              ? "bg-gradient-to-r from-red-500 to-rose-600 shadow-[0_0_8px_rgba(239,68,68,0.5)]"
+                              : "bg-gradient-to-r from-green-500 to-emerald-400"
+                          }`}
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              proctoring.audioLevel > 0
+                                ? (proctoring.audioLevel / proctoring.noiseSensitivity) * 50
+                                : 0
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                      <span className="text-[10px] font-mono text-[var(--color-text-secondary)] w-8 text-right font-bold">
+                        {((proctoring.audioLevel || 0) * 1000).toFixed(0)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -35,8 +35,12 @@ export interface ProctoringState {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   activeStream: MediaStream | null;
   startEngine: (stream: MediaStream | null) => void;
-  stopEngine: () => void;
+  stopEngine: () => Promise<void>;
   requestFullscreen: () => void;
+  audioLevel: number;
+  isNoiseDetected: boolean;
+  noiseSensitivity: number;
+  audioEnabled: boolean;
 }
 
 const ProctoringContext = createContext<ProctoringState | null>(null);
@@ -76,6 +80,8 @@ export function ProctoringProvider({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [violationCount, setViolationCount] = useState(0);
   const [activeStream, setActiveStream] = useState<MediaStream | null>(null);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [isNoiseDetected, setIsNoiseDetected] = useState(false);
 
   const config = sessionContext.config;
   const sessionId = sessionContext.sessionId;
@@ -205,6 +211,10 @@ export function ProctoringProvider({
             }
             const rms = Math.sqrt(sum / bufferLength);
 
+            // Update live monitoring state
+            setAudioLevel(rms);
+            setIsNoiseDetected(rms > sensitivity);
+
             if (rms > sensitivity) {
               const now = Date.now();
               if (now - lastNoiseTimeRef.current > 5000) {
@@ -217,7 +227,7 @@ export function ProctoringProvider({
                 });
               }
             }
-          }, 500);
+          }, 150);
         } catch (err) {
           console.error("Failed to initialize Web Audio proctoring:", err);
         }
@@ -231,7 +241,10 @@ export function ProctoringProvider({
 
       // Start violation buffer auto-flush
       ViolationBuffer.startAutoFlush(async (violations) => {
-        await flushRiskEvents(sessionId, violations);
+        const res = await flushRiskEvents(sessionId, violations);
+        if (!res.success) {
+          throw new Error(res.error || "Failed to flush risk events");
+        }
       });
     },
     [
@@ -246,7 +259,7 @@ export function ProctoringProvider({
     ],
   );
 
-  const stopEngine = useCallback(() => {
+  const stopEngine = useCallback(async () => {
     engineRunningRef.current = false;
 
     if (animFrameRef.current) {
@@ -284,8 +297,12 @@ export function ProctoringProvider({
     // Detach browser guard
     BrowserGuard.detach();
 
-    // Stop and flush remaining violations
-    ViolationBuffer.stop();
+    // Stop and await the flush of remaining violations
+    await ViolationBuffer.stop();
+
+    // Reset audio state variables
+    setAudioLevel(0);
+    setIsNoiseDetected(false);
   }, [activeStream, setActiveStream]);
 
   // Cleanup on unmount
@@ -300,6 +317,8 @@ export function ProctoringProvider({
       } catch (_) {}
       BrowserGuard.detach();
       ViolationBuffer.stop();
+      setAudioLevel(0);
+      setIsNoiseDetected(false);
     };
   }, []);
 
@@ -316,6 +335,10 @@ export function ProctoringProvider({
         startEngine,
         stopEngine,
         requestFullscreen: BrowserGuard.requestFullscreen,
+        audioLevel,
+        isNoiseDetected,
+        noiseSensitivity: config.noise_sensitivity ?? 0.01,
+        audioEnabled: !!(config.active_modules?.includes("audio") && config.audio_enabled),
       }}
     >
       {/* Tiny active video wrapper to prevent browser decoding/compositing throttling */}
