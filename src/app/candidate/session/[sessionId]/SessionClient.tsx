@@ -26,7 +26,8 @@ import {
 import { getIdToken, signOutClient } from "@/lib/firebase-client";
 import {
   ProctoringProvider,
-  useProctoring,
+  useProctoringData,
+  useProctoringActions,
 } from "@/components/proctoring/ProctoringProvider";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -84,7 +85,7 @@ function WebcamThumbnail() {
     isNoiseDetected,
     noiseSensitivity,
     audioEnabled,
-  } = useProctoring();
+  } = useProctoringData();
   const thumbRef = useRef<HTMLVideoElement>(null);
 
   // Mirror the active stream reactively into the visible thumbnail
@@ -197,6 +198,99 @@ function SubmitModal({
   );
 }
 
+// ─── Proctoring Status Panel Component ───────────────
+
+function ProctoringStatusPanel({
+  sessionContext,
+}: {
+  sessionContext: WebSessionContext;
+}) {
+  const proctoring = useProctoringData();
+  const config = sessionContext.config;
+
+  return (
+    <div className="mt-auto pt-4 border-t border-[var(--color-border)]">
+      <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-3">
+        Proctoring
+      </h3>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-[var(--color-text-secondary)]">Face Detection</span>
+          <span className={`font-medium ${
+            proctoring.faceCount === 1 ? "text-green-500" : "text-red-500"
+          }`}>
+            {proctoring.faceCount === 1 ? "OK" : proctoring.faceCount === 0 ? "Missing" : "Multiple"}
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-[var(--color-text-secondary)]">Tab Switches</span>
+          <span className={`font-medium ${
+            proctoring.tabSwitchCount >= config.tab_switch_tolerance
+              ? "text-red-500"
+              : "text-[var(--color-text)]"
+          }`}>
+            {proctoring.tabSwitchCount} / {config.tab_switch_tolerance}
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-[var(--color-text-secondary)]">Fullscreen</span>
+          <span className={`font-medium ${proctoring.isFullscreen ? "text-green-500" : "text-yellow-500"}`}>
+            {proctoring.isFullscreen ? "Active" : "Inactive"}
+          </span>
+        </div>
+        {config.active_modules.includes("audio") && (
+          <div className="space-y-2 pt-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--color-text-secondary)]">Audio Monitor</span>
+              <span className={`font-semibold flex items-center gap-1 transition-colors duration-200 ${
+                proctoring.audioEnabled
+                  ? proctoring.isNoiseDetected
+                    ? "text-red-500 animate-pulse"
+                    : "text-green-500"
+                  : "text-[var(--color-text-secondary)]"
+              }`}>
+                {proctoring.audioEnabled
+                  ? proctoring.isNoiseDetected
+                    ? "⚠️ Noise Alert"
+                    : "Active"
+                  : "Disabled"}
+              </span>
+            </div>
+            {proctoring.audioEnabled && (
+              <div className="flex items-center gap-2">
+                <div className="flex-1 h-2 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full overflow-hidden relative">
+                  <div
+                    className="absolute top-0 bottom-0 w-0.5 bg-yellow-500/70 z-10"
+                    style={{ left: "50%" }}
+                  />
+                  <div
+                    className={`h-full transition-all duration-75 ${
+                      proctoring.isNoiseDetected
+                        ? "bg-gradient-to-r from-red-500 to-rose-600 shadow-[0_0_8px_rgba(239,68,68,0.5)]"
+                        : "bg-gradient-to-r from-green-500 to-emerald-400"
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        proctoring.audioLevel > 0
+                          ? (proctoring.audioLevel / proctoring.noiseSensitivity) * 50
+                          : 0
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <span className="text-[10px] font-mono text-[var(--color-text-secondary)] w-8 text-right font-bold">
+                  {((proctoring.audioLevel || 0) * 1000).toFixed(0)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── Inner Session UI (Needs Proctoring Context) ─────
 
 function SessionInner({
@@ -207,7 +301,7 @@ function SessionInner({
   onSubmitSuccess: () => void;
 }) {
   const router = useRouter();
-  const proctoring = useProctoring();
+  const proctoring = useProctoringActions();
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const hasStartedRef = useRef(false);
@@ -377,7 +471,14 @@ function SessionInner({
     setIsSaving(true);
     activeSavePromiseRef.current = (async () => {
       try {
-        const res = await saveQuestionDraft(context.sessionId, nextQId, nextAns);
+        const res = await saveQuestionDraft(
+          context.orgId,
+          context.jobId,
+          context.interviewId,
+          context.sessionId,
+          nextQId,
+          nextAns,
+        );
         if (!res.success) {
           if (res.error === "SESSION_COMPLETED") {
             toast.error("Session completed or terminated. Input disabled.");
@@ -396,7 +497,7 @@ function SessionInner({
         triggerNextSave();
       }
     })();
-  }, [context.sessionId]);
+  }, [context.orgId, context.jobId, context.interviewId, context.sessionId]);
 
   const flushPendingText = useCallback((qId: string) => {
     if (debouncedTimerRef.current) {
@@ -694,85 +795,7 @@ function SessionInner({
           )}
 
           {/* Proctoring Status */}
-          <div className="mt-auto pt-4 border-t border-[var(--color-border)]">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-3">
-              Proctoring
-            </h3>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[var(--color-text-secondary)]">Face Detection</span>
-                <span className={`font-medium ${
-                  proctoring.faceCount === 1 ? "text-green-500" : "text-red-500"
-                }`}>
-                  {proctoring.faceCount === 1 ? "OK" : proctoring.faceCount === 0 ? "Missing" : "Multiple"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[var(--color-text-secondary)]">Tab Switches</span>
-                <span className={`font-medium ${
-                  proctoring.tabSwitchCount >= context.config.tab_switch_tolerance
-                    ? "text-red-500"
-                    : "text-[var(--color-text)]"
-                }`}>
-                  {proctoring.tabSwitchCount} / {context.config.tab_switch_tolerance}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[var(--color-text-secondary)]">Fullscreen</span>
-                <span className={`font-medium ${proctoring.isFullscreen ? "text-green-500" : "text-yellow-500"}`}>
-                  {proctoring.isFullscreen ? "Active" : "Inactive"}
-                </span>
-              </div>
-              {context.config.active_modules.includes("audio") && (
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[var(--color-text-secondary)]">Audio Monitor</span>
-                    <span className={`font-semibold flex items-center gap-1 transition-colors duration-200 ${
-                      proctoring.audioEnabled
-                        ? proctoring.isNoiseDetected
-                          ? "text-red-500 animate-pulse"
-                          : "text-green-500"
-                        : "text-[var(--color-text-secondary)]"
-                    }`}>
-                      {proctoring.audioEnabled
-                        ? proctoring.isNoiseDetected
-                          ? "⚠️ Noise Alert"
-                          : "Active"
-                        : "Disabled"}
-                    </span>
-                  </div>
-                  {proctoring.audioEnabled && (
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-2 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full overflow-hidden relative">
-                        <div
-                          className="absolute top-0 bottom-0 w-0.5 bg-yellow-500/70 z-10"
-                          style={{ left: "50%" }}
-                        />
-                        <div
-                          className={`h-full transition-all duration-75 ${
-                            proctoring.isNoiseDetected
-                              ? "bg-gradient-to-r from-red-500 to-rose-600 shadow-[0_0_8px_rgba(239,68,68,0.5)]"
-                              : "bg-gradient-to-r from-green-500 to-emerald-400"
-                          }`}
-                          style={{
-                            width: `${Math.min(
-                              100,
-                              proctoring.audioLevel > 0
-                                ? (proctoring.audioLevel / proctoring.noiseSensitivity) * 50
-                                : 0
-                            )}%`,
-                          }}
-                        />
-                      </div>
-                      <span className="text-[10px] font-mono text-[var(--color-text-secondary)] w-8 text-right font-bold">
-                        {((proctoring.audioLevel || 0) * 1000).toFixed(0)}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+          <ProctoringStatusPanel sessionContext={context} />
         </aside>
 
         {/* Workspace (Main Pane + Footer) */}

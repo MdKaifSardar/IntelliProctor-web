@@ -719,6 +719,9 @@ export async function flushRiskEvents(
 }
 
 export async function saveQuestionDraft(
+  orgId: string,
+  jobId: string,
+  interviewId: string,
   sessionId: string,
   questionId: string,
   answer: any,
@@ -731,18 +734,8 @@ export async function saveQuestionDraft(
     const email = userDoc.data()?.email?.toLowerCase();
     if (!email) return { success: false, error: "Not authenticated" };
 
-    // Resolve session path via interview_codes
-    const codeSnap = await adminDb
-      .collection("interview_codes")
-      .where("session_id", "==", sessionId)
-      .limit(1)
-      .get();
-
-    if (codeSnap.empty) return { success: false, error: "Session not found" };
-
-    const codeData = codeSnap.docs[0].data();
     const sessionRef = adminDb.doc(
-      `organizations/${codeData.org_id}/jobs/${codeData.job_id}/interviews/${codeData.interview_id}/sessions/${sessionId}`,
+      `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sessionId}`,
     );
 
     const sessDoc = await sessionRef.get();
