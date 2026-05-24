@@ -4,13 +4,9 @@ import { z } from "zod";
 
 export const SessionStatusSchema = z.enum([
   "INVITED",
-  "UPCOMING",
-  "JOINABLE",
   "IN_PROGRESS",
   "COMPLETED",
   "FLAGGED",
-  "TERMINATED",
-  "MISSED",
 ]);
 export type SessionStatus = z.infer<typeof SessionStatusSchema>;
 

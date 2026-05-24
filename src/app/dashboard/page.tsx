@@ -32,6 +32,7 @@ const statusIcons: Record<string, typeof HiOutlineClock> = {
   INVITED: HiOutlineClock,
   IN_PROGRESS: HiOutlineClipboardCheck,
   SUBMITTED: HiOutlineCheckCircle,
+  COMPLETED: HiOutlineCheckCircle,
   FLAGGED: HiOutlineExclamationCircle,
 };
 
@@ -39,6 +40,7 @@ const statusColors: Record<string, string> = {
   INVITED: "bg-yellow-500/10 text-yellow-500",
   IN_PROGRESS: "bg-blue-500/10 text-blue-500",
   SUBMITTED: "bg-green-500/10 text-green-500",
+  COMPLETED: "bg-green-500/10 text-green-500",
   FLAGGED: "bg-red-500/10 text-red-500",
 };
 
@@ -49,7 +51,7 @@ export default function DashboardHome() {
 
   useEffect(() => {
     (async () => {
-      const res = await listMyInterviews();
+      const res = await listMyInterviews(1, 500);
       if (res.success && res.data) setInterviews(res.data.items);
       setIsLoading(false);
     })();
@@ -59,7 +61,7 @@ export default function DashboardHome() {
     (i) => i.status === "INVITED" || i.status === "IN_PROGRESS",
   );
   const completed = interviews.filter(
-    (i) => i.status === "SUBMITTED" || i.status === "FLAGGED",
+    (i) => i.status === "COMPLETED" || i.status === "SUBMITTED" || i.status === "FLAGGED",
   );
 
   if (isLoading) {
