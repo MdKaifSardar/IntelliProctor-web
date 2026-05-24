@@ -24,6 +24,7 @@ import {
   saveQuestionDraft,
 } from "@/lib/actions/session/actions";
 import { getIdToken, signOutClient } from "@/lib/firebase-client";
+import { loginUser } from "@/lib/actions/auth/actions";
 import {
   ProctoringProvider,
   useProctoringData,
@@ -329,6 +330,17 @@ function SessionInner({
           throw new Error("Authentication expired. Please log in again.");
         }
 
+        // Retrieve preflight results from sessionStorage to pass to start API
+        let preflightPayload = null;
+        if (typeof window !== "undefined") {
+          const stored = sessionStorage.getItem(`preflight_results_${context.sessionId}`);
+          if (stored) {
+            try {
+              preflightPayload = JSON.parse(stored);
+            } catch (_) {}
+          }
+        }
+
         const res = await fetch("/api/interviews/start", {
           method: "POST",
           headers: {
@@ -341,6 +353,7 @@ function SessionInner({
             interviewId: context.interviewId,
             sessionId: context.sessionId,
             client: "WEB",
+            preflight: preflightPayload,
           }),
         });
 
@@ -358,9 +371,10 @@ function SessionInner({
         setStartedAt(data.started_at);
         setIsStarting(false);
 
-        // Clean up preflight sessionStorage flag
+        // Clean up preflight sessionStorage flags
         if (typeof window !== "undefined") {
           sessionStorage.removeItem(`preflight_passed_${context.sessionId}`);
+          sessionStorage.removeItem(`preflight_results_${context.sessionId}`);
         }
 
         // Initialize proctoring engine with required media devices
@@ -1089,8 +1103,24 @@ export default function SessionClient({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const res = await getWebSessionContext(sessionId);
+      let res = await getWebSessionContext(sessionId);
       if (cancelled) return;
+
+      if (!res.success || !res.data) {
+        if (res.error === "AUTH_REQUIRED") {
+          // Attempt silent session recovery
+          console.log("[Session] Auth required, attempting silent cookie recovery...");
+          const token = await getIdToken();
+          if (token) {
+            const loginRes = await loginUser(token);
+            if (loginRes.success) {
+              console.log("[Session] Silent cookie recovery succeeded, retrying context load...");
+              res = await getWebSessionContext(sessionId);
+              if (cancelled) return;
+            }
+          }
+        }
+      }
 
       if (!res.success || !res.data) {
         if (res.error === "AUTH_REQUIRED") {

@@ -14,7 +14,8 @@ import {
   HiOutlineLockClosed,
 } from "react-icons/hi";
 import toast from "react-hot-toast";
-import { signOutClient } from "@/lib/firebase-client";
+import { getIdToken, signOutClient } from "@/lib/firebase-client";
+import { loginUser } from "@/lib/actions/auth/actions";
 import {
   getWebSessionContext,
   updatePreflightStatus,
@@ -134,8 +135,24 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const res = await getWebSessionContext(sessionId);
+      let res = await getWebSessionContext(sessionId);
       if (cancelled) return;
+
+      if (!res.success || !res.data) {
+        if (res.error === "AUTH_REQUIRED") {
+          // Attempt silent session recovery
+          console.log("[Preflight] Auth required, attempting silent cookie recovery...");
+          const token = await getIdToken();
+          if (token) {
+            const loginRes = await loginUser(token);
+            if (loginRes.success) {
+              console.log("[Preflight] Silent cookie recovery succeeded, retrying context load...");
+              res = await getWebSessionContext(sessionId);
+              if (cancelled) return;
+            }
+          }
+        }
+      }
 
       if (!res.success || !res.data) {
         if (res.error === "AUTH_REQUIRED") {
@@ -278,12 +295,14 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
     setIsStarting(true);
 
     // Persist only the active preflight checks in one atomic write
-    console.log("[Preflight] Saving preflight status...");
-    const res = await updatePreflightStatus(sessionId, {
+    const preflightData = {
       camera: isCameraRequired ? (cameraStatus === "granted") : false,
       microphone: isMicRequired ? (micStatus === "granted") : false,
-      calibration_completed: isAIRequired ? (modelStatus === "ready") : false,
-    });
+      calibration_completed: isAIRequired ? (modelStatus === "ready" || modelStatus === "error") : false,
+    };
+
+    console.log("[Preflight] Saving preflight status...");
+    const res = await updatePreflightStatus(sessionId, preflightData);
 
     if (!res.success) {
       toast.error("Failed to save preflight status. Please try again.");
@@ -292,8 +311,9 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
     }
     console.log("[Preflight] Preflight status saved, navigating to session...");
 
-    // Set client-side session storage flag to bypass Next.js layout cache loop
+    // Set client-side session storage flags to bypass Next.js layout cache loop and sync preflight to start API
     sessionStorage.setItem(`preflight_passed_${sessionId}`, "true");
+    sessionStorage.setItem(`preflight_results_${sessionId}`, JSON.stringify(preflightData));
 
     // Release preflight streams before navigating (prevents hardware lock)
     cameraStream?.getTracks().forEach((t) => t.stop());
