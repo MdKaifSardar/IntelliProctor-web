@@ -14,6 +14,7 @@ import {
   useState,
   useCallback,
   useEffect,
+  useMemo,
   type ReactNode,
 } from "react";
 import * as MediaPipeEngine from "@/lib/proctoring/MediaPipeEngine";
@@ -26,7 +27,7 @@ import type { Violation } from "@/lib/proctoring/ViolationBuffer";
 
 // ─── Context Types ───────────────────────────────────
 
-export interface ProctoringState {
+export interface ProctoringDataState {
   isEngineReady: boolean;
   faceCount: number;
   tabSwitchCount: number;
@@ -34,21 +35,37 @@ export interface ProctoringState {
   violationCount: number;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   activeStream: MediaStream | null;
-  startEngine: (stream: MediaStream | null) => void;
-  stopEngine: () => Promise<void>;
-  requestFullscreen: () => void;
   audioLevel: number;
   isNoiseDetected: boolean;
   noiseSensitivity: number;
   audioEnabled: boolean;
 }
 
-const ProctoringContext = createContext<ProctoringState | null>(null);
+export interface ProctoringActionsState {
+  startEngine: (stream: MediaStream | null) => void;
+  stopEngine: () => Promise<void>;
+  requestFullscreen: () => void;
+}
+
+const ProctoringDataContext = createContext<ProctoringDataState | null>(null);
+const ProctoringActionsContext = createContext<ProctoringActionsState | null>(null);
+
+export function useProctoringData() {
+  const ctx = useContext(ProctoringDataContext);
+  if (!ctx) throw new Error("useProctoringData must be used within ProctoringProvider");
+  return ctx;
+}
+
+export function useProctoringActions() {
+  const ctx = useContext(ProctoringActionsContext);
+  if (!ctx) throw new Error("useProctoringActions must be used within ProctoringProvider");
+  return ctx;
+}
 
 export function useProctoring() {
-  const ctx = useContext(ProctoringContext);
-  if (!ctx) throw new Error("useProctoring must be used within ProctoringProvider");
-  return ctx;
+  const data = useProctoringData();
+  const actions = useProctoringActions();
+  return { ...data, ...actions };
 }
 
 // ─── Provider ────────────────────────────────────────
@@ -324,52 +341,57 @@ export function ProctoringProvider({
     };
   }, []);
 
+  const actionsValue = useMemo(() => ({
+    startEngine,
+    stopEngine,
+    requestFullscreen: BrowserGuard.requestFullscreen,
+  }), [startEngine, stopEngine]);
+
   return (
-    <ProctoringContext.Provider
-      value={{
-        isEngineReady,
-        faceCount,
-        tabSwitchCount,
-        isFullscreen,
-        violationCount,
-        videoRef,
-        activeStream,
-        startEngine,
-        stopEngine,
-        requestFullscreen: BrowserGuard.requestFullscreen,
-        audioLevel,
-        isNoiseDetected,
-        noiseSensitivity: config.noise_sensitivity ?? 0.01,
-        audioEnabled: !!(config.active_modules?.includes("audio") && config.audio_enabled),
-      }}
-    >
-      {/* Tiny active video wrapper to prevent browser decoding/compositing throttling */}
-      <div
-        style={{
-          position: "fixed",
-          bottom: 0,
-          right: 0,
-          width: "1px",
-          height: "1px",
-          overflow: "hidden",
-          opacity: 0.01,
-          pointerEvents: "none",
-          zIndex: -9999,
+    <ProctoringActionsContext.Provider value={actionsValue}>
+      <ProctoringDataContext.Provider
+        value={{
+          isEngineReady,
+          faceCount,
+          tabSwitchCount,
+          isFullscreen,
+          violationCount,
+          videoRef,
+          activeStream,
+          audioLevel,
+          isNoiseDetected,
+          noiseSensitivity: config.noise_sensitivity ?? 0.01,
+          audioEnabled: !!(config.active_modules?.includes("audio") && config.audio_enabled),
         }}
       >
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
+        {/* Tiny active video wrapper to prevent browser decoding/compositing throttling */}
+        <div
           style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
+            position: "fixed",
+            bottom: 0,
+            right: 0,
+            width: "1px",
+            height: "1px",
+            overflow: "hidden",
+            opacity: 0.01,
+            pointerEvents: "none",
+            zIndex: -9999,
           }}
-        />
-      </div>
-      {children}
-    </ProctoringContext.Provider>
+        >
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+            }}
+          />
+        </div>
+        {children}
+      </ProctoringDataContext.Provider>
+    </ProctoringActionsContext.Provider>
   );
 }
