@@ -36,7 +36,7 @@ import { cache } from "react";
 const getCachedCurrentUser = cache(async (sessionCookie: string | undefined) => {
   if (!sessionCookie) return null;
   try {
-    const decoded = await adminAuth.verifySessionCookie(sessionCookie, true);
+    const decoded = await adminAuth.verifySessionCookie(sessionCookie, false);
     return { uid: decoded.uid, email: decoded.email ?? "" };
   } catch {
     return null;

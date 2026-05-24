@@ -31,8 +31,8 @@ export async function POST(req: Request) {
     }
 
     // 2. Parse Payload
-    const body = (await req.json()) as StartPayload & { client?: string };
-    const { orgId, jobId, interviewId, sessionId, client } = body;
+    const body = (await req.json()) as StartPayload & { client?: string; preflight?: any };
+    const { orgId, jobId, interviewId, sessionId, client, preflight: preflightPayload } = body;
 
     if (!orgId || !jobId || !interviewId || !sessionId) {
       return NextResponse.json(
@@ -86,7 +86,10 @@ export async function POST(req: Request) {
     // 4a. Cross-verify Pre-flight Requirements against Config
     const config = interviewData.config || {};
     const activeModules = config.active_modules || [];
-    const preflight = sessionData.preflight || {};
+    const preflight = {
+      ...(sessionData.preflight || {}),
+      ...(preflightPayload || {}),
+    };
     const missingRequirements: string[] = [];
 
     // Camera & Calibration logic
@@ -200,13 +203,28 @@ export async function POST(req: Request) {
       }
     }
 
-    // 7. Atomically start the session
+    // 7. Atomically start the session and ensure preflight is written
     const serverNow = new Date();
-    await sessionRef.update({
+    const updateData: Record<string, any> = {
       status: "IN_PROGRESS",
       started_at: FieldValue.serverTimestamp(),
       updated_at: FieldValue.serverTimestamp(),
-    });
+    };
+
+    // If preflight payload is provided, persist it atomically to guard against replication lag
+    if (preflightPayload) {
+      if (preflightPayload.camera !== undefined) {
+        updateData["preflight.camera"] = preflightPayload.camera;
+      }
+      if (preflightPayload.microphone !== undefined) {
+        updateData["preflight.microphone"] = preflightPayload.microphone;
+      }
+      if (preflightPayload.calibration_completed !== undefined) {
+        updateData["preflight.calibration_completed"] = preflightPayload.calibration_completed;
+      }
+    }
+
+    await sessionRef.update(updateData);
 
     try {
       // @ts-ignore - Environment type mismatch for revalidateTag
