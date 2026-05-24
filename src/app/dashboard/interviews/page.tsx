@@ -38,6 +38,7 @@ const statusColors: Record<string, string> = {
   INVITED: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
   IN_PROGRESS: "bg-blue-500/10 text-blue-500 border-blue-500/20",
   SUBMITTED: "bg-green-500/10 text-green-500 border-green-500/20",
+  COMPLETED: "bg-green-500/10 text-green-500 border-green-500/20",
   FLAGGED: "bg-red-500/10 text-red-500 border-red-500/20",
 };
 
@@ -194,6 +195,7 @@ export default function InterviewsPage() {
           <option value="INVITED">Invited</option>
           <option value="IN_PROGRESS">In Progress</option>
           <option value="SUBMITTED">Submitted</option>
+          <option value="COMPLETED">Completed</option>
           <option value="FLAGGED">Flagged</option>
         </select>
 
