@@ -11,6 +11,8 @@ let _instance: MediaPipeEngineInstance | null = null;
 interface DetectionResult {
   faceCount: number;
   timestamp: number;
+  yaw?: number;
+  pitch?: number;
 }
 
 interface MediaPipeEngineInstance {
@@ -69,7 +71,7 @@ async function _doInit(): Promise<void> {
       runningMode: "VIDEO" as const,
       numFaces: 3,
       outputFaceBlendshapes: false,
-      outputFacialTransformationMatrixes: false,
+      outputFacialTransformationMatrixes: true,
     };
 
     let landmarker: Awaited<ReturnType<typeof FaceLandmarker.createFromOptions>>;
@@ -92,8 +94,28 @@ async function _doInit(): Promise<void> {
       detectFaces: (video: HTMLVideoElement, timestamp: number): DetectionResult => {
         try {
           const result = landmarker.detectForVideo(video, timestamp);
+          const faceCount = result.faceLandmarks?.length ?? 0;
+          
+          if (faceCount > 0 && result.facialTransformationMatrixes && result.facialTransformationMatrixes.length > 0) {
+            const m = result.facialTransformationMatrixes[0].data; // Float32Array (16) column-major
+            
+            const r20 = m[2];
+            const r21 = m[6];
+            const r22 = m[10];
+
+            const pitch = Math.asin(-r21);
+            const yaw = Math.atan2(r20, r22);
+
+            return {
+              faceCount,
+              timestamp,
+              yaw,
+              pitch,
+            };
+          }
+          
           return {
-            faceCount: result.faceLandmarks?.length ?? 0,
+            faceCount,
             timestamp,
           };
         } catch {

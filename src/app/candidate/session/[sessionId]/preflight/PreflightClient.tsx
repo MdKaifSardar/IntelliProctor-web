@@ -70,6 +70,8 @@ function useAudioLevel(stream: MediaStream | null) {
 function useFaceDetectionPreview(
   videoEl: HTMLVideoElement | null,
   isModelReady: boolean,
+  isCalibrating?: boolean,
+  onCalibrationFrame?: (result: any) => void,
 ) {
   const [faceCount, setFaceCount] = useState(0);
   const rafRef = useRef<number>(0);
@@ -80,17 +82,21 @@ function useFaceDetectionPreview(
 
     const tick = () => {
       const now = performance.now();
-      if (videoEl.readyState >= 2 && now - lastCheckRef.current > 300) {
+      const throttleMs = isCalibrating ? 100 : 300;
+      if (videoEl.readyState >= 2 && now - lastCheckRef.current > throttleMs) {
         lastCheckRef.current = now;
         const result = MediaPipeEngine.detectFaces(videoEl, now);
         setFaceCount(result.faceCount);
+        if (isCalibrating && onCalibrationFrame) {
+          onCalibrationFrame(result);
+        }
       }
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
 
     return () => cancelAnimationFrame(rafRef.current);
-  }, [videoEl, isModelReady]);
+  }, [videoEl, isModelReady, isCalibrating, onCalibrationFrame]);
 
   return faceCount;
 }
@@ -112,12 +118,81 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
   const [micStream, setMicStream] = useState<MediaStream | null>(null);
   const [isStarting, setIsStarting] = useState(false);
 
+  // Gaze Calibration States
+  const [isGazeCalibrated, setIsGazeCalibrated] = useState(false);
+  const [gazeCalibrating, setGazeCalibrating] = useState(false);
+  const [calibProgress, setCalibProgress] = useState(0);
+  const [calibWarning, setCalibWarning] = useState<string | null>(null);
+
+  // Gaze Calibration References
+  const calibFrames = useRef(0);
+  const calibAccumYaw = useRef(0);
+  const calibAccumPitch = useRef(0);
+
+  const startCalibration = useCallback(() => {
+    calibFrames.current = 0;
+    calibAccumYaw.current = 0;
+    calibAccumPitch.current = 0;
+    setCalibProgress(0);
+    setCalibWarning(null);
+    setIsGazeCalibrated(false);
+    setGazeCalibrating(true);
+  }, []);
+
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
   const audioLevel = useAudioLevel(micStream);
+
+  const onCalibrationFrame = useCallback((result: any) => {
+    if (result.faceCount === 0) {
+      setCalibWarning("Face not detected. Look at the screen.");
+      return;
+    }
+    if (result.faceCount > 1) {
+      setCalibWarning("Multiple faces detected.");
+      return;
+    }
+
+    const rawYaw = result.yaw ? (result.yaw * 2) / Math.PI : 0;
+    const rawPitch = result.pitch ? (result.pitch * 2) / Math.PI : 0;
+
+    const degYaw = Math.abs(rawYaw * 90);
+    const degPitch = Math.abs(rawPitch * 90);
+    const offsetLimit = 20.0;
+
+    if (degYaw > offsetLimit || degPitch > offsetLimit) {
+      setCalibWarning("Look Straight to Continue!");
+    } else {
+      setCalibWarning(null);
+      calibAccumYaw.current += rawYaw;
+      calibAccumPitch.current += rawPitch;
+      calibFrames.current += 1;
+
+      const progress = Math.min(1.0, calibFrames.current / 40);
+      setCalibProgress(progress);
+
+      if (calibFrames.current >= 40) {
+        setGazeCalibrating(false);
+        setIsGazeCalibrated(true);
+        toast.success("Calibration complete!");
+
+        const baselineYaw = calibAccumYaw.current / 40;
+        const baselinePitch = calibAccumPitch.current / 40;
+        try {
+          sessionStorage.setItem(
+            `gaze_calibration_${sessionId}`,
+            JSON.stringify({ baselineYaw, baselinePitch })
+          );
+        } catch (_) {}
+      }
+    }
+  }, [sessionId]);
+
   const faceCount = useFaceDetectionPreview(
     videoElement,
     modelStatus === "ready",
+    gazeCalibrating,
+    onCalibrationFrame,
   );
 
   // ─── Sync camera stream to video element (after React renders it) ───
@@ -280,14 +355,16 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
   // ─── Start Interview ──────────────────────────────
 
   const activeModules = context?.config?.active_modules || [];
-  const isCameraRequired = activeModules.includes("face") || activeModules.includes("object");
+  const isCameraRequired = activeModules.includes("face") || activeModules.includes("object") || activeModules.includes("gaze");
   const isMicRequired = activeModules.includes("audio");
-  const isAIRequired = activeModules.includes("face");
+  const isAIRequired = activeModules.includes("face") || activeModules.includes("gaze");
+  const isGazeRequired = activeModules.includes("gaze");
 
   const allChecksPass =
     (!isCameraRequired || cameraStatus === "granted") &&
     (!isMicRequired || micStatus === "granted") &&
-    (!isAIRequired || modelStatus === "ready" || modelStatus === "error");
+    (!isAIRequired || modelStatus === "ready" || modelStatus === "error") &&
+    (!isGazeRequired || isGazeCalibrated || modelStatus === "error");
 
   const handleStartInterview = async () => {
     if (!allChecksPass || !context) return;
@@ -298,7 +375,7 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
     const preflightData = {
       camera: isCameraRequired ? (cameraStatus === "granted") : false,
       microphone: isMicRequired ? (micStatus === "granted") : false,
-      calibration_completed: isAIRequired ? (modelStatus === "ready" || modelStatus === "error") : false,
+      calibration_completed: isAIRequired ? (modelStatus === "ready" || modelStatus === "error") && (!isGazeRequired || isGazeCalibrated || modelStatus === "error") : false,
     };
 
     console.log("[Preflight] Saving preflight status...");
@@ -470,6 +547,37 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
                             {faceCount === 1 ? "Face Detected" : faceCount === 0 ? "No Face" : `${faceCount} Faces`}
                           </div>
                         )}
+
+                        {/* Calibration Overlay */}
+                        {gazeCalibrating && (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 backdrop-blur-[2px] transition-all">
+                            {/* Outer pulsing ring */}
+                            <div className="relative w-16 h-16 flex items-center justify-center">
+                              <div className="absolute inset-0 rounded-full border-4 border-indigo-500 animate-ping opacity-75" />
+                              {/* Inner target circle */}
+                              <div className="w-8 h-8 rounded-full bg-indigo-500 border-2 border-white flex items-center justify-center shadow-lg">
+                                <div className="w-2.5 h-2.5 rounded-full bg-white animate-pulse" />
+                              </div>
+                            </div>
+                            
+                            <p className="text-white font-semibold text-sm mt-4 animate-pulse">
+                              Look directly at the dot
+                            </p>
+                            
+                            {calibWarning ? (
+                              <p className="text-yellow-400 text-xs font-medium mt-1.5 bg-yellow-950/80 px-2.5 py-1 rounded border border-yellow-800/50 animate-bounce">
+                                ⚠️ {calibWarning}
+                              </p>
+                            ) : (
+                              <div className="w-32 bg-white/20 h-1.5 rounded-full mt-2.5 overflow-hidden">
+                                <div 
+                                  className="bg-indigo-500 h-full rounded-full transition-all duration-75"
+                                  style={{ width: `${calibProgress * 100}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </>
                     ) : (
                       <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
@@ -493,6 +601,35 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
                         <><HiOutlineVideoCamera className="w-4 h-4" /> Enable Camera</>
                       )}
                     </button>
+                  )}
+
+                  {cameraStatus === "granted" && isGazeRequired && modelStatus === "ready" && (
+                    <div className="mt-2">
+                      {gazeCalibrating ? (
+                        <div className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] font-medium text-sm">
+                          <span className="w-4 h-4 border-2 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
+                          Calibrating Gaze... ({Math.round(calibProgress * 100)}%)
+                        </div>
+                      ) : isGazeCalibrated ? (
+                        <div className="flex items-center gap-2 text-green-500 text-sm font-medium bg-green-500/10 px-3 py-2.5 rounded-xl border border-green-500/20 justify-center">
+                          <HiOutlineShieldCheck className="w-5 h-5 flex-shrink-0" />
+                          <span>Gaze calibrated</span>
+                          <button
+                            onClick={startCalibration}
+                            className="ml-auto flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300 font-medium px-2 py-1 rounded bg-indigo-500/10 hover:bg-indigo-500/20 transition border border-indigo-500/20"
+                          >
+                            <HiOutlineRefresh className="w-3 h-3" /> Recalibrate
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={startCalibration}
+                          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition"
+                        >
+                          <HiOutlineEye className="w-4 h-4" /> Start Gaze Calibration
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -641,10 +778,12 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
                 </>
               )}
             </button>
-            {!allChecksPass && (
+             {!allChecksPass && (
               <p className="text-xs text-center text-[var(--color-text-secondary)] mt-3">
                 {(isCameraRequired && cameraStatus !== "granted") || (isMicRequired && micStatus !== "granted")
                   ? `Please enable the required ${isCameraRequired && cameraStatus !== "granted" ? "camera" : ""}${isCameraRequired && cameraStatus !== "granted" && isMicRequired && micStatus !== "granted" ? " and " : ""}${isMicRequired && micStatus !== "granted" ? "microphone" : ""} to proceed`
+                  : isGazeRequired && !isGazeCalibrated && modelStatus === "ready"
+                  ? "Please complete the gaze calibration step above to proceed"
                   : "Waiting for AI model to finish loading..."}
               </p>
             )}

@@ -39,12 +39,22 @@ export interface ProctoringDataState {
   isNoiseDetected: boolean;
   noiseSensitivity: number;
   audioEnabled: boolean;
+  isCalibrated: boolean;
+  isCalibrating: boolean;
+  calibrationProgress: number;
+  calibrationWarning: string | null;
+  yaw: number;
+  pitch: number;
+  isGazeViolated: boolean;
 }
 
 export interface ProctoringActionsState {
   startEngine: (stream: MediaStream | null) => void;
   stopEngine: () => Promise<void>;
   requestFullscreen: () => void;
+  startCalibration: () => void;
+  stopCalibration: () => void;
+  resetCalibration: () => void;
 }
 
 const ProctoringDataContext = createContext<ProctoringDataState | null>(null);
@@ -100,6 +110,26 @@ export function ProctoringProvider({
   const [audioLevel, setAudioLevel] = useState(0);
   const [isNoiseDetected, setIsNoiseDetected] = useState(false);
 
+  // Gaze States
+  const [isCalibrated, setIsCalibrated] = useState(false);
+  const [isCalibrating, setIsCalibrating] = useState(false);
+  const [calibrationProgress, setCalibrationProgress] = useState(0);
+  const [calibrationWarning, setCalibrationWarning] = useState<string | null>(null);
+  const [yaw, setYaw] = useState(0);
+  const [pitch, setPitch] = useState(0);
+  const [isGazeViolated, setIsGazeViolated] = useState(false);
+
+  // Gaze References (High-Performance math & counters)
+  const baselineYawRef = useRef(0);
+  const baselinePitchRef = useRef(0);
+  const accumYawRef = useRef(0);
+  const accumPitchRef = useRef(0);
+  const calibFramesCountRef = useRef(0);
+  const gazeViolatedRef = useRef(false);
+  const gazeViolationCounterRef = useRef(0);
+  const pitchViolationCounterRef = useRef(0);
+  const lastGazeCheckRef = useRef(0);
+
   const config = sessionContext.config;
   const sessionId = sessionContext.sessionId;
 
@@ -126,16 +156,26 @@ export function ProctoringProvider({
     const video = videoRef.current;
     const now = performance.now();
 
-    // Throttle to ~4fps (every 250ms)
+    // Throttle to ~4fps (every 250ms) for standard face count tracking
     if (video && video.readyState >= 2 && now - lastCheckRef.current > 250) {
       lastCheckRef.current = now;
       const result = MediaPipeEngine.detectFaces(video, now);
       setFaceCount(result.faceCount);
 
-      // Face absence tracking (dynamic grace window from config)
+      const isGazeEnabled = config.active_modules?.includes("gaze");
+
+      // ─── Face Absence & Multiple Face Checks ───
       const faceAbsenceTimeoutSec = config.face_absence_timeout ?? 3;
       const absenceTimeoutMs = faceAbsenceTimeoutSec * 1000;
       if (result.faceCount === 0) {
+        // Reset gaze violation states if face is missing
+        gazeViolationCounterRef.current = 0;
+        pitchViolationCounterRef.current = 0;
+        if (gazeViolatedRef.current) {
+          gazeViolatedRef.current = false;
+          setIsGazeViolated(false);
+        }
+
         if (!faceAbsentSinceRef.current) {
           faceAbsentSinceRef.current = Date.now();
         } else if (Date.now() - faceAbsentSinceRef.current > absenceTimeoutMs) {
@@ -147,23 +187,152 @@ export function ProctoringProvider({
           });
           faceAbsentSinceRef.current = Date.now(); // Reset cooldown
         }
+
+        // If calibrating: show feedback
+        if (isCalibrating) {
+          setCalibrationWarning("Face not detected. Look at the screen.");
+        }
       } else {
         faceAbsentSinceRef.current = null;
       }
 
-      // Multiple face detection
-      if (result.faceCount > 1 && config.multiple_face_detection) {
-        handleViolation({
-          type: "MULTIPLE_FACES",
-          timestamp: new Date().toISOString(),
-          severity: "HIGH",
-          detail: `${result.faceCount} faces detected in frame`,
-        });
+      if (result.faceCount > 1) {
+        if (config.multiple_face_detection) {
+          handleViolation({
+            type: "MULTIPLE_FACES",
+            timestamp: new Date().toISOString(),
+            severity: "HIGH",
+            detail: `${result.faceCount} faces detected in frame`,
+          });
+        }
+        if (isCalibrating) {
+          setCalibrationWarning("Multiple faces detected.");
+        }
+      }
+
+      // ─── Gaze Calibration & Tracking Loop (FaceCount === 1) ───
+      if (result.faceCount === 1) {
+        // Convert radians rotation to normalized (-1.0 to 1.0) units like backend Python (fractions of 90 degrees)
+        const rawYaw = result.yaw ? (result.yaw * 2) / Math.PI : 0;
+        const rawPitch = result.pitch ? (result.pitch * 2) / Math.PI : 0;
+
+        setYaw(rawYaw);
+        setPitch(rawPitch);
+
+        // A. Calibration Phase
+        if (isCalibrating) {
+          const degYaw = Math.abs(rawYaw * 90);
+          const degPitch = Math.abs(rawPitch * 90);
+          const offsetLimit = 20.0; // Max allowed degrees from screen center during calibration
+
+          if (degYaw > offsetLimit || degPitch > offsetLimit) {
+            setCalibrationWarning("Look Straight to Continue!");
+          } else {
+            setCalibrationWarning(null);
+            accumYawRef.current += rawYaw;
+            accumPitchRef.current += rawPitch;
+            calibFramesCountRef.current += 1;
+
+            const progress = Math.min(1.0, calibFramesCountRef.current / 60);
+            setCalibrationProgress(progress);
+
+            if (calibFramesCountRef.current >= 60) {
+              baselineYawRef.current = accumYawRef.current / 60;
+              baselinePitchRef.current = accumPitchRef.current / 60;
+              setIsCalibrated(true);
+              setIsCalibrating(false);
+              setCalibrationWarning(null);
+
+              try {
+                sessionStorage.setItem(
+                  `gaze_calibration_${sessionId}`,
+                  JSON.stringify({
+                    baselineYaw: baselineYawRef.current,
+                    baselinePitch: baselinePitchRef.current,
+                  })
+                );
+              } catch (_) {}
+            }
+          }
+        }
+
+        // B. Active Tracking Phase
+        if (isCalibrated && isGazeEnabled && !isCalibrating && now - lastGazeCheckRef.current > 200) {
+          lastGazeCheckRef.current = now;
+
+          const calibratedYaw = rawYaw - baselineYawRef.current;
+          const calibratedPitch = rawPitch - baselinePitchRef.current;
+
+          const sens = config.gaze_sensitivity ?? 0.5;
+          const threshold = 35.0 * (1.1 - sens); // Scale to degrees (e.g. 21 deg at 0.5 sensitivity)
+          const yawThreshold = threshold / 90.0;
+          const pitchThresholdUp = threshold / 90.0;
+          const pitchThresholdDown = (threshold * 0.75) / 90.0;
+
+          const isLookingAway = Math.abs(calibratedYaw) > yawThreshold;
+          const isPitchViolation =
+            calibratedPitch < -pitchThresholdUp || calibratedPitch > pitchThresholdDown;
+
+          // Yaw Violation Check (Left/Right)
+          if (isLookingAway) {
+            gazeViolationCounterRef.current += 1;
+            if (gazeViolationCounterRef.current > 3) {
+              if (!gazeViolatedRef.current) {
+                gazeViolatedRef.current = true;
+                setIsGazeViolated(true);
+                handleViolation({
+                  type: "LOOKING_AWAY",
+                  timestamp: new Date().toISOString(),
+                  severity: "LOW",
+                  detail: `Extensive looking away (yaw: ${calibratedYaw.toFixed(2)})`,
+                });
+              }
+            }
+          } else {
+            gazeViolationCounterRef.current = 0;
+          }
+
+          // Pitch Violation Check (Up/Down)
+          if (isPitchViolation) {
+            pitchViolationCounterRef.current += 1;
+            if (pitchViolationCounterRef.current > 3) {
+              if (!gazeViolatedRef.current) {
+                gazeViolatedRef.current = true;
+                setIsGazeViolated(true);
+                handleViolation({
+                  type: "PITCH_VIOLATION",
+                  timestamp: new Date().toISOString(),
+                  severity: "MEDIUM",
+                  detail: `Looking Up/Down detected (pitch: ${calibratedPitch.toFixed(2)})`,
+                });
+              }
+            }
+          } else {
+            pitchViolationCounterRef.current = 0;
+          }
+
+          // Reset flag when candidate looks back at screen
+          if (!isLookingAway && !isPitchViolation) {
+            if (gazeViolatedRef.current) {
+              gazeViolatedRef.current = false;
+              setIsGazeViolated(false);
+            }
+          }
+        }
       }
     }
 
     animFrameRef.current = requestAnimationFrame(analyzeFrame);
-  }, [config.multiple_face_detection, config.face_absence_timeout, handleViolation]);
+  }, [
+    config.multiple_face_detection,
+    config.face_absence_timeout,
+    config.active_modules,
+    config.gaze_sensitivity,
+    isCalibrating,
+    isCalibrated,
+    sessionId,
+    handleViolation,
+  ]);
 
   // ─── Engine Controls ──────────────────────────────
 
@@ -178,7 +347,22 @@ export function ProctoringProvider({
       setActiveStream(stream);
       engineRunningRef.current = true;
 
-      const isFaceEnabled = config.active_modules?.includes("face");
+      // Load saved calibration offsets if available
+      try {
+        const saved = sessionStorage.getItem(`gaze_calibration_${sessionId}`);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          baselineYawRef.current = parsed.baselineYaw ?? 0;
+          baselinePitchRef.current = parsed.baselinePitch ?? 0;
+          setIsCalibrated(true);
+        } else {
+          setIsCalibrated(false);
+        }
+      } catch (_) {
+        setIsCalibrated(false);
+      }
+
+      const isFaceEnabled = config.active_modules?.includes("face") || config.active_modules?.includes("gaze");
 
       // Initialize MediaPipe if not already ready (should be warm from preflight) and face module is enabled
       if (stream && isFaceEnabled) {
@@ -324,6 +508,47 @@ export function ProctoringProvider({
     setIsNoiseDetected(false);
   }, [activeStream, setActiveStream]);
 
+  const startCalibration = useCallback(() => {
+    setIsCalibrating(true);
+    setIsCalibrated(false);
+    setCalibrationProgress(0);
+    setCalibrationWarning(null);
+    accumYawRef.current = 0;
+    accumPitchRef.current = 0;
+    calibFramesCountRef.current = 0;
+  }, []);
+
+  const stopCalibration = useCallback(() => {
+    setIsCalibrating(false);
+    setCalibrationProgress(0);
+    setCalibrationWarning(null);
+  }, []);
+
+  const resetCalibration = useCallback(() => {
+    setIsCalibrating(false);
+    setIsCalibrated(false);
+    setCalibrationProgress(0);
+    setCalibrationWarning(null);
+    baselineYawRef.current = 0;
+    baselinePitchRef.current = 0;
+    try {
+      sessionStorage.removeItem(`gaze_calibration_${sessionId}`);
+    } catch (_) {}
+  }, [sessionId]);
+
+  // Tab switching / visibility detection during calibration
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden" && isCalibrating) {
+        stopCalibration();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [isCalibrating, stopCalibration]);
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
@@ -345,7 +570,10 @@ export function ProctoringProvider({
     startEngine,
     stopEngine,
     requestFullscreen: BrowserGuard.requestFullscreen,
-  }), [startEngine, stopEngine]);
+    startCalibration,
+    stopCalibration,
+    resetCalibration,
+  }), [startEngine, stopEngine, startCalibration, stopCalibration, resetCalibration]);
 
   return (
     <ProctoringActionsContext.Provider value={actionsValue}>
@@ -362,6 +590,13 @@ export function ProctoringProvider({
           isNoiseDetected,
           noiseSensitivity: config.noise_sensitivity ?? 0.01,
           audioEnabled: !!(config.active_modules?.includes("audio") && config.audio_enabled),
+          isCalibrated,
+          isCalibrating,
+          calibrationProgress,
+          calibrationWarning,
+          yaw,
+          pitch,
+          isGazeViolated,
         }}
       >
         {/* Tiny active video wrapper to prevent browser decoding/compositing throttling */}

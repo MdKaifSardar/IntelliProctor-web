@@ -641,7 +641,7 @@ export default function InterviewDetailPage() {
                     Detection Modules
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {["face", "object", "audio"].map((mod) => (
+                    {["face", "gaze", "object", "audio"].map((mod) => (
                       <button
                         key={mod}
                         type="button"
@@ -725,7 +725,7 @@ export default function InterviewDetailPage() {
 
                   {/* Gaze */}
                   <div
-                    className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("face") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}
+                    className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-4 transition-all ${!editModules.includes("gaze") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}
                   >
                     <div className="flex justify-between mb-1">
                       <span className="text-sm text-[var(--color-text)]">
@@ -744,7 +744,7 @@ export default function InterviewDetailPage() {
                       onChange={(e) =>
                         setEditGazeSens(parseFloat(e.target.value))
                       }
-                      disabled={!editModules.includes("face")}
+                      disabled={!editModules.includes("gaze")}
                       className="w-full accent-[var(--color-primary)]"
                     />
                   </div>
@@ -924,7 +924,7 @@ export default function InterviewDetailPage() {
                       [
                         ["multiple_faces", "Multiple Faces", "face"],
                         ["no_face", "No Face", "face"],
-                        ["gaze", "Gaze Violation", "face"],
+                        ["gaze", "Gaze Violation", "gaze"],
                         ["audio", "Audio Noise", "audio"],
                       ] as const
                     ).map(([key, label, module]) => (

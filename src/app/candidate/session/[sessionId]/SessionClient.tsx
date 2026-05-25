@@ -86,6 +86,7 @@ function WebcamThumbnail() {
     isNoiseDetected,
     noiseSensitivity,
     audioEnabled,
+    isGazeViolated,
   } = useProctoringData();
   const thumbRef = useRef<HTMLVideoElement>(null);
 
@@ -100,14 +101,16 @@ function WebcamThumbnail() {
   }, [activeStream]);
 
   const borderColor =
-    faceCount === 1
+    isGazeViolated
+      ? "border-red-500 animate-pulse ring-2 ring-red-500/50"
+      : faceCount === 1
       ? "border-green-500/60"
       : faceCount === 0
       ? "border-yellow-500/60"
       : "border-red-500/60";
 
   return (
-    <div className={`relative w-32 h-24 rounded-xl overflow-hidden border-2 ${borderColor} shadow-lg bg-black/80`}>
+    <div className={`relative w-32 h-24 rounded-xl overflow-hidden border-2 ${borderColor} shadow-lg bg-black/80 transition-all duration-300`}>
       <video
         ref={thumbRef}
         autoPlay
@@ -140,6 +143,15 @@ function WebcamThumbnail() {
                 )}%`,
               }}
             />
+          </div>
+        </div>
+      )}
+
+      {/* Gaze Warning HUD Banner */}
+      {isGazeViolated && (
+        <div className="absolute inset-0 flex items-center justify-center bg-red-950/40 backdrop-blur-[1px] pointer-events-none">
+          <div className="bg-red-600 text-white font-bold text-[9px] uppercase tracking-wider py-1 px-2 rounded-md shadow-md animate-pulse border border-red-400/30">
+            ⚠️ Looking Away
           </div>
         </div>
       )}
@@ -207,7 +219,9 @@ function ProctoringStatusPanel({
   sessionContext: WebSessionContext;
 }) {
   const proctoring = useProctoringData();
+  const actions = useProctoringActions();
   const config = sessionContext.config;
+  const isGazeEnabled = config.active_modules?.includes("gaze");
 
   return (
     <div className="mt-auto pt-4 border-t border-[var(--color-border)]">
@@ -223,6 +237,67 @@ function ProctoringStatusPanel({
             {proctoring.faceCount === 1 ? "OK" : proctoring.faceCount === 0 ? "Missing" : "Multiple"}
           </span>
         </div>
+
+        {isGazeEnabled && (
+          <div className="space-y-2 pt-1 border-t border-[var(--color-border)]/40">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--color-text-secondary)]">Gaze Tracking</span>
+              <span className={`font-medium ${
+                proctoring.isCalibrating
+                  ? "text-indigo-400 animate-pulse"
+                  : proctoring.isGazeViolated
+                  ? "text-red-500 font-bold"
+                  : proctoring.isCalibrated
+                  ? "text-green-500"
+                  : "text-yellow-500"
+              }`}>
+                {proctoring.isCalibrating
+                  ? "Calibrating"
+                  : proctoring.isGazeViolated
+                  ? "Looking Away"
+                  : proctoring.isCalibrated
+                  ? "OK"
+                  : "Not Calibrated"}
+              </span>
+            </div>
+            
+            {proctoring.isCalibrating && (
+              <div className="flex flex-col gap-1">
+                <div className="w-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] h-1.5 rounded-full overflow-hidden relative">
+                  <div
+                    className="h-full bg-indigo-500 transition-all duration-75"
+                    style={{ width: `${proctoring.calibrationProgress * 100}%` }}
+                  />
+                </div>
+                {proctoring.calibrationWarning && (
+                  <span className="text-[10px] text-yellow-500 font-medium">
+                    ⚠️ {proctoring.calibrationWarning}
+                  </span>
+                )}
+              </div>
+            )}
+            
+            <div className="flex justify-between items-center">
+              <button
+                onClick={() => {
+                  actions.resetCalibration();
+                  actions.startCalibration();
+                  toast.success("Look straight at the screen to recalibrate gaze...");
+                }}
+                disabled={proctoring.isCalibrating}
+                className="text-[10px] text-indigo-400 hover:text-indigo-300 font-bold tracking-wide uppercase transition hover:underline disabled:opacity-50 disabled:no-underline text-left cursor-pointer"
+              >
+                {proctoring.isCalibrated ? "Recalibrate Gaze" : "Calibrate Gaze"}
+              </button>
+              {proctoring.isCalibrated && !proctoring.isCalibrating && (
+                <span className="text-[9px] font-mono text-[var(--color-text-secondary)] opacity-60">
+                  y: {proctoring.yaw.toFixed(2)} p: {proctoring.pitch.toFixed(2)}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center justify-between text-xs">
           <span className="text-[var(--color-text-secondary)]">Tab Switches</span>
           <span className={`font-medium ${
@@ -311,7 +386,7 @@ function SessionInner({
   const [startError, setStartError] = useState<string | null>(null);
 
   const activeModules = context.config?.active_modules || [];
-  const isCameraRequired = activeModules.includes("face") || activeModules.includes("object");
+  const isCameraRequired = activeModules.includes("face") || activeModules.includes("object") || activeModules.includes("gaze");
   const isMicRequired = activeModules.includes("audio");
 
   const { remaining, isExpired } = useCountdown(context.config.duration_minutes, startedAt);
@@ -1078,7 +1153,7 @@ function isPreflightIncomplete(context: WebSessionContext): boolean {
   const activeModules = context.config?.active_modules || [];
   const preflight = context.preflight || {};
 
-  if (activeModules.includes("face")) {
+  if (activeModules.includes("face") || activeModules.includes("gaze")) {
     if (!preflight.camera || !preflight.calibration_completed) return true;
   } else if (activeModules.includes("object")) {
     if (!preflight.camera) return true;
