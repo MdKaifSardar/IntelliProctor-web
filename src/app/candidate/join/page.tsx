@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { validateJoinCode } from "@/lib/actions/session/actions";
 import { HiOutlineLockClosed, HiOutlineArrowRight, HiOutlineExclamationCircle } from "react-icons/hi";
 import toast from "react-hot-toast";
+import { getIdToken } from "@/lib/firebase-client";
+import { loginUser } from "@/lib/actions/auth/actions";
 
 function CandidateJoinForm() {
   const router = useRouter();
@@ -28,7 +30,23 @@ function CandidateJoinForm() {
     setError(null);
     
     try {
-      const res = await validateJoinCode(submitCode);
+      let res = await validateJoinCode(submitCode);
+      
+      if (!res.success && res.error === "AUTH_REQUIRED") {
+        console.log("[Join] Auth required, attempting silent cookie recovery...");
+        const token = await getIdToken();
+        if (token) {
+          const loginRes = await loginUser(token);
+          if (loginRes.success) {
+            console.log("[Join] Silent cookie recovery succeeded. Waiting for cookie jar to sync...");
+            for (let attempt = 1; attempt <= 2; attempt++) {
+              await new Promise((resolve) => setTimeout(resolve, attempt * 150));
+              res = await validateJoinCode(submitCode);
+              if (res.success || res.error !== "AUTH_REQUIRED") break;
+            }
+          }
+        }
+      }
       
       if (res.success && res.data) {
         toast.success("Code verified! Connecting to session...");

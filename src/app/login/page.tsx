@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "react-hot-toast";
 import {
@@ -10,15 +10,18 @@ import {
   HiOutlineEye,
   HiOutlineEyeOff,
 } from "react-icons/hi";
-import { signIn, signInWithGoogle, signOutClient } from "@/lib/firebase-client";
+import { signIn, signInWithGoogle, signOutClient, getIdToken } from "@/lib/firebase-client";
 import { checkSession, loginUser } from "@/lib/actions/auth/actions";
 import { useAppDispatch } from "@/store/hooks";
 import { setUser } from "@/store/modules/auth/slice";
 import { setMemberships } from "@/store/modules/organization/slice";
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const dispatch = useAppDispatch();
+
+  const callbackUrl = searchParams.get("callbackUrl");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -26,17 +29,41 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [googleLoading, setGoogleLoading] = useState(false);
 
+  const handleRedirect = (fallback: string, replace = false) => {
+    const isValidCallback = callbackUrl && callbackUrl.startsWith("/") && !callbackUrl.startsWith("//");
+    const target = isValidCallback ? callbackUrl : fallback;
+    if (replace) {
+      router.replace(target);
+    } else {
+      router.push(target);
+    }
+  };
+
   // Prevent authenticated users from accessing login
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const res = await checkSession();
+      let res = await checkSession();
       if (!mounted) return;
+
+      if (!res.success) {
+        // Try silent session recovery using client-side auth state
+        console.log("[Login] Server check failed, attempting silent context recovery...");
+        const token = await getIdToken();
+        if (token) {
+          const loginRes = await loginUser(token);
+          if (loginRes.success) {
+            console.log("[Login] Silent recovery succeeded.");
+            res = { success: true, data: loginRes.data };
+          }
+        }
+      }
+
       if (res.success && res.data) {
         if (res.data.orgMemberships.length > 0) {
-          router.replace("/hub");
+          handleRedirect("/hub", true);
         } else {
-          router.replace("/dashboard");
+          handleRedirect("/dashboard", true);
         }
       } else {
         await signOutClient();
@@ -46,7 +73,7 @@ export default function LoginPage() {
     return () => {
       mounted = false;
     };
-  }, [router]);
+  }, [router, callbackUrl]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,9 +116,9 @@ export default function LoginPage() {
 
       // 4. Route based on role
       if (result.data.orgMemberships.length > 0) {
-        router.push("/hub");
+        handleRedirect("/hub");
       } else {
-        router.push("/dashboard");
+        handleRedirect("/dashboard");
       }
     } catch (err: unknown) {
       const error = err as { code?: string; message?: string };
@@ -281,10 +308,10 @@ export default function LoginPage() {
                   ),
                 );
                 toast.success("Welcome back!");
-                router.push(
+                handleRedirect(
                   result.data.orgMemberships.length > 0
                     ? "/hub"
-                    : "/dashboard",
+                    : "/dashboard"
                 );
               } catch (err) {
                 const msg = (err as Error)?.message;
@@ -331,5 +358,22 @@ export default function LoginPage() {
         </p>
       </div>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={
+      <main className="min-h-screen flex items-center justify-center bg-[var(--color-bg)] px-4">
+        <div className="flex flex-col items-center gap-4">
+          <div className="w-8 h-8 rounded-full border-2 border-[var(--color-primary)] border-t-transparent animate-spin" />
+          <p className="text-sm text-[var(--color-text-secondary)] animate-pulse">
+            Loading secure entry...
+          </p>
+        </div>
+      </main>
+    }>
+      <LoginForm />
+    </Suspense>
   );
 }

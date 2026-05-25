@@ -1189,8 +1189,15 @@ export default function SessionClient({ sessionId }: { sessionId: string }) {
           if (token) {
             const loginRes = await loginUser(token);
             if (loginRes.success) {
-              console.log("[Session] Silent cookie recovery succeeded, retrying context load...");
-              res = await getWebSessionContext(sessionId);
+              console.log("[Session] Silent cookie recovery succeeded. Waiting for cookie jar to sync...");
+              for (let attempt = 1; attempt <= 2; attempt++) {
+                await new Promise((resolve) => setTimeout(resolve, attempt * 150));
+                res = await getWebSessionContext(sessionId);
+                if (res.success || res.error !== "AUTH_REQUIRED" || cancelled) {
+                  break;
+                }
+                console.warn(`[Session] Retry ${attempt} failed with AUTH_REQUIRED. Retrying again...`);
+              }
               if (cancelled) return;
             }
           }
@@ -1200,7 +1207,7 @@ export default function SessionClient({ sessionId }: { sessionId: string }) {
       if (!res.success || !res.data) {
         if (res.error === "AUTH_REQUIRED") {
           toast.error("Please sign in to access this session.");
-          router.replace("/login");
+          router.replace(`/login?callbackUrl=${encodeURIComponent(window.location.pathname)}`);
           return;
         }
         if (res.error === "UNAUTHORIZED") {
