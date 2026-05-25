@@ -1304,7 +1304,7 @@ export default function JobDetailPage() {
                     Detection Modules
                   </h3>
                   <div className="flex flex-wrap gap-2">
-                    {["face", "object", "audio"].map((mod) => (
+                    {["face", "gaze", "object", "audio"].map((mod) => (
                       <button
                         key={mod}
                         type="button"
@@ -1434,56 +1434,56 @@ export default function JobDetailPage() {
                   )}
                 </div>
 
-                {/* Face & Gaze */}
-                <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-5 transition-all ${!cfgActiveModules.includes("face") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
-                  <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
-                    Face & Gaze
-                  </h3>
-                  <div>
-                    <div className="flex justify-between mb-2">
-                      <span className="text-sm text-[var(--color-text)]">
-                        Gaze Sensitivity
-                      </span>
-                      <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                        {cfgGazeSensitivity.toFixed(2)}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0.10"
-                      max="0.40"
-                      step="0.05"
-                      value={cfgGazeSensitivity}
-                      disabled={!cfgActiveModules.includes("face")}
-                      onChange={(e) =>
-                        setCfgGazeSensitivity(parseFloat(e.target.value))
-                      }
-                      className="w-full accent-[var(--color-primary)]"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex justify-between mb-2">
-                      <span className="text-sm text-[var(--color-text)]">
-                        Face Absence Timeout
-                      </span>
-                      <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                        {cfgFaceTimeout}s
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0.5"
-                      max="5"
-                      step="0.5"
-                      value={cfgFaceTimeout}
-                      disabled={!cfgActiveModules.includes("face")}
-                      onChange={(e) =>
-                        setCfgFaceTimeout(parseFloat(e.target.value))
-                      }
-                      className="w-full accent-[var(--color-primary)]"
-                    />
-                  </div>
-                </div>
+                 {/* Face & Gaze */}
+                 <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-5 transition-all ${!cfgActiveModules.includes("face") && !cfgActiveModules.includes("gaze") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
+                   <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                     Face & Gaze
+                   </h3>
+                   <div className={`transition-all ${!cfgActiveModules.includes("gaze") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
+                     <div className="flex justify-between mb-2">
+                       <span className="text-sm text-[var(--color-text)]">
+                         Gaze Sensitivity
+                       </span>
+                       <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                         {cfgGazeSensitivity.toFixed(2)}
+                       </span>
+                     </div>
+                     <input
+                       type="range"
+                       min="0.10"
+                       max="0.40"
+                       step="0.05"
+                       value={cfgGazeSensitivity}
+                       disabled={!cfgActiveModules.includes("gaze")}
+                       onChange={(e) =>
+                         setCfgGazeSensitivity(parseFloat(e.target.value))
+                       }
+                       className="w-full accent-[var(--color-primary)]"
+                     />
+                   </div>
+                   <div className={`transition-all ${!cfgActiveModules.includes("face") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
+                     <div className="flex justify-between mb-2">
+                       <span className="text-sm text-[var(--color-text)]">
+                         Face Absence Timeout
+                       </span>
+                       <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                         {cfgFaceTimeout}s
+                       </span>
+                     </div>
+                     <input
+                       type="range"
+                       min="0.5"
+                       max="5"
+                       step="0.5"
+                       value={cfgFaceTimeout}
+                       disabled={!cfgActiveModules.includes("face")}
+                       onChange={(e) =>
+                         setCfgFaceTimeout(parseFloat(e.target.value))
+                       }
+                       className="w-full accent-[var(--color-primary)]"
+                     />
+                   </div>
+                 </div>
 
                 {/* Multiple Face Detection Toggle */}
                 <div
@@ -1563,7 +1563,7 @@ export default function JobDetailPage() {
                           [
                             ["multiple_faces", "Multiple Faces", "face"],
                             ["no_face", "No Face", "face"],
-                            ["gaze", "Gaze Violation", "face"],
+                            ["gaze", "Gaze Violation", "gaze"],
                             ["audio", "Audio Noise", "audio"],
                           ] as const
                         ).map(([key, label, module]) => {
