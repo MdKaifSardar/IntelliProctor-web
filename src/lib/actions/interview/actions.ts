@@ -342,7 +342,7 @@ interface UpdateInterviewInput {
   config?: Partial<InterviewConfig>;
 }
 
-const ALLOWED_MODULES = ["face", "object", "audio"];
+const ALLOWED_MODULES = ["face", "object", "audio", "gaze"];
 const ALLOWED_FORBIDDEN_OBJECTS = [
   "cell phone",
   "book",
@@ -464,16 +464,26 @@ function pruneConfig(config: InterviewConfig): InterviewConfig {
     }
   }
 
-  // Face & Gaze specific
+  // Face specific
   if (!active.includes("face")) {
     delete (pruned as any).detect_multiple_faces;
-    delete (pruned as any).gaze_sensitivity;
-    delete (pruned as any).face_absence_timeout;
     if (pruned.risk_weights) {
       delete (pruned.risk_weights as any).multiple_faces;
       delete (pruned.risk_weights as any).no_face;
+    }
+  }
+
+  // Gaze specific
+  if (!active.includes("gaze") && !active.includes("face")) {
+    delete (pruned as any).gaze_sensitivity;
+    if (pruned.risk_weights) {
       delete (pruned.risk_weights as any).gaze;
     }
+  }
+
+  // Timeout (Face/Gaze) specific
+  if (!active.includes("face") && !active.includes("gaze")) {
+    delete (pruned as any).face_absence_timeout;
   }
 
   // Object Detection specific
