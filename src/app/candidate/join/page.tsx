@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { validateJoinCode } from "@/lib/actions/session/actions";
 import { HiOutlineLockClosed, HiOutlineArrowRight, HiOutlineExclamationCircle } from "react-icons/hi";
@@ -14,6 +14,7 @@ function CandidateJoinForm() {
   const [code, setCode] = useState(searchParams.get("code") ?? "");
   const [isVerifying, setIsVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const verifyingRef = useRef<string | null>(null);
 
   useEffect(() => {
     // Auto-verify if code is in URL
@@ -25,6 +26,8 @@ function CandidateJoinForm() {
 
   const handleJoin = async (submitCode: string) => {
     if (!submitCode || submitCode.length < 6) return;
+    if (verifyingRef.current === submitCode) return;
+    verifyingRef.current = submitCode;
     
     setIsVerifying(true);
     setError(null);
@@ -52,6 +55,7 @@ function CandidateJoinForm() {
         toast.success("Code verified! Connecting to session...");
         router.replace(`/candidate/session/${res.data.sessionId}/preflight`);
       } else {
+        verifyingRef.current = null;
         if (res.error === "AUTH_REQUIRED") {
           toast.error("Please sign in to access this interview.");
           router.push(`/login?callbackUrl=${encodeURIComponent(`/candidate/join?code=${submitCode}`)}`);
@@ -75,6 +79,7 @@ function CandidateJoinForm() {
         }
       }
     } catch (err) {
+      verifyingRef.current = null;
       toast.error("Something went wrong. Please try again.");
       setError("An unexpected error occurred. Please try again.");
     } finally {
