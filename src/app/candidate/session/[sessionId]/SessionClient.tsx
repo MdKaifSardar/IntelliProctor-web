@@ -219,8 +219,8 @@ function ProctoringStatusPanel({
   sessionContext: WebSessionContext;
 }) {
   const proctoring = useProctoringData();
-  const actions = useProctoringActions();
   const config = sessionContext.config;
+  const isFaceEnabled = config.active_modules?.includes("face") || config.active_modules?.includes("gaze");
   const isGazeEnabled = config.active_modules?.includes("gaze");
 
   return (
@@ -229,72 +229,47 @@ function ProctoringStatusPanel({
         Proctoring
       </h3>
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-[var(--color-text-secondary)]">Face Detection</span>
-          <span className={`font-medium ${
-            proctoring.faceCount === 1 ? "text-green-500" : "text-red-500"
-          }`}>
-            {proctoring.faceCount === 1 ? "OK" : proctoring.faceCount === 0 ? "Missing" : "Multiple"}
-          </span>
-        </div>
-
-        {isGazeEnabled && (
-          <div className="space-y-2 pt-1 border-t border-[var(--color-border)]/40">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--color-text-secondary)]">Gaze Tracking</span>
-              <span className={`font-medium ${
-                proctoring.isCalibrating
-                  ? "text-indigo-400 animate-pulse"
-                  : proctoring.isGazeViolated
-                  ? "text-red-500 font-bold"
-                  : proctoring.isCalibrated
-                  ? "text-green-500"
-                  : "text-yellow-500"
-              }`}>
-                {proctoring.isCalibrating
-                  ? "Calibrating"
-                  : proctoring.isGazeViolated
-                  ? "Looking Away"
-                  : proctoring.isCalibrated
-                  ? "OK"
-                  : "Not Calibrated"}
-              </span>
-            </div>
-            
-            {proctoring.isCalibrating && (
-              <div className="flex flex-col gap-1">
-                <div className="w-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] h-1.5 rounded-full overflow-hidden relative">
-                  <div
-                    className="h-full bg-indigo-500 transition-all duration-75"
-                    style={{ width: `${proctoring.calibrationProgress * 100}%` }}
-                  />
-                </div>
-                {proctoring.calibrationWarning && (
-                  <span className="text-[10px] text-yellow-500 font-medium">
-                    ⚠️ {proctoring.calibrationWarning}
-                  </span>
-                )}
-              </div>
-            )}
-            
-            <div className="flex justify-between items-center">
-              <button
-                onClick={() => {
-                  actions.resetCalibration();
-                  actions.startCalibration();
-                  toast.success("Look straight at the screen to recalibrate gaze...");
-                }}
-                disabled={proctoring.isCalibrating}
-                className="text-[10px] text-indigo-400 hover:text-indigo-300 font-bold tracking-wide uppercase transition hover:underline disabled:opacity-50 disabled:no-underline text-left cursor-pointer"
-              >
-                {proctoring.isCalibrated ? "Recalibrate Gaze" : "Calibrate Gaze"}
-              </button>
-              {proctoring.isCalibrated && !proctoring.isCalibrating && (
-                <span className="text-[9px] font-mono text-[var(--color-text-secondary)] opacity-60">
-                  y: {proctoring.yaw.toFixed(2)} p: {proctoring.pitch.toFixed(2)}
-                </span>
+        {isFaceEnabled && (
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[var(--color-text-secondary)]">Gaze Monitor</span>
+            <span className={`font-semibold flex items-center gap-1.5 ${
+              proctoring.faceCount === 0
+                ? "text-red-500 animate-pulse"
+                : proctoring.faceCount > 1
+                ? "text-red-500 animate-pulse"
+                : isGazeEnabled && proctoring.isCalibrating
+                ? "text-indigo-400 animate-pulse"
+                : isGazeEnabled && proctoring.isGazeViolated
+                ? "text-red-500 font-bold animate-pulse"
+                : "text-green-500"
+            }`}>
+              {proctoring.faceCount === 0 ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
+                  No Face
+                </>
+              ) : proctoring.faceCount > 1 ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
+                  Multiple Faces
+                </>
+              ) : isGazeEnabled && proctoring.isCalibrating ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping" />
+                  Calibrating...
+                </>
+              ) : isGazeEnabled && proctoring.isGazeViolated ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
+                  Looking Away
+                </>
+              ) : (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-green-500" />
+                  Active
+                </>
               )}
-            </div>
+            </span>
           </div>
         )}
 
@@ -308,28 +283,33 @@ function ProctoringStatusPanel({
             {proctoring.tabSwitchCount} / {config.tab_switch_tolerance}
           </span>
         </div>
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-[var(--color-text-secondary)]">Fullscreen</span>
-          <span className={`font-medium ${proctoring.isFullscreen ? "text-green-500" : "text-yellow-500"}`}>
-            {proctoring.isFullscreen ? "Active" : "Inactive"}
-          </span>
-        </div>
+
         {config.active_modules.includes("audio") && (
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between text-xs">
               <span className="text-[var(--color-text-secondary)]">Audio Monitor</span>
-              <span className={`font-semibold flex items-center gap-1 transition-colors duration-200 ${
+              <span className={`font-semibold flex items-center gap-1.5 transition-colors duration-200 ${
                 proctoring.audioEnabled
                   ? proctoring.isNoiseDetected
                     ? "text-red-500 animate-pulse"
                     : "text-green-500"
                   : "text-[var(--color-text-secondary)]"
               }`}>
-                {proctoring.audioEnabled
-                  ? proctoring.isNoiseDetected
-                    ? "⚠️ Noise Alert"
-                    : "Active"
-                  : "Disabled"}
+                {proctoring.audioEnabled ? (
+                  proctoring.isNoiseDetected ? (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
+                      Noise Alert
+                    </>
+                  ) : (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-green-500" />
+                      Active
+                    </>
+                  )
+                ) : (
+                  "Disabled"
+                )}
               </span>
             </div>
             {proctoring.audioEnabled && (
