@@ -434,6 +434,32 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
     );
   }
 
+  if (isStarting) {
+    return (
+      <div className="min-h-screen bg-[var(--color-bg)] flex items-center justify-center p-4">
+        <div className="text-center max-w-sm w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-3xl p-8 shadow-2xl flex flex-col items-center gap-6">
+          <div className="relative w-16 h-16 flex items-center justify-center">
+            {/* Pulsing outer ring */}
+            <div className="absolute inset-0 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 animate-ping" />
+            <div className="relative w-12 h-12 rounded-xl bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center">
+              <HiOutlineShieldCheck className="w-7 h-7 text-indigo-500" />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-xl font-bold text-[var(--color-text)]">Entering Secure Session</h2>
+            <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
+              Configuring secure workspace and initializing proctoring monitors...
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-indigo-500 text-sm font-semibold">
+            <span className="w-4 h-4 border-2 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
+            <span>Preparing environment...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (error) {
     const isUnauthorized = error.includes("not authorized") || error.includes("correct account");
     const isCompleted = error.includes("completed");
