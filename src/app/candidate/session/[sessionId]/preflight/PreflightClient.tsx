@@ -12,6 +12,7 @@ import {
   HiOutlineSwitchHorizontal,
   HiOutlineEye,
   HiOutlineLockClosed,
+  HiOutlineCheckCircle,
 } from "react-icons/hi";
 import toast from "react-hot-toast";
 import { getIdToken, signOutClient } from "@/lib/firebase-client";
@@ -328,7 +329,7 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
       toast.success("AI proctoring engine ready");
     } else {
       setModelStatus("error");
-      toast.error("AI model failed to load. You can still proceed.");
+      toast.error("AI proctoring model failed to load. Please refresh the page to retry.");
     }
   }, []);
 
@@ -379,8 +380,8 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
   const allChecksPass =
     (!isCameraRequired || cameraStatus === "granted") &&
     (!isMicRequired || micStatus === "granted") &&
-    (!isAIRequired || modelStatus === "ready" || modelStatus === "error") &&
-    (!isGazeRequired || isGazeCalibrated || modelStatus === "error");
+    (!isAIRequired || modelStatus === "ready") &&
+    (!isGazeRequired || isGazeCalibrated);
 
   const handleStartInterview = async () => {
     if (!allChecksPass || !context) return;
@@ -391,7 +392,7 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
     const preflightData = {
       camera: isCameraRequired ? (cameraStatus === "granted") : false,
       microphone: isMicRequired ? (micStatus === "granted") : false,
-      calibration_completed: isAIRequired ? (modelStatus === "ready" || modelStatus === "error") && (!isGazeRequired || isGazeCalibrated || modelStatus === "error") : false,
+      calibration_completed: isAIRequired ? (modelStatus === "ready") && (!isGazeRequired || isGazeCalibrated) : false,
     };
 
     console.log("[Preflight] Saving preflight status...");
@@ -593,17 +594,23 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
                             </p>
                             
                             {calibWarning === "success" ? (
-                              <p className="text-green-400 text-xs font-semibold mt-1.5 bg-green-950/80 px-3 py-1 rounded-xl border border-green-500/30 animate-pulse">
-                                ✅ Calibration Complete!
-                              </p>
+                              <div className="flex items-center gap-1.5 text-green-400 text-xs font-semibold mt-1.5 bg-green-950/80 px-3 py-1 rounded-xl border border-green-500/30 animate-pulse">
+                                <HiOutlineCheckCircle className="w-4 h-4 shrink-0" />
+                                <span>Calibration Complete!</span>
+                              </div>
                             ) : calibWarning ? (
-                              <p className="text-yellow-400 text-xs font-medium mt-1.5 bg-yellow-950/80 px-2.5 py-1 rounded border border-yellow-800/50 animate-bounce">
-                                ⚠️ {calibWarning}
-                              </p>
+                              <div className="flex items-center gap-1.5 text-yellow-400 text-xs font-medium mt-1.5 bg-yellow-950/80 px-2.5 py-1 rounded border border-yellow-800/50 animate-bounce">
+                                <HiOutlineExclamationCircle className="w-4 h-4 shrink-0" />
+                                <span>{calibWarning}</span>
+                              </div>
                             ) : (
-                              <p className="text-indigo-400 text-xs font-medium mt-1.5 bg-indigo-950/80 px-2.5 py-1 rounded border border-indigo-500/20">
-                                🟢 Looking straight... keep still
-                              </p>
+                              <div className="flex items-center gap-1.5 text-indigo-400 text-xs font-medium mt-1.5 bg-indigo-950/80 px-2.5 py-1 rounded border border-indigo-500/20">
+                                <span className="relative flex h-2 w-2 shrink-0">
+                                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+                                  <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-500"></span>
+                                </span>
+                                <span>Looking straight... keep still</span>
+                              </div>
                             )}
                             
                             <div className="w-48 bg-white/10 border border-white/5 h-2 rounded-full mt-3 overflow-hidden shadow-inner">
@@ -816,7 +823,9 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
             </button>
              {!allChecksPass && (
               <p className="text-xs text-center text-[var(--color-text-secondary)] mt-3">
-                {(isCameraRequired && cameraStatus !== "granted") || (isMicRequired && micStatus !== "granted")
+                {modelStatus === "error"
+                  ? "AI proctoring model failed to load. Please refresh the page or check your connection to proceed."
+                  : (isCameraRequired && cameraStatus !== "granted") || (isMicRequired && micStatus !== "granted")
                   ? `Please enable the required ${isCameraRequired && cameraStatus !== "granted" ? "camera" : ""}${isCameraRequired && cameraStatus !== "granted" && isMicRequired && micStatus !== "granted" ? " and " : ""}${isMicRequired && micStatus !== "granted" ? "microphone" : ""} to proceed`
                   : isGazeRequired && !isGazeCalibrated && modelStatus === "ready"
                   ? "Please complete the gaze calibration step above to proceed"

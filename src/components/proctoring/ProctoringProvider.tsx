@@ -111,8 +111,21 @@ export function ProctoringProvider({
   const [isNoiseDetected, setIsNoiseDetected] = useState(false);
 
   // Gaze States
-  const [isCalibrated, setIsCalibrated] = useState(false);
-  const [isCalibrating, setIsCalibrating] = useState(false);
+  const [isCalibrated, setIsCalibratedState] = useState(false);
+  const [isCalibrating, setIsCalibratingState] = useState(false);
+  const isCalibratedRef = useRef(false);
+  const isCalibratingRef = useRef(false);
+
+  const setIsCalibrated = useCallback((val: boolean) => {
+    isCalibratedRef.current = val;
+    setIsCalibratedState(val);
+  }, []);
+
+  const setIsCalibrating = useCallback((val: boolean) => {
+    isCalibratingRef.current = val;
+    setIsCalibratingState(val);
+  }, []);
+
   const [calibrationProgress, setCalibrationProgress] = useState(0);
   const [calibrationWarning, setCalibrationWarning] = useState<string | null>(null);
   const [yaw, setYaw] = useState(0);
@@ -189,7 +202,7 @@ export function ProctoringProvider({
         }
 
         // If calibrating: show feedback
-        if (isCalibrating) {
+        if (isCalibratingRef.current) {
           setCalibrationWarning("Face not detected. Look at the screen.");
         }
       } else {
@@ -205,7 +218,7 @@ export function ProctoringProvider({
             detail: `${result.faceCount} faces detected in frame`,
           });
         }
-        if (isCalibrating) {
+        if (isCalibratingRef.current) {
           setCalibrationWarning("Multiple faces detected.");
         }
       }
@@ -220,7 +233,7 @@ export function ProctoringProvider({
         setPitch(rawPitch);
 
         // A. Calibration Phase
-        if (isCalibrating) {
+        if (isCalibratingRef.current) {
           const degYaw = Math.abs(rawYaw * 90);
           const degPitch = Math.abs(rawPitch * 90);
           const offsetLimit = 20.0; // Max allowed degrees from screen center during calibration
@@ -257,7 +270,7 @@ export function ProctoringProvider({
         }
 
         // B. Active Tracking Phase
-        if (isCalibrated && isGazeEnabled && !isCalibrating && now - lastGazeCheckRef.current > 200) {
+        if (isCalibratedRef.current && isGazeEnabled && !isCalibratingRef.current && now - lastGazeCheckRef.current > 200) {
           lastGazeCheckRef.current = now;
 
           const calibratedYaw = rawYaw - baselineYawRef.current;
@@ -328,8 +341,6 @@ export function ProctoringProvider({
     config.face_absence_timeout,
     config.active_modules,
     config.gaze_sensitivity,
-    isCalibrating,
-    isCalibrated,
     sessionId,
     handleViolation,
   ]);
