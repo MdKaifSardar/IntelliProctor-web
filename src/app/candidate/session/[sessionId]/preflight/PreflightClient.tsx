@@ -144,6 +144,8 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
   const audioLevel = useAudioLevel(micStream);
 
   const onCalibrationFrame = useCallback((result: any) => {
+    if (calibFrames.current >= 40) return;
+
     if (result.faceCount === 0) {
       setCalibWarning("Face not detected. Look at the screen.");
       return;
@@ -172,8 +174,9 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
       setCalibProgress(progress);
 
       if (calibFrames.current >= 40) {
-        setGazeCalibrating(false);
-        setIsGazeCalibrated(true);
+        // Defer unmount of overlay by 1.2s to show visual completion feedback
+        setCalibProgress(1.0);
+        setCalibWarning("success");
         toast.success("Calibration complete!");
 
         const baselineYaw = calibAccumYaw.current / 40;
@@ -184,6 +187,12 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
             JSON.stringify({ baselineYaw, baselinePitch })
           );
         } catch (_) {}
+
+        setTimeout(() => {
+          setGazeCalibrating(false);
+          setIsGazeCalibrated(true);
+          setCalibWarning(null);
+        }, 1200);
       }
     }
   }, [sessionId]);
@@ -583,18 +592,26 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
                               Look directly at the dot
                             </p>
                             
-                            {calibWarning ? (
+                            {calibWarning === "success" ? (
+                              <p className="text-green-400 text-xs font-semibold mt-1.5 bg-green-950/80 px-3 py-1 rounded-xl border border-green-500/30 animate-pulse">
+                                ✅ Calibration Complete!
+                              </p>
+                            ) : calibWarning ? (
                               <p className="text-yellow-400 text-xs font-medium mt-1.5 bg-yellow-950/80 px-2.5 py-1 rounded border border-yellow-800/50 animate-bounce">
                                 ⚠️ {calibWarning}
                               </p>
                             ) : (
-                              <div className="w-32 bg-white/20 h-1.5 rounded-full mt-2.5 overflow-hidden">
-                                <div 
-                                  className="bg-indigo-500 h-full rounded-full transition-all duration-75"
-                                  style={{ width: `${calibProgress * 100}%` }}
-                                />
-                              </div>
+                              <p className="text-indigo-400 text-xs font-medium mt-1.5 bg-indigo-950/80 px-2.5 py-1 rounded border border-indigo-500/20">
+                                🟢 Looking straight... keep still
+                              </p>
                             )}
+                            
+                            <div className="w-48 bg-white/10 border border-white/5 h-2 rounded-full mt-3 overflow-hidden shadow-inner">
+                              <div 
+                                className="bg-indigo-500 h-full rounded-full transition-all duration-100 ease-out"
+                                style={{ width: `${calibProgress * 100}%` }}
+                              />
+                            </div>
                           </div>
                         )}
                       </>
