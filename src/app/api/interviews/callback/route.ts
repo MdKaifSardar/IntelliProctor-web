@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const questionId = url.searchParams.get("questionId") || meta.questionId;
     const lang = url.searchParams.get("lang") || meta.lang; // Robust lang tracking
     const sig = url.searchParams.get("sig") || meta.signature;
-    const isSubmission = (url.searchParams.get("submit") === "true") || (meta.isSubmit === true);
+    const isSubmission = (url.searchParams.get("submit") === "true") || (meta.isSubmit === true) || (meta.isSubmit === "true");
 
     if (!orgId || !jobId || !interviewId || !sessionId || !questionId || !sig) {
       console.error("[Callback Error] Missing metadata. URL Params:", Object.fromEntries(url.searchParams), "Body Meta:", meta);

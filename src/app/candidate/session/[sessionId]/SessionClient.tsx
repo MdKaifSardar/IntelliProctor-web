@@ -370,7 +370,7 @@ function SessionInner({
 }) {
   const router = useRouter();
   const proctoring = useProctoringActions();
-  const { isFullscreen } = useProctoringData();
+  const { isFullscreen, isKickedOut, tabSwitchCount, isCameraMuted, isMicMuted, hardwareDisableCount, fullscreenExitCount } = useProctoringData();
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const hasStartedRef = useRef(false);
@@ -383,6 +383,25 @@ function SessionInner({
   const isMicRequired = activeModules.includes("audio");
 
   const { remaining, isExpired } = useCountdown(context.config.duration_minutes, startedAt);
+
+  useEffect(() => {
+    if (isKickedOut) {
+      if (tabSwitchCount > 3) {
+        toast.error("You have been disconnected from the session due to repeated tab switching violations.", {
+          duration: 6000,
+        });
+      } else if (fullscreenExitCount > 3) {
+        toast.error("You have been disconnected from the session due to repeated fullscreen exit violations.", {
+          duration: 6000,
+        });
+      } else {
+        toast.error("You have been disconnected from the session due to a hardware (Camera/Microphone) access violation.", {
+          duration: 6000,
+        });
+      }
+      handleSubmit();
+    }
+  }, [isKickedOut, tabSwitchCount, fullscreenExitCount]);
 
   // ─── Start Session via API ─────────────────────────
 
@@ -628,53 +647,46 @@ function SessionInner({
         const isEvaluating = meta.is_evaluating === true;
         const latestToken = meta.active_token;
 
-        // Detect stale execution token lock
-        if (latestToken && latestToken !== token) {
-          stopPolling(">> Execution Superseded: A newer execution run was detected. Stopping monitor.\n");
-          return;
-        }
+        const evals = data.evaluations || [];
+        const currentEval = evals.find((e: any) => e.token === token);
 
-        if (!isEvaluating) {
-          const evals = data.evaluations || [];
-          if (evals.length > 0) {
-            const lastEval = evals[evals.length - 1];
-            const type = lastEval.type || "EXECUTION";
-            const logs = lastEval.logs || "";
-            const timeVal = lastEval.time || "";
-            const memoryVal = lastEval.memory || "";
-            const results = lastEval.testResults || [];
+        if (currentEval) {
+          const type = currentEval.type || "EXECUTION";
+          const logs = currentEval.logs || "";
+          const timeVal = currentEval.time || "";
+          const memoryVal = currentEval.memory || "";
+          const results = currentEval.testResults || [];
 
-            // Sync states
-            if (type === "SUBMIT") {
-              setSubmissionSummary(results);
-              setActiveTerminalTab("submit");
-            } else {
-              setTestResults(results);
-              if (results.length > 0) {
-                setActiveTerminalTab("testCases");
-              } else {
-                setActiveTerminalTab("console");
-              }
-            }
-
-            const stats = `\n>> Execution details: Time: ${timeVal}s, Memory: ${memoryVal} KB\n`;
-            stopPolling(`>> ${type} Complete.\n\n${logs}${stats}`);
-
-            // Update the main answers object with evaluations from polling
-            setAnswers((prev) => {
-              const prevAns = prev[qId] || {};
-              return {
-                ...prev,
-                [qId]: {
-                  ...prevAns,
-                  meta: meta,
-                  evaluations: evals,
-                },
-              };
-            });
+          // Sync states
+          if (type === "SUBMIT") {
+            setSubmissionSummary(results);
+            setActiveTerminalTab("submit");
           } else {
-            stopPolling(">> Error: No execution results found.\n");
+            setTestResults(results);
+            if (results.length > 0) {
+              setActiveTerminalTab("testCases");
+            } else {
+              setActiveTerminalTab("console");
+            }
           }
+
+          const stats = `\n>> Execution details: Time: ${timeVal}s, Memory: ${memoryVal} KB\n`;
+          stopPolling(`>> ${type} Complete.\n\n${logs}${stats}`);
+
+          // Update the main answers object with evaluations from polling
+          setAnswers((prev) => {
+            const prevAns = prev[qId] || {};
+            return {
+              ...prev,
+              [qId]: {
+                ...prevAns,
+                meta: meta,
+                evaluations: evals,
+              },
+            };
+          });
+        } else if (!isEvaluating && latestToken === token) {
+          stopPolling(">> Error: Execution completed but no results were found.\n");
         }
       } catch (err) {
         console.error("Error polling execution answers:", err);
@@ -774,12 +786,7 @@ function SessionInner({
       return;
     }
 
-    if (isSubmit) {
-      const confirmSubmit = window.confirm(
-        `Submit Solution?\nThis will evaluate your current ${selectedLang} code against all test cases (including hidden ones) for final grading.`
-      );
-      if (!confirmSubmit) return;
-    }
+
 
     // Save draft first to keep it fully synced
     await flushCodeDraft(q.id);
@@ -1159,6 +1166,33 @@ function SessionInner({
     );
   }
 
+  // Defensive lock-out overlay if required hardware is disabled during active session
+  if (startedAt && (isCameraMuted || isMicMuted)) {
+    return (
+      <div className="fixed inset-0 z-[110] bg-black/95 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="bg-[var(--color-bg-secondary)] border border-red-500/20 rounded-3xl p-8 max-w-md w-full text-center shadow-2xl flex flex-col items-center gap-6">
+          <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center animate-pulse">
+            <HiOutlineMicrophone className="w-8 h-8 text-red-500" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-xl font-bold text-[var(--color-text)]">Hardware Stream Terminated</h2>
+            <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
+              {isCameraMuted && isMicMuted
+                ? "Both camera and microphone access are required. Your session is being terminated due to hardware disconnection."
+                : isCameraMuted
+                ? "Your camera stream is required for this session. Your session is being terminated due to camera disconnection."
+                : "Your microphone stream is required for this session. Your session is being terminated due to microphone disconnection."}
+            </p>
+          </div>
+          <div className="w-full bg-red-500/10 border border-red-500/20 rounded-2xl p-4 text-xs text-red-400 font-semibold flex flex-col items-center gap-3">
+            <span>⚠️ Saving your progress and auto-submitting the interview...</span>
+            <span className="w-6 h-6 border-2 border-red-500/25 border-t-red-500 rounded-full animate-spin" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Defensive lock-out overlay if fullscreen is exited during active session
   if (startedAt && !isFullscreen) {
     return (
@@ -1181,6 +1215,9 @@ function SessionInner({
           >
             Re-enter Fullscreen
           </button>
+          <div className="w-full bg-red-500/10 border border-red-500/20 rounded-2xl p-4 text-xs text-red-400 font-semibold">
+            ⚠️ Exiting fullscreen repeatedly will result in automatic submission. (Exits: {fullscreenExitCount}/3)
+          </div>
         </div>
       </div>
     );
