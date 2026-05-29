@@ -21,5 +21,13 @@ export function verifyCallbackSignature(
   signature: string
 ): boolean {
   const expected = generateCallbackSignature(sessionId, questionId);
-  return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+  const sigBuffer = Buffer.from(signature);
+  const expectedBuffer = Buffer.from(expected);
+
+  if (sigBuffer.length !== expectedBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(sigBuffer, expectedBuffer);
 }
+

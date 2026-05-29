@@ -46,6 +46,11 @@ export interface ProctoringDataState {
   yaw: number;
   pitch: number;
   isGazeViolated: boolean;
+  hardwareDisableCount: number;
+  isKickedOut: boolean;
+  isCameraMuted: boolean;
+  isMicMuted: boolean;
+  fullscreenExitCount: number;
 }
 
 export interface ProctoringActionsState {
@@ -110,6 +115,17 @@ export function ProctoringProvider({
   const [audioLevel, setAudioLevel] = useState(0);
   const [isNoiseDetected, setIsNoiseDetected] = useState(false);
 
+  const [hardwareDisableCount, setHardwareDisableCount] = useState(0);
+  const [isKickedOut, setIsKickedOut] = useState(false);
+  const [isCameraMuted, setIsCameraMuted] = useState(false);
+  const [isMicMuted, setIsMicMuted] = useState(false);
+  const [fullscreenExitCount, setFullscreenExitCount] = useState(0);
+  const fullscreenExitCountRef = useRef<number>(0);
+  const wasVideoActiveRef = useRef<boolean>(true);
+  const wasAudioActiveRef = useRef<boolean>(true);
+  const hardwareDisableCountRef = useRef<number>(0);
+  const monitorIntervalRef = useRef<NodeJS.Timeout | null>(null);
+
   // Gaze States
   const [isCalibrated, setIsCalibratedState] = useState(false);
   const [isCalibrating, setIsCalibratingState] = useState(false);
@@ -157,6 +173,19 @@ export function ProctoringProvider({
       const guardState = BrowserGuard.getState();
       setTabSwitchCount(guardState.tabSwitchCount);
       setIsFullscreen(guardState.isFullscreen);
+
+      if (violation.type === "FULLSCREEN_EXIT") {
+        fullscreenExitCountRef.current += 1;
+        setFullscreenExitCount(fullscreenExitCountRef.current);
+        if (fullscreenExitCountRef.current > 3) {
+          setIsKickedOut(true);
+        }
+      }
+
+      // Kickout if tab switches exceed 3
+      if (guardState.tabSwitchCount > 3) {
+        setIsKickedOut(true);
+      }
     },
     [],
   );
@@ -460,6 +489,119 @@ export function ProctoringProvider({
           throw new Error(res.error || "Failed to flush risk events");
         }
       });
+
+      // Monitor camera/microphone hardware tracks if proctoring modules are active
+      const isVideoRequired = !!(config.active_modules?.includes("face") || config.active_modules?.includes("gaze") || config.active_modules?.includes("object"));
+      const isAudioRequired = !!(config.active_modules?.includes("audio") && config.audio_enabled);
+
+      if (!stream) {
+        if (isVideoRequired) {
+          setIsCameraMuted(true);
+          handleViolation({
+            type: "CAMERA_DISABLED",
+            timestamp: new Date().toISOString(),
+            severity: "HIGH",
+            detail: "Camera stream is missing on session entry",
+          });
+        }
+        if (isAudioRequired) {
+          setIsMicMuted(true);
+          handleViolation({
+            type: "MIC_DISABLED",
+            timestamp: new Date().toISOString(),
+            severity: "HIGH",
+            detail: "Microphone stream is missing on session entry",
+          });
+        }
+        setIsKickedOut(true);
+      } else {
+        const hasVideoTrack = stream.getVideoTracks().length > 0;
+        const hasAudioTrack = stream.getAudioTracks().length > 0;
+        const missingVideo = isVideoRequired && !hasVideoTrack;
+        const missingAudio = isAudioRequired && !hasAudioTrack;
+        
+        if (missingVideo) {
+          setIsCameraMuted(true);
+          handleViolation({
+            type: "CAMERA_DISABLED",
+            timestamp: new Date().toISOString(),
+            severity: "HIGH",
+            detail: "Camera track is disabled on session entry",
+          });
+        }
+        if (missingAudio) {
+          setIsMicMuted(true);
+          handleViolation({
+            type: "MIC_DISABLED",
+            timestamp: new Date().toISOString(),
+            severity: "HIGH",
+            detail: "Microphone track is disabled on session entry",
+          });
+        }
+        
+        if (missingVideo || missingAudio) {
+          setIsKickedOut(true);
+        }
+      }
+
+      if (stream && (isVideoRequired || isAudioRequired)) {
+        // Initialize baseline states based on current tracks
+        const initialVideo = stream.getVideoTracks()[0];
+        const initialAudio = stream.getAudioTracks()[0];
+        wasVideoActiveRef.current = !!(initialVideo && initialVideo.readyState === "live" && !initialVideo.muted && initialVideo.enabled);
+        wasAudioActiveRef.current = !!(initialAudio && initialAudio.readyState === "live" && !initialAudio.muted && initialAudio.enabled);
+
+        monitorIntervalRef.current = setInterval(() => {
+          if (!engineRunningRef.current) return;
+
+          const videoTrack = stream.getVideoTracks()[0];
+          const audioTrack = stream.getAudioTracks()[0];
+
+          // 1. Verify Video Track (if camera proctoring is active)
+          if (isVideoRequired) {
+            const isVideoActive = !!(videoTrack && videoTrack.readyState === "live" && !videoTrack.muted && videoTrack.enabled);
+            setIsCameraMuted(!isVideoActive);
+            if (wasVideoActiveRef.current && !isVideoActive) {
+              hardwareDisableCountRef.current += 1;
+              setHardwareDisableCount(hardwareDisableCountRef.current);
+              
+              handleViolation({
+                type: "CAMERA_DISABLED",
+                timestamp: new Date().toISOString(),
+                severity: "HIGH",
+                detail: `Camera stream stopped or muted (Attempt #${hardwareDisableCountRef.current})`,
+              });
+              wasVideoActiveRef.current = false;
+              setIsKickedOut(true);
+              if (monitorIntervalRef.current) clearInterval(monitorIntervalRef.current);
+            } else if (!wasVideoActiveRef.current && isVideoActive) {
+              wasVideoActiveRef.current = true; // Recovered/re-enabled
+            }
+          }
+
+          // 2. Verify Audio Track (if microphone proctoring is active)
+          if (isAudioRequired) {
+            const isAudioActive = !!(audioTrack && audioTrack.readyState === "live" && !audioTrack.muted && audioTrack.enabled);
+            setIsMicMuted(!isAudioActive);
+            if (wasAudioActiveRef.current && !isAudioActive) {
+              hardwareDisableCountRef.current += 1;
+              setHardwareDisableCount(hardwareDisableCountRef.current);
+              
+              handleViolation({
+                type: "MIC_DISABLED",
+                timestamp: new Date().toISOString(),
+                severity: "HIGH",
+                detail: `Microphone stream stopped or muted (Attempt #${hardwareDisableCountRef.current})`,
+              });
+              wasAudioActiveRef.current = false;
+              setIsKickedOut(true);
+              if (monitorIntervalRef.current) clearInterval(monitorIntervalRef.current);
+            } else if (!wasAudioActiveRef.current && isAudioActive) {
+              wasAudioActiveRef.current = true; // Recovered/re-enabled
+            }
+          }
+        }, 1000);
+      }
     },
     [
       analyzeFrame,
@@ -484,6 +626,10 @@ export function ProctoringProvider({
     if (audioIntervalRef.current) {
       clearInterval(audioIntervalRef.current);
       audioIntervalRef.current = null;
+    }
+    if (monitorIntervalRef.current) {
+      clearInterval(monitorIntervalRef.current);
+      monitorIntervalRef.current = null;
     }
     try {
       audioSourceRef.current?.disconnect();
@@ -517,6 +663,8 @@ export function ProctoringProvider({
     // Reset audio state variables
     setAudioLevel(0);
     setIsNoiseDetected(false);
+    setIsCameraMuted(false);
+    setIsMicMuted(false);
   }, [activeStream, setActiveStream]);
 
   const startCalibration = useCallback(() => {
@@ -578,6 +726,7 @@ export function ProctoringProvider({
       engineRunningRef.current = false;
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (audioIntervalRef.current) clearInterval(audioIntervalRef.current);
+      if (monitorIntervalRef.current) clearInterval(monitorIntervalRef.current);
       try {
         audioSourceRef.current?.disconnect();
         audioCtxRef.current?.close();
@@ -620,6 +769,11 @@ export function ProctoringProvider({
           yaw,
           pitch,
           isGazeViolated,
+          hardwareDisableCount,
+          isKickedOut,
+          isCameraMuted,
+          isMicMuted,
+          fullscreenExitCount,
         }}
       >
         {/* Tiny active video wrapper to prevent browser decoding/compositing throttling */}

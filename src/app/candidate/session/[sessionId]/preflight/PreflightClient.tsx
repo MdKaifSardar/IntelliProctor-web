@@ -31,39 +31,91 @@ type ModelStatus = "idle" | "loading" | "ready" | "error";
 
 // ─── Audio Level Analyzer ────────────────────────────
 
-function useAudioLevel(stream: MediaStream | null) {
-  const [level, setLevel] = useState(0);
-  const rafRef = useRef<number>(0);
+function AudioVisualizer({ stream }: { stream: MediaStream | null }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    if (!stream) {
-      setLevel(0);
-      return;
-    }
+    if (!stream || !canvasRef.current) return;
 
-    const ctx = new AudioContext();
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 256;
-    const source = ctx.createMediaStreamSource(stream);
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    const audioCtx = new AudioContextClass();
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 64; // Small size for 12 clean frequency bars
+    
+    const source = audioCtx.createMediaStreamSource(stream);
     source.connect(analyser);
-    const data = new Uint8Array(analyser.frequencyBinCount);
 
-    const tick = () => {
-      analyser.getByteFrequencyData(data);
-      const avg = data.reduce((a, b) => a + b, 0) / data.length;
-      setLevel(Math.min(100, avg * 1.5));
-      rafRef.current = requestAnimationFrame(tick);
+    const bufferLength = analyser.frequencyBinCount;
+    const dataArray = new Uint8Array(bufferLength);
+
+    let animationId: number;
+
+    const draw = () => {
+      animationId = requestAnimationFrame(draw);
+      analyser.getByteFrequencyData(dataArray);
+
+      // Clear canvas
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const barCount = 12;
+      const gap = 4;
+      const barWidth = (canvas.width - gap * (barCount - 1)) / barCount;
+
+      for (let i = 0; i < barCount; i++) {
+        // Distribute frequency bins across bars
+        const val = dataArray[i % bufferLength];
+        const intensity = val / 255;
+        const height = Math.max(4, intensity * canvas.height * 0.95);
+        const x = i * (barWidth + gap);
+        const y = canvas.height - height;
+
+        // Custom visualizer gradient
+        const grad = ctx.createLinearGradient(x, y, x, canvas.height);
+        if (intensity > 0.5) {
+          grad.addColorStop(0, "rgb(34, 197, 94)");   // Green peak
+          grad.addColorStop(1, "rgb(99, 102, 241)");  // Indigo base
+        } else if (intensity > 0.15) {
+          grad.addColorStop(0, "rgb(99, 102, 241)");  // Indigo
+          grad.addColorStop(1, "rgb(79, 70, 229)");  // Deep Indigo
+        } else {
+          grad.addColorStop(0, "rgb(107, 114, 128)"); // Gray inactive
+          grad.addColorStop(1, "rgb(75, 85, 99)");
+        }
+
+        ctx.fillStyle = grad;
+        
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(x, y, barWidth, height, 4);
+        } else {
+          ctx.rect(x, y, barWidth, height);
+        }
+        ctx.fill();
+      }
     };
-    rafRef.current = requestAnimationFrame(tick);
+
+    draw();
 
     return () => {
-      cancelAnimationFrame(rafRef.current);
+      cancelAnimationFrame(animationId);
       source.disconnect();
-      ctx.close();
+      analyser.disconnect();
+      audioCtx.close();
     };
   }, [stream]);
 
-  return level;
+  return (
+    <canvas 
+      ref={canvasRef} 
+      width={200} 
+      height={80} 
+      className="w-full h-20" 
+    />
+  );
 }
 
 // ─── Live Face Detection Preview ─────────────────────
@@ -142,7 +194,6 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
 
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
-  const audioLevel = useAudioLevel(micStream);
 
   const onCalibrationFrame = useCallback((result: any) => {
     if (calibFrames.current >= 40) return;
@@ -385,6 +436,26 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
 
   const handleStartInterview = async () => {
     if (!allChecksPass || !context) return;
+
+    if (isCameraRequired) {
+      const videoTrack = cameraStream?.getVideoTracks()[0];
+      const isVideoActive = !!(videoTrack && videoTrack.readyState === "live" && !videoTrack.muted && videoTrack.enabled);
+      if (!isVideoActive) {
+        toast.error("Camera is turned off or unavailable. Please re-enable it to proceed.");
+        setCameraStatus("denied");
+        return;
+      }
+    }
+
+    if (isMicRequired) {
+      const audioTrack = micStream?.getAudioTracks()[0];
+      const isAudioActive = !!(audioTrack && audioTrack.readyState === "live" && !audioTrack.muted && audioTrack.enabled);
+      if (!isAudioActive) {
+        toast.error("Microphone is turned off or unavailable. Please re-enable it to proceed.");
+        setMicStatus("denied");
+        return;
+      }
+    }
 
     // Trigger fullscreen synchronously under user interaction gesture
     try {
@@ -757,25 +828,7 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
                   <div className="aspect-[4/3] bg-[var(--color-bg-tertiary)] rounded-2xl border border-[var(--color-border)] flex flex-col items-center justify-center gap-4 p-6">
                     {micStatus === "granted" ? (
                       <>
-                        <div className="flex items-end gap-1 h-20">
-                          {Array.from({ length: 12 }).map((_, i) => {
-                            const barHeight = Math.max(4, (audioLevel / 100) * 80 * (1 - Math.abs(i - 5.5) / 8));
-                            return (
-                              <div
-                                key={i}
-                                className="w-3 rounded-full transition-all duration-75"
-                                style={{
-                                  height: `${barHeight}px`,
-                                  backgroundColor: audioLevel > 50
-                                    ? "rgb(34, 197, 94)"
-                                    : audioLevel > 20
-                                    ? "rgb(99, 102, 241)"
-                                    : "rgb(107, 114, 128)",
-                                }}
-                              />
-                            );
-                          })}
-                        </div>
+                        <AudioVisualizer stream={micStream} />
                         <p className="text-sm text-green-500 font-medium">Microphone active</p>
                       </>
                     ) : (
