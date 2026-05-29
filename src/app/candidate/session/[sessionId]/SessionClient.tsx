@@ -349,6 +349,16 @@ function ProctoringStatusPanel({
   );
 }
 
+function normalizeLanguageId(l: string): string {
+  const normalized = l.toLowerCase();
+  if (normalized.startsWith("python")) return "python";
+  if (normalized.startsWith("g++") || normalized.startsWith("cpp") || normalized === "c++") return "cpp";
+  if (normalized.startsWith("gcc") || normalized === "c") return "c";
+  if (normalized.startsWith("openjdk") || normalized === "java") return "java";
+  if (normalized.startsWith("typescript") || normalized.startsWith("nodejs") || normalized === "javascript" || normalized === "js") return "javascript";
+  return normalized;
+}
+
 // ─── Inner Session UI (Needs Proctoring Context) ─────
 
 function SessionInner({
@@ -515,7 +525,8 @@ function SessionInner({
     const q = sortedQuestions.find((x: any) => x.id === qId);
     if (!q || q.type !== "CODE") return;
 
-    const availableLangs = q.languages || ["python-3.14"];
+    const rawLangs = q.languages || ["python"];
+    const availableLangs = [...new Set(rawLangs.map(normalizeLanguageId))] as string[];
     const activeWorkArray: { lang: string; code: string }[] = [];
 
     availableLangs.forEach((l: string) => {
@@ -673,19 +684,29 @@ function SessionInner({
     if (!q || q.type !== "CODE") return;
 
     const ans = answers[q.id];
-    const availableLangs = q.languages || ["python-3.14"];
+    const rawLangs = q.languages || ["python"];
+    const availableLangs = [...new Set(rawLangs.map(normalizeLanguageId))] as string[];
 
     // 1. Determine active language
-    const currentLang = ans?.lang || availableLangs[0];
+    const currentLang = ans?.lang ? normalizeLanguageId(ans.lang) : availableLangs[0];
     setSelectedLang(currentLang);
 
     // 2. Hydrate workspace map for ALL supported languages
     const workMap: Record<string, string> = {};
     availableLangs.forEach((l: string) => {
-      let code = q.starterCodes?.[l] || `// Start coding in ${l} here...`;
+      let code = q.starterCodes?.[l] || "";
+      if (!code && q.starterCodes) {
+        const foundKey = Object.keys(q.starterCodes).find(k => normalizeLanguageId(k) === l);
+        if (foundKey) {
+          code = q.starterCodes[foundKey];
+        }
+      }
+      if (!code) {
+        code = `// Start coding in ${l} here...`;
+      }
 
       if (ans && ans.type === "CODE" && Array.isArray(ans.active_work)) {
-        const found = ans.active_work.find((item: any) => item.lang === l);
+        const found = ans.active_work.find((item: any) => normalizeLanguageId(item.lang) === l);
         if (found) {
           code = found.code || "";
         }
@@ -1407,27 +1428,31 @@ function SessionInner({
                         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--color-border)] mb-3 shrink-0">
                           {/* Language Tabs */}
                           <div className="flex items-center gap-1.5 overflow-x-auto">
-                            {(activeQuestion.languages || ["python-3.14"]).map((lang: string) => {
-                              const isActive = lang === selectedLang;
-                              return (
-                                <button
-                                  key={lang}
-                                  onClick={() => setSelectedLang(lang)}
-                                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition select-none cursor-pointer outline-none ${
-                                    isActive
-                                      ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/20"
-                                      : "bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-white"
-                                  }`}
-                                >
-                                  {lang === "python-3.14" ? "Python 3" :
-                                   lang === "openjdk-25" ? "Java" :
-                                   lang === "g++-15" ? "C++" :
-                                   lang === "gcc-15" ? "C" :
-                                   lang === "typescript-deno" ? "TypeScript" :
-                                   lang}
-                                </button>
-                              );
-                            })}
+                            {(() => {
+                              const rawLangs = activeQuestion.languages || ["python"];
+                              const normalizedLangs = [...new Set(rawLangs.map(normalizeLanguageId))] as string[];
+                              return normalizedLangs.map((lang: string) => {
+                                const isActive = lang === selectedLang;
+                                return (
+                                  <button
+                                    key={lang}
+                                    onClick={() => setSelectedLang(lang)}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition select-none cursor-pointer outline-none ${
+                                      isActive
+                                        ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/20"
+                                        : "bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-white"
+                                    }`}
+                                  >
+                                    {lang === "python" ? "Python" :
+                                     lang === "java" ? "Java" :
+                                     lang === "cpp" ? "C++" :
+                                     lang === "c" ? "C" :
+                                     lang === "javascript" ? "TypeScript" :
+                                     lang.toUpperCase()}
+                                  </button>
+                                );
+                              });
+                            })()}
                           </div>
 
                           {/* Toolbar Actions */}
@@ -1577,14 +1602,19 @@ function SessionInner({
                                 const baseCases = activeQuestion.publicTestCases?.map((tc: any, idx: number) => ({
                                   id: tc.id || `tc_${idx}`,
                                   input: tc.input || "",
-                                  expected: tc.output || "",
+                                  inputs: tc.inputs || null,
+                                  expected: tc.output || tc.expected || "",
                                   actual: null,
                                   passed: false,
                                 })) || [];
 
                                 const resultsToShow = baseCases.map((base: any, idx: number) => {
                                   if (testResults && idx < testResults.length) {
-                                    return testResults[idx];
+                                    return {
+                                      ...base,
+                                      ...testResults[idx],
+                                      inputs: testResults[idx].inputs || base.inputs,
+                                    };
                                   }
                                   return base;
                                 });
@@ -1639,7 +1669,18 @@ function SessionInner({
                                         <>
                                           <div>
                                             <div className="text-[9px] uppercase tracking-wider text-white/30 font-bold mb-1">Input</div>
-                                            <pre className="p-2 bg-black/40 rounded text-[10px] select-all overflow-x-auto whitespace-pre-wrap">{currentCase.input || "(Empty)"}</pre>
+                                            {currentCase.inputs && Object.keys(currentCase.inputs).length > 0 ? (
+                                              <div className="p-2 bg-black/40 rounded text-[10px] space-y-1 overflow-x-auto">
+                                                {Object.keys(currentCase.inputs).map((key) => (
+                                                  <div key={key} className="flex gap-2">
+                                                    <span className="text-indigo-400 font-semibold">{key}:</span>
+                                                    <span className="text-white/80 select-all font-mono whitespace-pre-wrap">{String(currentCase.inputs[key])}</span>
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            ) : (
+                                              <pre className="p-2 bg-black/40 rounded text-[10px] select-all overflow-x-auto whitespace-pre-wrap">{currentCase.input || "(Empty)"}</pre>
+                                            )}
                                           </div>
                                           <div>
                                             <div className="text-[9px] uppercase tracking-wider text-white/30 font-bold mb-1">Expected Output</div>
