@@ -560,6 +560,18 @@ export function ProctoringProvider({
     };
   }, [isCalibrating, stopCalibration]);
 
+  // Sync fullscreen state reactively with browser state
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    handleFsChange(); // Initialize
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFsChange);
+    };
+  }, []);
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {

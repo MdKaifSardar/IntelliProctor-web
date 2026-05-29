@@ -370,6 +370,7 @@ function SessionInner({
 }) {
   const router = useRouter();
   const proctoring = useProctoringActions();
+  const { isFullscreen } = useProctoringData();
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const hasStartedRef = useRef(false);
@@ -1158,6 +1159,33 @@ function SessionInner({
     );
   }
 
+  // Defensive lock-out overlay if fullscreen is exited during active session
+  if (startedAt && !isFullscreen) {
+    return (
+      <div className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="bg-[var(--color-bg-secondary)] border border-red-500/20 rounded-3xl p-8 max-w-md w-full text-center shadow-2xl flex flex-col items-center gap-6">
+          <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center animate-pulse">
+            <HiOutlineLockClosed className="w-8 h-8 text-red-500" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-xl font-bold text-[var(--color-text)]">Fullscreen Mode Required</h2>
+            <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
+              This is a secure interview environment. You must remain in fullscreen mode to view questions and submit answers.
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              proctoring.requestFullscreen();
+            }}
+            className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl transition duration-200 shadow-md cursor-pointer outline-none"
+          >
+            Re-enter Fullscreen
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const activeQuestion = sortedQuestions[currentQuestionIndex];
   const difficultyColors = {
     easy: "bg-green-500/10 text-green-500 border-green-500/20",
@@ -1278,7 +1306,7 @@ function SessionInner({
         {/* Workspace (Main Pane + Footer) */}
         <div className="flex-1 flex flex-col overflow-hidden bg-[var(--color-bg)]">
           {/* Main Pane */}
-          <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
+          <main className="flex-1 p-4 sm:p-6 overflow-hidden min-h-0">
             {!activeQuestion ? (
               <div className="h-full flex flex-col items-center justify-center text-center p-8">
                 <HiOutlineExclamationCircle className="w-16 h-16 text-[var(--color-text-secondary)]/20 mb-4" />
@@ -1339,14 +1367,14 @@ function SessionInner({
                 </div>
 
                 {/* Right Column: Response Input Area */}
-                <div className="lg:col-span-7 flex flex-col bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 overflow-y-auto lg:h-full">
+                <div className="lg:col-span-7 flex flex-col bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-6 overflow-hidden lg:h-full">
                   <h3 className="text-sm font-bold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">
                     Your Answer
                   </h3>
 
-                  <div className="flex-1 flex flex-col">
+                  <div className="flex-1 flex flex-col min-h-0">
                     {activeQuestion.type === "MCQ" && (
-                      <div className="space-y-3">
+                      <div className="space-y-3 overflow-y-auto flex-1 pr-1">
                         {!activeQuestion.options || activeQuestion.options.length === 0 ? (
                           <div className="p-6 rounded-xl border border-yellow-500/20 bg-yellow-500/5 text-center">
                             <p className="text-sm text-yellow-500 font-semibold">
@@ -1385,7 +1413,7 @@ function SessionInner({
                     )}
 
                     {activeQuestion.type === "MULTI_SELECT" && (
-                      <div className="space-y-3">
+                      <div className="space-y-3 overflow-y-auto flex-1 pr-1">
                         {!activeQuestion.options || activeQuestion.options.length === 0 ? (
                           <div className="p-6 rounded-xl border border-yellow-500/20 bg-yellow-500/5 text-center">
                             <p className="text-sm text-yellow-500 font-semibold">
@@ -1436,13 +1464,13 @@ function SessionInner({
                     )}
 
                     {activeQuestion.type === "TEXT" && (
-                      <div className="flex-1 flex flex-col gap-3">
+                      <div className="flex-1 flex flex-col gap-3 min-h-0">
                         <textarea
                           value={answers[activeQuestion.id] || ""}
                           onChange={(e) => handleAnswerChange(activeQuestion.id, activeQuestion.type, e.target.value)}
                           onBlur={() => flushPendingText(activeQuestion.id)}
                           placeholder="Type your detailed answer here. Markdown formatting is supported..."
-                          className="w-full flex-1 min-h-[250px] p-4 rounded-xl bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] focus:border-indigo-500 focus:outline-none text-white text-sm leading-relaxed resize-none transition duration-200"
+                          className="w-full flex-1 p-4 rounded-xl bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] focus:border-indigo-500 focus:outline-none text-white text-sm leading-relaxed resize-none transition duration-200 min-h-0"
                         />
                         <div className="flex justify-between items-center text-xs text-[var(--color-text-secondary)] font-mono font-bold">
                           <span>{getWordCount(answers[activeQuestion.id] || "")} words</span>
@@ -1522,7 +1550,7 @@ function SessionInner({
                         </div>
 
                         {/* Editor Space */}
-                        <div className="flex-1 flex overflow-hidden bg-[#0d1117] rounded-xl border border-[var(--color-border)] relative min-h-[250px]">
+                        <div className="flex-1 flex overflow-hidden bg-[#0d1117] rounded-xl border border-[var(--color-border)] relative min-h-0">
                           {/* Line Number Gutter */}
                           <div
                             id="editor-gutter"

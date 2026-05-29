@@ -386,6 +386,13 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
   const handleStartInterview = async () => {
     if (!allChecksPass || !context) return;
 
+    // Trigger fullscreen synchronously under user interaction gesture
+    try {
+      await document.documentElement.requestFullscreen();
+    } catch (err) {
+      console.warn("Fullscreen request blocked by browser gesture validation:", err);
+    }
+
     setIsStarting(true);
 
     // Persist only the active preflight checks in one atomic write
