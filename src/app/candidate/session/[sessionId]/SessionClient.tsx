@@ -519,6 +519,7 @@ function SessionInner({
 
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
   const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const lastInitializedQuestionIdRef = useRef<string | null>(null);
 
   const flushCodeDraft = useCallback(async (qId: string, customWork?: Record<string, string>) => {
     const work = customWork || localWork;
@@ -683,6 +684,10 @@ function SessionInner({
   const initializeCodingState = useCallback((q: any) => {
     if (!q || q.type !== "CODE") return;
 
+    // Gate the initialization to switch question events only (prevents autosave/polling loops)
+    if (q.id === lastInitializedQuestionIdRef.current) return;
+    lastInitializedQuestionIdRef.current = q.id;
+
     const ans = answers[q.id];
     const rawLangs = q.languages || ["python"];
     const availableLangs = [...new Set(rawLangs.map(normalizeLanguageId))] as string[];
@@ -715,13 +720,37 @@ function SessionInner({
     });
 
     setLocalWork(workMap);
-    setTestResults(null);
-    setSubmissionSummary(null);
-    setTerminalLogs("");
+
+    // 3. Hydrate previous runs and submits from candidate evaluations history
+    const evals = ans?.evaluations || [];
+    const runEvals = evals.filter((e: any) => e.type === "RUN" || e.type === "EXECUTION");
+    const submitEvals = evals.filter((e: any) => e.type === "SUBMIT");
+
+    const latestRun = runEvals.length > 0 ? runEvals[runEvals.length - 1] : null;
+    const latestSubmit = submitEvals.length > 0 ? submitEvals[submitEvals.length - 1] : null;
+    const latestEval = evals.length > 0 ? evals[evals.length - 1] : null;
+
+    setTestResults(latestRun?.testResults || null);
+    setSubmissionSummary(latestSubmit?.testResults || null);
+    setTerminalLogs(latestEval?.logs || "");
     setIsRunning(false);
     setLoadingTab(null);
+    setSelectedTestCaseIndex(0);
 
-    // 3. Self-healing check
+    // Determine active terminal tab based on the latest evaluation
+    if (latestEval) {
+      if (latestEval.type === "SUBMIT") {
+        setActiveTerminalTab("submit");
+      } else if (latestRun && latestRun.testResults && latestRun.testResults.length > 0) {
+        setActiveTerminalTab("testCases");
+      } else {
+        setActiveTerminalTab("console");
+      }
+    } else {
+      setActiveTerminalTab("console");
+    }
+
+    // 4. Self-healing check (restores monitor on page reload if compilation is currently active)
     const meta = ans?.meta;
     if (meta?.is_evaluating === true && meta?.active_token) {
       setIsRunning(true);
