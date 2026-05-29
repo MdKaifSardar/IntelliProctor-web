@@ -16,6 +16,8 @@ import {
   HiOutlineCheckCircle,
   HiOutlineLockClosed,
   HiOutlineMicrophone,
+  HiOutlineTerminal,
+  HiPlay,
 } from "react-icons/hi";
 import toast from "react-hot-toast";
 import {
@@ -492,6 +494,343 @@ function SessionInner({
   const [isSaving, setIsSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
 
+  // ─── Coding IDE States ────────────────────────────
+  const [selectedLang, setSelectedLang] = useState<string>("");
+  const [localWork, setLocalWork] = useState<Record<string, string>>({});
+  const [isTerminalVisible, setIsTerminalVisible] = useState<boolean>(false);
+  const [terminalHeight, setTerminalHeight] = useState<number>(250);
+  const [activeTerminalTab, setActiveTerminalTab] = useState<"testCases" | "submit" | "console">("console");
+  const [loadingTab, setLoadingTab] = useState<"testCases" | "submit" | "console" | null>(null);
+  const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [terminalLogs, setTerminalLogs] = useState<string>("");
+  const [testResults, setTestResults] = useState<any[] | null>(null);
+  const [submissionSummary, setSubmissionSummary] = useState<any[] | null>(null);
+  const [selectedTestCaseIndex, setSelectedTestCaseIndex] = useState<number>(0);
+
+  const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const flushCodeDraft = useCallback(async (qId: string, customWork?: Record<string, string>) => {
+    const work = customWork || localWork;
+    const q = sortedQuestions.find((x: any) => x.id === qId);
+    if (!q || q.type !== "CODE") return;
+
+    const availableLangs = q.languages || ["python-3.14"];
+    const activeWorkArray: { lang: string; code: string }[] = [];
+
+    availableLangs.forEach((l: string) => {
+      const code = work[l];
+      if (code !== undefined && code.trim().length > 0) {
+        activeWorkArray.push({ lang: l, code: code });
+      }
+    });
+
+    if (activeWorkArray.length === 0) return;
+
+    setIsSaving(true);
+    try {
+      const token = await getIdToken();
+      if (!token) return;
+
+      const res = await fetch("/api/interviews/save-draft", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          orgId: context.orgId,
+          jobId: context.jobId,
+          interviewId: context.interviewId,
+          sessionId: context.sessionId,
+          questionId: qId,
+          active_work: activeWorkArray,
+        }),
+      });
+
+      if (res.ok) {
+        setLastSavedAt(new Date());
+        setAnswers((prev) => ({
+          ...prev,
+          [qId]: {
+            type: "CODE",
+            lang: selectedLang,
+            active_work: activeWorkArray,
+          },
+        }));
+      } else {
+        const data = await res.json();
+        console.error("Save code draft failed:", data.error);
+      }
+    } catch (err) {
+      console.error("Save code draft error:", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }, [context, sortedQuestions, localWork, selectedLang]);
+
+  const stopPolling = useCallback((finalLogs: string) => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    setIsRunning(false);
+    setLoadingTab(null);
+    setTerminalLogs((prev) => prev + finalLogs);
+  }, []);
+
+  const pollExecutionStatus = useCallback((token: string, qId: string) => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+    }
+
+    let attempts = 0;
+    const maxAttempts = 60; // 60 * 1.5s = 90s (Matches Server Lock/Execution Timeout)
+
+    pollTimerRef.current = setInterval(async () => {
+      attempts++;
+      if (attempts > maxAttempts) {
+        stopPolling(">> Execution Timeout: No response from server after 90 seconds.\n");
+        return;
+      }
+
+      try {
+        const idToken = await getIdToken();
+        if (!idToken) return;
+
+        const url = `/api/interviews/session-answers?orgId=${context.orgId}&jobId=${context.jobId}&interviewId=${context.interviewId}&sessionId=${context.sessionId}&questionId=${qId}`;
+        const res = await fetch(url, {
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+          },
+        });
+
+        if (!res.ok) {
+          console.error("Poll execution answers failed:", res.statusText);
+          return;
+        }
+
+        const data = await res.json();
+        const meta = data.meta || {};
+        const isEvaluating = meta.is_evaluating === true;
+        const latestToken = meta.active_token;
+
+        // Detect stale execution token lock
+        if (latestToken && latestToken !== token) {
+          stopPolling(">> Execution Superseded: A newer execution run was detected. Stopping monitor.\n");
+          return;
+        }
+
+        if (!isEvaluating) {
+          const evals = data.evaluations || [];
+          if (evals.length > 0) {
+            const lastEval = evals[evals.length - 1];
+            const type = lastEval.type || "EXECUTION";
+            const logs = lastEval.logs || "";
+            const timeVal = lastEval.time || "";
+            const memoryVal = lastEval.memory || "";
+            const results = lastEval.testResults || [];
+
+            // Sync states
+            if (type === "SUBMIT") {
+              setSubmissionSummary(results);
+              setActiveTerminalTab("submit");
+            } else {
+              setTestResults(results);
+              if (results.length > 0) {
+                setActiveTerminalTab("testCases");
+              } else {
+                setActiveTerminalTab("console");
+              }
+            }
+
+            const stats = `\n>> Execution details: Time: ${timeVal}s, Memory: ${memoryVal} KB\n`;
+            stopPolling(`>> ${type} Complete.\n\n${logs}${stats}`);
+
+            // Update the main answers object with evaluations from polling
+            setAnswers((prev) => {
+              const prevAns = prev[qId] || {};
+              return {
+                ...prev,
+                [qId]: {
+                  ...prevAns,
+                  meta: meta,
+                  evaluations: evals,
+                },
+              };
+            });
+          } else {
+            stopPolling(">> Error: No execution results found.\n");
+          }
+        }
+      } catch (err) {
+        console.error("Error polling execution answers:", err);
+      }
+    }, 1500);
+  }, [context, stopPolling]);
+
+  const initializeCodingState = useCallback((q: any) => {
+    if (!q || q.type !== "CODE") return;
+
+    const ans = answers[q.id];
+    const availableLangs = q.languages || ["python-3.14"];
+
+    // 1. Determine active language
+    const currentLang = ans?.lang || availableLangs[0];
+    setSelectedLang(currentLang);
+
+    // 2. Hydrate workspace map for ALL supported languages
+    const workMap: Record<string, string> = {};
+    availableLangs.forEach((l: string) => {
+      let code = q.starterCodes?.[l] || `// Start coding in ${l} here...`;
+
+      if (ans && ans.type === "CODE" && Array.isArray(ans.active_work)) {
+        const found = ans.active_work.find((item: any) => item.lang === l);
+        if (found) {
+          code = found.code || "";
+        }
+      }
+      workMap[l] = code;
+    });
+
+    setLocalWork(workMap);
+    setTestResults(null);
+    setSubmissionSummary(null);
+    setTerminalLogs("");
+    setIsRunning(false);
+    setLoadingTab(null);
+
+    // 3. Self-healing check
+    const meta = ans?.meta;
+    if (meta?.is_evaluating === true && meta?.active_token) {
+      setIsRunning(true);
+      setIsTerminalVisible(true);
+      setTerminalLogs(">> Resuming execution monitor...\n");
+      const activeTab = meta.status === "PENDING" && meta.last_result?.type === "SUBMIT" ? "submit" : "testCases";
+      setActiveTerminalTab(activeTab as any);
+      setLoadingTab(activeTab as any);
+      pollExecutionStatus(meta.active_token, q.id);
+    }
+  }, [answers, pollExecutionStatus]);
+
+  const handleRunCode = async (isSubmit: boolean) => {
+    const q = sortedQuestions[currentQuestionIndex];
+    if (!q || q.type !== "CODE" || isRunning) return;
+
+    const code = localWork[selectedLang] || "";
+    if (!code.trim()) {
+      toast.error("Please write some code before running.");
+      return;
+    }
+
+    if (isSubmit) {
+      const confirmSubmit = window.confirm(
+        `Submit Solution?\nThis will evaluate your current ${selectedLang} code against all test cases (including hidden ones) for final grading.`
+      );
+      if (!confirmSubmit) return;
+    }
+
+    // Save draft first to keep it fully synced
+    await flushCodeDraft(q.id);
+
+    setIsRunning(true);
+    setIsTerminalVisible(true);
+    setTerminalLogs(`>> Initiating execution environment for ${selectedLang}...\n`);
+    const targetTab = isSubmit ? "submit" : "testCases";
+    setActiveTerminalTab(targetTab);
+    setLoadingTab(targetTab);
+
+    try {
+      const idToken = await getIdToken();
+      if (!idToken) {
+        toast.error("Authentication expired. Please log in again.");
+        setIsRunning(false);
+        setLoadingTab(null);
+        return;
+      }
+
+      const res = await fetch("/api/interviews/execute", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          orgId: context.orgId,
+          jobId: context.jobId,
+          interviewId: context.interviewId,
+          sessionId: context.sessionId,
+          questionId: q.id,
+          lang: selectedLang,
+          code: code,
+          isSubmit: isSubmit,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        setIsRunning(false);
+        setLoadingTab(null);
+        const errMsg = res.status === 429
+          ? ">> Server is busy with another execution. Please wait.\n"
+          : `>> Trigger Error: ${data.error || "Execution failed"}\n`;
+        setTerminalLogs((prev) => prev + errMsg);
+        toast.error(data.error || "Failed to trigger code execution");
+        return;
+      }
+
+      if (data.token) {
+        pollExecutionStatus(data.token, q.id);
+      }
+    } catch (err) {
+      console.error("Execute code trigger error:", err);
+      setIsRunning(false);
+      setLoadingTab(null);
+      setTerminalLogs((prev) => prev + `>> Trigger Error: Network request failed\n`);
+      toast.error("Network error. Failed to execute code.");
+    }
+  };
+
+  const handleCodeChange = (lang: string, code: string) => {
+    setLocalWork((prev) => ({
+      ...prev,
+      [lang]: code,
+    }));
+  };
+
+  // Synchronize local workspace state on question loads
+  useEffect(() => {
+    const q = sortedQuestions[currentQuestionIndex];
+    if (q && q.type === "CODE") {
+      initializeCodingState(q);
+    }
+
+    return () => {
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+  }, [currentQuestionIndex, sortedQuestions, initializeCodingState]);
+
+  // Set up auto-saving (every 30 seconds) for CODE questions
+  useEffect(() => {
+    const q = sortedQuestions[currentQuestionIndex];
+    if (!q || q.type !== "CODE") return;
+
+    autoSaveTimerRef.current = setInterval(() => {
+      flushCodeDraft(q.id);
+    }, 30000);
+
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearInterval(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
+  }, [currentQuestionIndex, sortedQuestions, flushCodeDraft]);
+
   // Refs for tracking local states and queuing
   const localAnswersRef = useRef<Record<string, any>>(context.answers || {});
   const lastQueuedAnswersRef = useRef<Record<string, any>>(context.answers || {});
@@ -607,25 +946,27 @@ function SessionInner({
       }, 2500);
     }
   }, [flushPendingText, triggerNextSave]);
-
   const handleNavigate = useCallback((newIndex: number) => {
     if (newIndex < 0 || newIndex >= sortedQuestions.length) return;
 
-    // Flush any pending text of the current question before moving
     const currentQuestion = sortedQuestions[currentQuestionIndex];
     if (currentQuestion) {
-      flushPendingText(currentQuestion.id);
+      if (currentQuestion.type === "CODE") {
+        flushCodeDraft(currentQuestion.id);
+      } else {
+        flushPendingText(currentQuestion.id);
+      }
     }
 
     setCurrentQuestionIndex(newIndex);
-  }, [currentQuestionIndex, sortedQuestions, flushPendingText]);
+  }, [currentQuestionIndex, sortedQuestions, flushPendingText, flushCodeDraft]);
 
-  // Clean up debounce timer on unmount
+  // Clean up timers on unmount
   useEffect(() => {
     return () => {
-      if (debouncedTimerRef.current) {
-        clearTimeout(debouncedTimerRef.current);
-      }
+      if (debouncedTimerRef.current) clearTimeout(debouncedTimerRef.current);
+      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      if (autoSaveTimerRef.current) clearInterval(autoSaveTimerRef.current);
     };
   }, []);
 
@@ -640,14 +981,16 @@ function SessionInner({
   // ─── Submit Interview ──────────────────────────────
 
   const handleSubmit = async () => {
-    // Flush current question's pending text synchronously
     const currentQuestion = sortedQuestions[currentQuestionIndex];
     if (currentQuestion) {
-      flushPendingText(currentQuestion.id);
+      if (currentQuestion.type === "CODE") {
+        await flushCodeDraft(currentQuestion.id);
+      } else {
+        flushPendingText(currentQuestion.id);
+      }
     }
 
     setIsSubmitting(true);
-
     try {
       // Stop proctoring and wait for the final telemetry flush to complete
       await proctoring.stopEngine();
@@ -1059,17 +1402,314 @@ function SessionInner({
                     )}
 
                     {activeQuestion.type === "CODE" && (
-                      <div className="bg-orange-500/5 border border-orange-500/20 rounded-2xl p-8 flex flex-col items-center justify-center text-center gap-4 h-full">
-                        <div className="w-16 h-16 rounded-2xl bg-orange-500/10 flex items-center justify-center text-orange-500 animate-pulse">
-                          <HiOutlineCode className="w-8 h-8" />
+                      <div className="flex-1 flex flex-col min-h-0 h-full relative">
+                        {/* Editor Header Bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--color-border)] mb-3 shrink-0">
+                          {/* Language Tabs */}
+                          <div className="flex items-center gap-1.5 overflow-x-auto">
+                            {(activeQuestion.languages || ["python-3.14"]).map((lang: string) => {
+                              const isActive = lang === selectedLang;
+                              return (
+                                <button
+                                  key={lang}
+                                  onClick={() => setSelectedLang(lang)}
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition select-none cursor-pointer outline-none ${
+                                    isActive
+                                      ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/20"
+                                      : "bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-white"
+                                  }`}
+                                >
+                                  {lang === "python-3.14" ? "Python 3" :
+                                   lang === "openjdk-25" ? "Java" :
+                                   lang === "g++-15" ? "C++" :
+                                   lang === "gcc-15" ? "C" :
+                                   lang === "typescript-deno" ? "TypeScript" :
+                                   lang}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Toolbar Actions */}
+                          <div className="flex items-center gap-2">
+                            {/* Toggle Terminal */}
+                            <button
+                              onClick={() => setIsTerminalVisible(!isTerminalVisible)}
+                              className={`p-2 rounded-lg border transition cursor-pointer select-none outline-none ${
+                                isTerminalVisible
+                                  ? "bg-indigo-500/10 border-indigo-500 text-indigo-400"
+                                  : "bg-[var(--color-bg-tertiary)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-white"
+                              }`}
+                              title="Toggle Terminal"
+                            >
+                              <HiOutlineTerminal className="w-4 h-4" />
+                            </button>
+
+                            {/* Run Code */}
+                            <button
+                              onClick={() => handleRunCode(false)}
+                              disabled={isRunning}
+                              className="px-3.5 py-1.5 rounded-lg bg-green-600/15 border border-green-500/30 text-green-400 text-xs font-bold transition hover:bg-green-600/25 disabled:opacity-50 disabled:pointer-events-none flex items-center gap-1.5 select-none cursor-pointer outline-none"
+                            >
+                              <HiPlay className="w-3.5 h-3.5" />
+                              <span>RUN</span>
+                            </button>
+
+                            {/* Submit Solution */}
+                            <button
+                              onClick={() => handleRunCode(true)}
+                              disabled={isRunning}
+                              className="px-3.5 py-1.5 rounded-lg bg-orange-600/15 border border-orange-500/30 text-orange-400 text-xs font-bold transition hover:bg-orange-600/25 disabled:opacity-50 disabled:pointer-events-none flex items-center gap-1.5 select-none cursor-pointer outline-none"
+                            >
+                              <HiOutlineUpload className="w-3.5 h-3.5" />
+                              <span>SUBMIT</span>
+                            </button>
+                          </div>
                         </div>
-                        <h3 className="text-lg font-bold text-white">Coding Sandbox Unavailable</h3>
-                        <p className="text-sm text-[var(--color-text-secondary)] max-w-md leading-relaxed">
-                          Coding questions are not supported in the web sandbox yet. Please continue with other questions or use the desktop client to complete coding challenges.
-                        </p>
-                        <div className="text-xs px-3 py-1.5 rounded-lg bg-orange-500/10 text-orange-400 font-mono font-medium">
-                          Languages: {activeQuestion.languages?.join(", ") || "None specified"}
+
+                        {/* Editor Space */}
+                        <div className="flex-1 flex overflow-hidden bg-[#0d1117] rounded-xl border border-[var(--color-border)] relative min-h-[250px]">
+                          {/* Line Number Gutter */}
+                          <div
+                            id="editor-gutter"
+                            className="w-10 bg-[#090d13] text-right pr-2.5 select-none border-r border-[var(--color-border)] font-mono text-[11px] text-white/25 overflow-hidden py-4 shrink-0"
+                          >
+                            {Array.from({ length: Math.max(1, (localWork[selectedLang] || "").split("\n").length) }).map((_, i) => (
+                              <div key={i} style={{ height: "20px", lineHeight: "20px" }}>
+                                {i + 1}
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Code Input Textarea */}
+                          <textarea
+                            value={localWork[selectedLang] || ""}
+                            onChange={(e) => handleCodeChange(selectedLang, e.target.value)}
+                            onScroll={(e) => {
+                              const gutter = document.getElementById("editor-gutter");
+                              if (gutter) gutter.scrollTop = e.currentTarget.scrollTop;
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Tab") {
+                                e.preventDefault();
+                                const start = e.currentTarget.selectionStart;
+                                const end = e.currentTarget.selectionEnd;
+                                const val = e.currentTarget.value;
+                                const newVal = val.substring(0, start) + "    " + val.substring(end);
+                                setLocalWork((prev) => ({
+                                  ...prev,
+                                  [selectedLang]: newVal,
+                                }));
+                                setTimeout(() => {
+                                  e.currentTarget.selectionStart = e.currentTarget.selectionEnd = start + 4;
+                                }, 0);
+                              }
+                            }}
+                            className="flex-1 bg-transparent text-white font-mono text-[11px] p-4 focus:outline-none resize-none h-full overflow-y-auto leading-5"
+                            style={{ lineHeight: "20px", whiteSpace: "pre", wordBreak: "normal" }}
+                            placeholder="// Write your code here..."
+                          />
                         </div>
+
+                        {/* Mock Terminal (Inside Workspace, at the bottom) */}
+                        {isTerminalVisible && (
+                          <div 
+                            className="mt-3 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-xl overflow-hidden flex flex-col shrink-0 relative"
+                            style={{ height: `${terminalHeight}px` }}
+                          >
+                            {/* Drag Handle */}
+                            <div
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                const startY = e.clientY;
+                                const startH = terminalHeight;
+                                const handleMouseMove = (moveEvent: MouseEvent) => {
+                                  const deltaY = moveEvent.clientY - startY;
+                                  const newH = Math.max(120, Math.min(600, startH - deltaY));
+                                  setTerminalHeight(newH);
+                                };
+                                const handleMouseUp = () => {
+                                  window.removeEventListener("mousemove", handleMouseMove);
+                                  window.removeEventListener("mouseup", handleMouseUp);
+                                };
+                                window.addEventListener("mousemove", handleMouseMove);
+                                window.addEventListener("mouseup", handleMouseUp);
+                              }}
+                              className="h-1 bg-[var(--color-border)] hover:bg-indigo-500/50 cursor-ns-resize transition-colors w-full shrink-0"
+                            />
+
+                            {/* Terminal Tabs / Close Bar */}
+                            <div className="h-9 px-3 bg-black/40 border-b border-[var(--color-border)] flex items-center justify-between shrink-0">
+                              <div className="flex items-center gap-1.5 h-full">
+                                {(["testCases", "submit", "console"] as const).map((tab) => {
+                                  const isActive = activeTerminalTab === tab;
+                                  const label = tab === "testCases" ? "Test Cases" :
+                                                tab === "submit" ? "Submit" : "Console";
+                                  return (
+                                    <button
+                                      key={tab}
+                                      onClick={() => setActiveTerminalTab(tab)}
+                                      className={`px-3 h-full text-[10px] uppercase font-bold tracking-wider transition border-b-2 select-none cursor-pointer outline-none ${
+                                        isActive
+                                          ? "text-white border-green-400"
+                                          : "text-[var(--color-text-secondary)] border-transparent hover:text-white"
+                                      }`}
+                                    >
+                                      {label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <button
+                                onClick={() => setIsTerminalVisible(false)}
+                                className="text-[var(--color-text-secondary)] hover:text-white p-1 rounded transition select-none cursor-pointer outline-none"
+                              >
+                                <HiOutlineX className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            {/* Tab Content Panel */}
+                            <div className="flex-1 overflow-y-auto p-4 font-mono text-xs bg-[#090d13] text-[#D4D4D4] relative">
+                              
+                              {/* 1. Test Cases View */}
+                              {activeTerminalTab === "testCases" && (() => {
+                                const baseCases = activeQuestion.publicTestCases?.map((tc: any, idx: number) => ({
+                                  id: tc.id || `tc_${idx}`,
+                                  input: tc.input || "",
+                                  expected: tc.output || "",
+                                  actual: null,
+                                  passed: false,
+                                })) || [];
+
+                                const resultsToShow = baseCases.map((base: any, idx: number) => {
+                                  if (testResults && idx < testResults.length) {
+                                    return testResults[idx];
+                                  }
+                                  return base;
+                                });
+
+                                if (resultsToShow.length === 0) {
+                                  return <div className="text-center py-8 text-white/40">No test cases available</div>;
+                                }
+
+                                const activeIdx = Math.min(selectedTestCaseIndex, resultsToShow.length - 1);
+                                const currentCase = resultsToShow[activeIdx];
+                                const hasRun = testResults !== null;
+                                const isRedacted = hasRun && currentCase.actual === null && currentCase.expected === null;
+
+                                return (
+                                  <div className="flex gap-4 h-full min-h-0">
+                                    {/* Sidebar */}
+                                    <div className="w-28 border-r border-white/5 pr-3 overflow-y-auto flex flex-col gap-1 shrink-0">
+                                      {resultsToShow.map((tc: any, idx: number) => {
+                                        const isSel = idx === activeIdx;
+                                        return (
+                                          <button
+                                            key={tc.id}
+                                            onClick={() => setSelectedTestCaseIndex(idx)}
+                                            className={`w-full text-left p-2 rounded-lg text-[10px] font-bold flex items-center gap-1.5 transition select-none cursor-pointer outline-none ${
+                                              isSel ? "bg-white/10 text-white" : "text-white/40 hover:text-white/70"
+                                            }`}
+                                          >
+                                            <span className={`w-1.5 h-1.5 rounded-full ${
+                                              hasRun
+                                                ? tc.passed
+                                                  ? "bg-green-400"
+                                                  : "bg-red-400"
+                                                : "bg-white/20"
+                                            }`} />
+                                            <span>Case {idx + 1}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+
+                                    {/* Detail Panel */}
+                                    <div className="flex-1 overflow-y-auto space-y-3">
+                                      {isRedacted ? (
+                                        <div className="p-3 bg-indigo-950/30 border border-indigo-500/20 rounded-lg flex items-center gap-2.5">
+                                          <HiOutlineLockClosed className="w-5 h-5 text-indigo-400" />
+                                          <div>
+                                            <div className="text-white font-bold text-xs">Hidden Test Case</div>
+                                            <div className="text-[10px] text-white/50">Detailed inputs and outputs are hidden for grading security.</div>
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <>
+                                          <div>
+                                            <div className="text-[9px] uppercase tracking-wider text-white/30 font-bold mb-1">Input</div>
+                                            <pre className="p-2 bg-black/40 rounded text-[10px] select-all overflow-x-auto whitespace-pre-wrap">{currentCase.input || "(Empty)"}</pre>
+                                          </div>
+                                          <div>
+                                            <div className="text-[9px] uppercase tracking-wider text-white/30 font-bold mb-1">Expected Output</div>
+                                            <pre className="p-2 bg-black/40 rounded text-[10px] select-all overflow-x-auto whitespace-pre-wrap">{currentCase.expected || "(Empty)"}</pre>
+                                          </div>
+                                          <div>
+                                            <div className="text-[9px] uppercase tracking-wider text-white/30 font-bold mb-1">Actual Output</div>
+                                            <pre className={`p-2 bg-black/40 rounded text-[10px] select-all overflow-x-auto whitespace-pre-wrap ${
+                                              hasRun && !currentCase.passed ? "text-red-400" : "text-white/70"
+                                            }`}>{hasRun ? (currentCase.actual || currentCase.error || "(Empty)") : "(Not run yet)"}</pre>
+                                          </div>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+
+                              {/* 2. Submit View */}
+                              {activeTerminalTab === "submit" && (() => {
+                                if (!submissionSummary || submissionSummary.length === 0) {
+                                  return (
+                                    <div className="flex flex-col items-center justify-center text-center py-8 text-white/30 gap-1.5">
+                                      <HiOutlineUpload className="w-6 h-6 opacity-35" />
+                                      <span>Ready for Evaluation.<br />Submit your solution to evaluate all test cases.</span>
+                                    </div>
+                                  );
+                                }
+                                return (
+                                  <div className="space-y-2">
+                                    {submissionSummary.map((res: any, idx: number) => (
+                                      <div
+                                        key={res.id || idx}
+                                        className={`p-3 rounded-lg border flex items-center justify-between bg-white/[0.02] ${
+                                          res.passed
+                                            ? "border-green-500/10"
+                                            : "border-red-500/10"
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-2">
+                                          <span className={`w-2 h-2 rounded-full ${res.passed ? "bg-green-400" : "bg-red-400"}`} />
+                                          <span className="font-bold text-white text-[11px]">Test Case #{idx + 1}</span>
+                                        </div>
+                                        <span className={`font-black text-[9px] tracking-wider ${res.passed ? "text-green-400" : "text-red-400"}`}>
+                                          {res.passed ? "PASSED" : "FAILED"}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
+
+                              {/* 3. Console View */}
+                              {activeTerminalTab === "console" && (
+                                <pre className="whitespace-pre-wrap leading-relaxed select-all text-[11px] text-white/80">
+                                  {terminalLogs.trim() || "Waiting for execution..."}
+                                </pre>
+                              )}
+
+                              {/* Loading overlay */}
+                              {loadingTab === activeTerminalTab && (
+                                <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center gap-3 z-10">
+                                  <span className="w-6 h-6 border-2 border-indigo-500/20 border-t-indigo-400 rounded-full animate-spin" />
+                                  <span className="text-[11px] text-white/70 font-semibold tracking-wider">Evaluating Code...</span>
+                                </div>
+                              )}
+
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
