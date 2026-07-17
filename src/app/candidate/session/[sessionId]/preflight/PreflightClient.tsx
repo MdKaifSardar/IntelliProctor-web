@@ -256,6 +256,18 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
     onCalibrationFrame,
   );
 
+  // ─── Prevent Context Menu (Right Click) Globally ───
+
+  useEffect(() => {
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+    document.addEventListener("contextmenu", handleContextMenu);
+    return () => {
+      document.removeEventListener("contextmenu", handleContextMenu);
+    };
+  }, []);
+
   // ─── Sync camera stream to video element (after React renders it) ───
 
   useEffect(() => {

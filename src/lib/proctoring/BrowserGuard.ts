@@ -38,6 +38,38 @@ let _state: BrowserGuardState = {
 let _handleVisibility: (() => void) | null = null;
 let _handleFullscreen: (() => void) | null = null;
 let _handleCopyPaste: ((e: Event) => void) | null = null;
+let _handleContextMenu: ((e: Event) => void) | null = null;
+
+const fullscreenEvents = [
+  "fullscreenchange",
+  "webkitfullscreenchange",
+  "mozfullscreenchange",
+  "MSFullscreenChange",
+];
+
+function getFullscreenElement(): Element | null {
+  const doc = document as any;
+  return (
+    doc.fullscreenElement ||
+    doc.webkitFullscreenElement ||
+    doc.mozFullScreenElement ||
+    doc.msFullscreenElement ||
+    null
+  );
+}
+
+const isTargetingEditor = (target: HTMLElement | null): boolean => {
+  if (!target) return false;
+  if (target.id === "workspace-code-textarea") return true;
+  let current: HTMLElement | null = target;
+  while (current) {
+    if (current.id === "workspace-code-textarea") {
+      return true;
+    }
+    current = current.parentElement;
+  }
+  return false;
+};
 
 /**
  * Attach all browser event listeners.
@@ -47,7 +79,7 @@ export function attach(config: BrowserGuardConfig): void {
   if (_state.isAttached) detach();
 
   _config = config;
-  _state.isFullscreen = !!document.fullscreenElement;
+  _state.isFullscreen = !!getFullscreenElement();
   log(`Attached (tolerance: ${config.tabSwitchTolerance})`);
 
   _handleVisibility = () => {
@@ -65,7 +97,7 @@ export function attach(config: BrowserGuardConfig): void {
   };
 
   _handleFullscreen = () => {
-    const isFs = !!document.fullscreenElement;
+    const isFs = !!getFullscreenElement();
     const wasFs = _state.isFullscreen;
     _state.isFullscreen = isFs;
 
@@ -81,42 +113,69 @@ export function attach(config: BrowserGuardConfig): void {
   };
 
   _handleCopyPaste = (e: Event) => {
-    log(`Violation: COPY_PASTE — ${e.type} (LOW)`);
-    _config?.onViolation({
-      type: "COPY_PASTE",
-      timestamp: new Date().toISOString(),
-      severity: "LOW",
-      detail: `${e.type} attempt detected`,
-    });
+    const target = e.target as HTMLElement;
+    if (isTargetingEditor(target)) return;
+    
+    // Silently block copying, pasting, and cutting outside the code editor
+    e.preventDefault();
+  };
+
+  _handleContextMenu = (e: Event) => {
+    // Silently block right-clicks (context menu) globally
+    e.preventDefault();
   };
 
   document.addEventListener("visibilitychange", _handleVisibility);
-  document.addEventListener("fullscreenchange", _handleFullscreen);
+  fullscreenEvents.forEach((ev) => {
+    document.addEventListener(ev, _handleFullscreen!);
+  });
   document.addEventListener("copy", _handleCopyPaste);
   document.addEventListener("paste", _handleCopyPaste);
+  document.addEventListener("cut", _handleCopyPaste);
+  document.addEventListener("contextmenu", _handleContextMenu);
 
   _state.isAttached = true;
+
+  // Trigger violation if proctoring starts outside of fullscreen mode
+  if (!_state.isFullscreen) {
+    log("Violation: INITIAL_FULLSCREEN_EXIT (MEDIUM)");
+    _config?.onViolation({
+      type: "FULLSCREEN_EXIT",
+      timestamp: new Date().toISOString(),
+      severity: "MEDIUM",
+      detail: "Candidate was not in fullscreen mode when proctoring started",
+    });
+  }
 }
 
 /** Remove all browser event listeners. */
 export function detach(): void {
   if (_handleVisibility) document.removeEventListener("visibilitychange", _handleVisibility);
-  if (_handleFullscreen) document.removeEventListener("fullscreenchange", _handleFullscreen);
+  if (_handleFullscreen) {
+    fullscreenEvents.forEach((ev) => {
+      document.removeEventListener(ev, _handleFullscreen!);
+    });
+  }
   if (_handleCopyPaste) {
     document.removeEventListener("copy", _handleCopyPaste);
     document.removeEventListener("paste", _handleCopyPaste);
+    document.removeEventListener("cut", _handleCopyPaste);
+  }
+  if (_handleContextMenu) {
+    document.removeEventListener("contextmenu", _handleContextMenu);
   }
 
   _handleVisibility = null;
   _handleFullscreen = null;
   _handleCopyPaste = null;
+  _handleContextMenu = null;
   _state.isAttached = false;
   log("Detached");
 }
 
 /** Get the current guard state. */
 export function getState(): Readonly<BrowserGuardState> {
-  return { ..._state };
+  return { ..._state, isFullscreen: !!getFullscreenElement() };
 }
 
 /** Reset tab switch counter (e.g., on session start). */
@@ -126,5 +185,14 @@ export function resetCounters(): void {
 
 /** Request fullscreen on the document element. */
 export function requestFullscreen(): void {
-  document.documentElement.requestFullscreen?.().catch(() => {});
+  const el = document.documentElement as any;
+  const requestMethod =
+    el.requestFullscreen ||
+    el.webkitRequestFullscreen ||
+    el.mozRequestFullScreen ||
+    el.msRequestFullscreen;
+
+  if (requestMethod) {
+    requestMethod.call(el).catch(() => {});
+  }
 }
