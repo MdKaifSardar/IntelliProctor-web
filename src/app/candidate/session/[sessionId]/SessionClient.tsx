@@ -484,8 +484,6 @@ function SessionInner({
           proctoring.startEngine(null);
         }
 
-        // Enter fullscreen
-        proctoring.requestFullscreen();
       } catch (err) {
         console.error("Start session error:", err);
         const errMsg = err instanceof Error ? err.message : "Failed to start session";
@@ -511,6 +509,18 @@ function SessionInner({
       window.removeEventListener("beforeunload", handleBeforeUnload);
     };
   }, [isStarting, startError]);
+
+  // ─── Prevent Context Menu (Right Click) Globally ───
+
+  useEffect(() => {
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+    document.addEventListener("contextmenu", handleContextMenu);
+    return () => {
+      document.removeEventListener("contextmenu", handleContextMenu);
+    };
+  }, []);
 
   // ─── Question System States ───────────────────────
   const sortedQuestions = useMemo(() => {
@@ -1194,7 +1204,7 @@ function SessionInner({
   }
 
   // Defensive lock-out overlay if fullscreen is exited during active session
-  if (startedAt && !isFullscreen) {
+  if (startedAt && !isFullscreen && !isSubmitting) {
     return (
       <div className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
         <div className="bg-[var(--color-bg-secondary)] border border-red-500/20 rounded-3xl p-8 max-w-md w-full text-center shadow-2xl flex flex-col items-center gap-6">
@@ -1372,7 +1382,7 @@ function SessionInner({
                     Statement
                   </h3>
                   
-                  <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)] leading-relaxed font-medium">
+                  <div className="prose prose-invert max-w-none text-sm text-[var(--color-text)] leading-relaxed font-medium select-none">
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
                       components={{
@@ -1602,6 +1612,7 @@ function SessionInner({
 
                           {/* Code Input Textarea */}
                           <textarea
+                            id="workspace-code-textarea"
                             value={localWork[selectedLang] || ""}
                             onChange={(e) => handleCodeChange(selectedLang, e.target.value)}
                             onScroll={(e) => {
