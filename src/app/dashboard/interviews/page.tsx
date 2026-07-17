@@ -12,6 +12,7 @@ import {
   HiOutlineClipboardCopy,
   HiOutlineCheck,
   HiOutlineLink,
+  HiOutlineLockClosed,
 } from "react-icons/hi";
 import { toast } from "react-hot-toast";
 import { listMyInterviews } from "@/lib/actions/session/actions";
@@ -47,6 +48,10 @@ const decisionColors: Record<string, string> = {
   REJECT: "bg-red-500/10 text-red-500 border-red-500/20",
   OFFER: "bg-green-500/10 text-green-500 border-green-500/20",
   PENDING: "bg-gray-500/10 text-gray-500 border-gray-500/20",
+};
+
+const isLockedStatus = (status: string): boolean => {
+  return status !== "INVITED";
 };
 
 interface AvailableFilters {
@@ -317,7 +322,28 @@ export default function InterviewsPage() {
                     </div>
                   </div>
 
-                  {iv.interviewCode && iv.deliveryMethod === "WEB" ? (
+                  {isLockedStatus(iv.status) ? (
+                    iv.deliveryMethod === "WEB" ? (
+                      <div className="w-fit flex items-center gap-2 px-4 py-3 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] text-[var(--color-text-secondary)] opacity-60 cursor-not-allowed select-none">
+                        <span className="text-sm font-mono font-bold tracking-wider uppercase">
+                          Closed
+                        </span>
+                        <HiOutlineLockClosed className="w-5 h-5 opacity-60" />
+                      </div>
+                    ) : (
+                      <div className="w-fit flex items-center gap-3 px-4 py-2 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] opacity-60 cursor-not-allowed select-none">
+                        <div className="flex flex-col">
+                          <span className="text-[9px] uppercase tracking-widest font-black opacity-60 leading-none mb-1 text-[var(--color-text-secondary)]">
+                            Code Inactive
+                          </span>
+                          <code className="text-sm font-mono font-bold tracking-wider text-[var(--color-text-secondary)]">
+                            {iv.interviewCode}
+                          </code>
+                        </div>
+                        <HiOutlineLockClosed className="w-5 h-5 opacity-60 text-[var(--color-text-secondary)]" />
+                      </div>
+                    )
+                  ) : iv.interviewCode && iv.deliveryMethod === "WEB" ? (
                     <a
                       href={`/candidate/join?code=${iv.interviewCode}`}
                       className="w-fit flex items-center gap-3 px-4 py-3 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all cursor-pointer shadow-sm active:scale-95 hover:border-indigo-500/40 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/5 text-indigo-600 dark:text-indigo-400"
