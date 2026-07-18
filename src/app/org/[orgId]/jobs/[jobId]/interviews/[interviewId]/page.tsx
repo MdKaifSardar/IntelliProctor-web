@@ -251,7 +251,7 @@ export default function InterviewDetailPage() {
         detect_multiple_faces: editDetectMultipleFaces,
         forbidden_objects: editForbidden,
         confidence_threshold: editConfidence,
-        audio_enabled: editAudioEnabled,
+        audio_enabled: editModules.includes("audio") ? (interview.deliveryMethod === "WEB" ? true : editAudioEnabled) : false,
         noise_sensitivity: editNoiseSens,
         gaze_sensitivity: editGazeSens,
         face_absence_timeout: editFaceTimeout,
@@ -877,18 +877,20 @@ export default function InterviewDetailPage() {
                     <span className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
                       Audio Monitoring
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setEditAudioEnabled(!editAudioEnabled)}
-                      disabled={!editModules.includes("audio")}
-                      className={`w-10 h-6 rounded-full transition relative ${editAudioEnabled ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`}
-                    >
-                      <span
-                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${editAudioEnabled ? "left-[18px]" : "left-0.5"}`}
-                      />
-                    </button>
+                    {interview.deliveryMethod !== "WEB" && (
+                      <button
+                        type="button"
+                        onClick={() => setEditAudioEnabled(!editAudioEnabled)}
+                        disabled={!editModules.includes("audio")}
+                        className={`w-10 h-6 rounded-full transition relative ${editAudioEnabled ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${editAudioEnabled ? "left-[18px]" : "left-0.5"}`}
+                        />
+                      </button>
+                    )}
                   </div>
-                  {editAudioEnabled && (
+                  {(editAudioEnabled || interview.deliveryMethod === "WEB") && (
                     <div>
                       <div className="flex justify-between mb-1">
                         <span className="text-sm text-[var(--color-text)]">
