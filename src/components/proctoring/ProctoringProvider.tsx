@@ -513,7 +513,9 @@ export function ProctoringProvider({
             detail: "Microphone stream is missing on session entry",
           });
         }
-        setIsKickedOut(true);
+        if (isVideoRequired || isAudioRequired) {
+          setIsKickedOut(true);
+        }
       } else {
         const hasVideoTrack = stream.getVideoTracks().length > 0;
         const hasAudioTrack = stream.getAudioTracks().length > 0;
