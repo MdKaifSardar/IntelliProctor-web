@@ -233,9 +233,13 @@ function ProctoringStatusPanel({
       <div className="space-y-2">
         {isFaceEnabled && (
           <div className="flex items-center justify-between text-xs">
-            <span className="text-[var(--color-text-secondary)]">Gaze Monitor</span>
+            <span className="text-[var(--color-text-secondary)]">
+              {isGazeEnabled ? "Gaze Monitor" : "Face Monitor"}
+            </span>
             <span className={`font-semibold flex items-center gap-1.5 ${
-              proctoring.faceCount === 0
+              proctoring.isCameraMuted || !proctoring.activeStream
+                ? "text-[var(--color-text-secondary)]"
+                : proctoring.faceCount === 0
                 ? "text-red-500 animate-pulse"
                 : proctoring.faceCount > 1
                 ? "text-red-500 animate-pulse"
@@ -245,7 +249,12 @@ function ProctoringStatusPanel({
                 ? "text-red-500 font-bold animate-pulse"
                 : "text-green-500"
             }`}>
-              {proctoring.faceCount === 0 ? (
+              {proctoring.isCameraMuted || !proctoring.activeStream ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
+                  Offline
+                </>
+              ) : proctoring.faceCount === 0 ? (
                 <>
                   <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
                   No Face
@@ -291,13 +300,20 @@ function ProctoringStatusPanel({
             <div className="flex items-center justify-between text-xs">
               <span className="text-[var(--color-text-secondary)]">Audio Monitor</span>
               <span className={`font-semibold flex items-center gap-1.5 transition-colors duration-200 ${
-                proctoring.audioEnabled
+                proctoring.isMicMuted || !proctoring.activeStream
+                  ? "text-[var(--color-text-secondary)]"
+                  : proctoring.audioEnabled
                   ? proctoring.isNoiseDetected
                     ? "text-red-500 animate-pulse"
                     : "text-green-500"
                   : "text-[var(--color-text-secondary)]"
               }`}>
-                {proctoring.audioEnabled ? (
+                {proctoring.isMicMuted || !proctoring.activeStream ? (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
+                    Offline
+                  </>
+                ) : proctoring.audioEnabled ? (
                   proctoring.isNoiseDetected ? (
                     <>
                       <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
@@ -314,7 +330,7 @@ function ProctoringStatusPanel({
                 )}
               </span>
             </div>
-            {proctoring.audioEnabled && (
+            {proctoring.audioEnabled && !(proctoring.isMicMuted || !proctoring.activeStream) && (
               <div className="flex items-center gap-2">
                 <div className="flex-1 h-2 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-full overflow-hidden relative">
                   <div
@@ -330,15 +346,15 @@ function ProctoringStatusPanel({
                     style={{
                       width: `${Math.min(
                         100,
-                        proctoring.audioLevel > 0
-                          ? (proctoring.audioLevel / proctoring.noiseSensitivity) * 50
+                        (proctoring.audioLevel || 0) > 0
+                          ? ((proctoring.audioLevel || 0) / proctoring.noiseSensitivity) * 50
                           : 0
                       )}%`,
                     }}
                   />
                 </div>
                 <span className="text-[10px] font-mono text-[var(--color-text-secondary)] w-8 text-right font-bold">
-                  {((proctoring.audioLevel || 0) * 1000).toFixed(0)}
+                  {((isNaN(proctoring.audioLevel) ? 0 : proctoring.audioLevel || 0) * 1000).toFixed(0)}
                 </span>
               </div>
             )}
