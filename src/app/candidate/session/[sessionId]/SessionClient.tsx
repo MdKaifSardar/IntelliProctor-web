@@ -30,7 +30,7 @@ import { loginUser } from "@/lib/actions/auth/actions";
 import {
   ProctoringProvider,
   useProctoringData,
-  useProctoringActions,
+  useProctoring,
 } from "@/components/proctoring/ProctoringProvider";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -396,7 +396,7 @@ function SessionInner({
   onSubmitSuccess: () => void;
 }) {
   const router = useRouter();
-  const proctoring = useProctoringActions();
+  const proctoring = useProctoring();
   const { isFullscreen, isKickedOut, tabSwitchCount, isCameraMuted, isMicMuted, hardwareDisableCount, fullscreenExitCount } = useProctoringData();
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
