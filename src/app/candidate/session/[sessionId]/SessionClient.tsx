@@ -285,13 +285,24 @@ function ProctoringStatusPanel({
         )}
 
         <div className="flex items-center justify-between text-xs">
-          <span className="text-[var(--color-text-secondary)]">Tab Switches</span>
+          <span className="text-[var(--color-text-secondary)]">Tab/Win Switches</span>
           <span className={`font-medium ${
             proctoring.tabSwitchCount >= config.tab_switch_tolerance
               ? "text-red-500"
               : "text-[var(--color-text)]"
           }`}>
             {proctoring.tabSwitchCount} / {config.tab_switch_tolerance}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-[var(--color-text-secondary)]">Window Exits</span>
+          <span className={`font-medium ${
+            proctoring.fullscreenExitCount >= 3
+              ? "text-red-500"
+              : "text-[var(--color-text)]"
+          }`}>
+            {proctoring.fullscreenExitCount} / 3
           </span>
         </div>
 
@@ -393,6 +404,20 @@ function SessionInner({
   const [startedAt, setStartedAt] = useState<string | null>(context.startedAt);
   const [isStarting, setIsStarting] = useState(!context.startedAt);
   const [startError, setStartError] = useState<string | null>(null);
+  const [isCursorOutside, setIsCursorOutside] = useState(false);
+
+  useEffect(() => {
+    const handleMouseLeave = () => setIsCursorOutside(true);
+    const handleMouseEnter = () => setIsCursorOutside(false);
+
+    document.addEventListener("mouseleave", handleMouseLeave);
+    document.addEventListener("mouseenter", handleMouseEnter);
+
+    return () => {
+      document.removeEventListener("mouseleave", handleMouseLeave);
+      document.removeEventListener("mouseenter", handleMouseEnter);
+    };
+  }, []);
 
   const activeModules = context.config?.active_modules || [];
   const isCameraRequired = activeModules.includes("face") || activeModules.includes("object") || activeModules.includes("gaze");
@@ -403,7 +428,7 @@ function SessionInner({
   useEffect(() => {
     if (isKickedOut) {
       if (tabSwitchCount > 3) {
-        toast.error("You have been disconnected from the session due to repeated tab switching violations.", {
+        toast.error("You have been disconnected from the session due to repeated tab or window switching violations.", {
           duration: 6000,
         });
       } else if (fullscreenExitCount > 3) {
@@ -1942,6 +1967,23 @@ function SessionInner({
         onConfirm={handleSubmit}
         onCancel={() => setShowSubmitModal(false)}
       />
+
+      {/* Workspace Lock Blur Overlay */}
+      {isCursorOutside && startedAt && !isSubmitting && (
+        <div className="fixed inset-0 z-[90] bg-[var(--color-bg)]/60 backdrop-blur-lg flex items-center justify-center pointer-events-none select-none">
+          <div className="bg-[var(--color-bg-secondary)] border border-yellow-500/20 rounded-3xl p-8 max-w-sm text-center shadow-2xl flex flex-col items-center gap-6">
+            <div className="w-16 h-16 rounded-2xl bg-yellow-500/10 border border-yellow-500/20 flex items-center justify-center animate-pulse">
+              <HiOutlineLockClosed className="w-8 h-8 text-yellow-500" />
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-lg font-bold text-[var(--color-text)]">Workspace Locked</h3>
+              <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
+                Your cursor left the exam area. Move your pointer back inside this window to view questions and resume.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

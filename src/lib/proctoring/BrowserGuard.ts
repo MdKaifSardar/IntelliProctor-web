@@ -6,7 +6,7 @@
  */
 
 export interface BrowserViolation {
-  type: "TAB_SWITCH" | "FULLSCREEN_EXIT" | "COPY_PASTE";
+  type: "TAB_SWITCH" | "FULLSCREEN_EXIT" | "COPY_PASTE" | "MOUSE_LEAVE";
   timestamp: string;
   severity: "LOW" | "MEDIUM" | "HIGH";
   detail: string;
@@ -36,9 +36,15 @@ let _state: BrowserGuardState = {
 
 // Store bound handlers for proper cleanup
 let _handleVisibility: (() => void) | null = null;
+let _handleBlur: (() => void) | null = null;
+let _handleMouseLeave: (() => void) | null = null;
+let _handleMouseEnter: (() => void) | null = null;
 let _handleFullscreen: (() => void) | null = null;
 let _handleCopyPaste: ((e: Event) => void) | null = null;
 let _handleContextMenu: ((e: Event) => void) | null = null;
+let _lastSwitchTime = 0;
+let _isCursorOutside = false;
+let _startupFocusTimeout: ReturnType<typeof setTimeout> | null = null;
 
 const fullscreenEvents = [
   "fullscreenchange",
@@ -82,18 +88,61 @@ export function attach(config: BrowserGuardConfig): void {
   _state.isFullscreen = !!getFullscreenElement();
   log(`Attached (tolerance: ${config.tabSwitchTolerance})`);
 
+  const triggerTabSwitch = (detail: string) => {
+    const now = Date.now();
+    if (now - _lastSwitchTime < 500) {
+      console.log("[BrowserGuard] tabSwitch event ignored due to 500ms cooldown");
+      return;
+    }
+    _lastSwitchTime = now;
+
+    _state.tabSwitchCount++;
+    const count = _state.tabSwitchCount;
+    console.log("[BrowserGuard] tabSwitchCount incremented to", count);
+    log(`Violation: TAB_SWITCH #${count} (defocus)`);
+    _config?.onViolation({
+      type: "TAB_SWITCH",
+      timestamp: new Date().toISOString(),
+      severity: count >= config.tabSwitchTolerance ? "HIGH" : "MEDIUM",
+      detail,
+    });
+  };
+
   _handleVisibility = () => {
     if (document.hidden) {
-      _state.tabSwitchCount++;
-      const count = _state.tabSwitchCount;
-      log(`Violation: TAB_SWITCH #${count} (${count >= config.tabSwitchTolerance ? "HIGH" : "MEDIUM"})`);
-      _config?.onViolation({
-        type: "TAB_SWITCH",
-        timestamp: new Date().toISOString(),
-        severity: count >= config.tabSwitchTolerance ? "HIGH" : "MEDIUM",
-        detail: `Tab switch #${count} (tolerance: ${config.tabSwitchTolerance})`,
-      });
+      console.log("[BrowserGuard] visibilitychange: document is hidden");
+      triggerTabSwitch(`Tab switch detected (page hidden, tolerance: ${config.tabSwitchTolerance})`);
     }
+  };
+
+  _handleBlur = () => {
+    console.log("[BrowserGuard] window blur event fired");
+    if (!_isCursorOutside) {
+      triggerTabSwitch(`Window focus lost (possible click on another monitor or application, tolerance: ${config.tabSwitchTolerance})`);
+    } else {
+      console.log("[BrowserGuard] window blur event ignored because cursor is already outside page boundaries");
+    }
+  };
+
+  _handleMouseLeave = () => {
+    console.log("[BrowserGuard] mouseleave event fired");
+    _isCursorOutside = true;
+    if (document.hasFocus()) {
+      triggerTabSwitch("Mouse cursor left the exam window boundaries (possible second monitor interaction)");
+    } else {
+      console.log("[BrowserGuard] mouseleave event ignored because document is already out of focus");
+    }
+    _config?.onViolation({
+      type: "MOUSE_LEAVE",
+      timestamp: new Date().toISOString(),
+      severity: "LOW",
+      detail: "Mouse cursor left the exam window boundaries",
+    });
+  };
+
+  _handleMouseEnter = () => {
+    console.log("[BrowserGuard] mouseenter event fired");
+    _isCursorOutside = false;
   };
 
   _handleFullscreen = () => {
@@ -126,6 +175,9 @@ export function attach(config: BrowserGuardConfig): void {
   };
 
   document.addEventListener("visibilitychange", _handleVisibility);
+  window.addEventListener("blur", _handleBlur);
+  document.addEventListener("mouseleave", _handleMouseLeave);
+  document.addEventListener("mouseenter", _handleMouseEnter);
   fullscreenEvents.forEach((ev) => {
     document.addEventListener(ev, _handleFullscreen!);
   });
@@ -135,6 +187,7 @@ export function attach(config: BrowserGuardConfig): void {
   document.addEventListener("contextmenu", _handleContextMenu);
 
   _state.isAttached = true;
+  _isCursorOutside = false;
 
   // Trigger violation if proctoring starts outside of fullscreen mode
   if (!_state.isFullscreen) {
@@ -146,11 +199,25 @@ export function attach(config: BrowserGuardConfig): void {
       detail: "Candidate was not in fullscreen mode when proctoring started",
     });
   }
+
+  // Trigger initial focus loss violation if starting out of focus (with 1 second delay to allow transition settling)
+  _startupFocusTimeout = setTimeout(() => {
+    if (document.hidden || !document.hasFocus()) {
+      triggerTabSwitch("Candidate window was out of focus when proctoring started");
+    }
+  }, 1000);
 }
 
 /** Remove all browser event listeners. */
 export function detach(): void {
+  if (_startupFocusTimeout) {
+    clearTimeout(_startupFocusTimeout);
+    _startupFocusTimeout = null;
+  }
   if (_handleVisibility) document.removeEventListener("visibilitychange", _handleVisibility);
+  if (_handleBlur) window.removeEventListener("blur", _handleBlur);
+  if (_handleMouseLeave) document.removeEventListener("mouseleave", _handleMouseLeave);
+  if (_handleMouseEnter) document.removeEventListener("mouseenter", _handleMouseEnter);
   if (_handleFullscreen) {
     fullscreenEvents.forEach((ev) => {
       document.removeEventListener(ev, _handleFullscreen!);
@@ -166,10 +233,14 @@ export function detach(): void {
   }
 
   _handleVisibility = null;
+  _handleBlur = null;
+  _handleMouseLeave = null;
+  _handleMouseEnter = null;
   _handleFullscreen = null;
   _handleCopyPaste = null;
   _handleContextMenu = null;
   _state.isAttached = false;
+  _isCursorOutside = false;
   log("Detached");
 }
 
