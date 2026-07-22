@@ -453,7 +453,7 @@ export default function JobDetailPage() {
         detect_multiple_faces: cfgDetectMultipleFaces,
         forbidden_objects: cfgForbiddenObjects,
         confidence_threshold: cfgConfidence,
-        audio_enabled: cfgActiveModules.includes("audio") ? cfgAudioEnabled : false,
+        audio_enabled: cfgActiveModules.includes("audio") ? (newInterviewDelivery === "WEB" ? true : cfgAudioEnabled) : false,
         noise_sensitivity: cfgNoiseSensitivity,
         gaze_sensitivity: cfgGazeSensitivity,
         face_absence_timeout: cfgFaceTimeout,
@@ -1388,24 +1388,26 @@ export default function JobDetailPage() {
                     <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
                       Audio Monitoring
                     </h3>
-                    <button
-                      type="button"
-                      disabled={!cfgActiveModules.includes("audio")}
-                      onClick={() => setCfgAudioEnabled(!cfgAudioEnabled)}
-                      className={`w-10 h-6 rounded-full transition relative ${
-                        cfgAudioEnabled
-                          ? "bg-[var(--color-primary)]"
-                          : "bg-[var(--color-border)]"
-                      }`}
-                    >
-                      <span
-                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
-                          cfgAudioEnabled ? "left-[18px]" : "left-0.5"
+                    {newInterviewDelivery !== "WEB" && (
+                      <button
+                        type="button"
+                        disabled={!cfgActiveModules.includes("audio")}
+                        onClick={() => setCfgAudioEnabled(!cfgAudioEnabled)}
+                        className={`w-10 h-6 rounded-full transition relative ${
+                          cfgAudioEnabled
+                            ? "bg-[var(--color-primary)]"
+                            : "bg-[var(--color-border)]"
                         }`}
-                      />
-                    </button>
+                      >
+                        <span
+                          className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                            cfgAudioEnabled ? "left-[18px]" : "left-0.5"
+                          }`}
+                        />
+                      </button>
+                    )}
                   </div>
-                  {cfgAudioEnabled && (
+                  {(cfgAudioEnabled || newInterviewDelivery === "WEB") && (
                     <div>
                       <div className="flex justify-between mb-2">
                         <span className="text-sm text-[var(--color-text)]">
