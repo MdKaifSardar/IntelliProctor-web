@@ -127,11 +127,7 @@ export function attach(config: BrowserGuardConfig): void {
   _handleMouseLeave = () => {
     console.log("[BrowserGuard] mouseleave event fired");
     _isCursorOutside = true;
-    if (document.hasFocus()) {
-      triggerTabSwitch("Mouse cursor left the exam window boundaries (possible second monitor interaction)");
-    } else {
-      console.log("[BrowserGuard] mouseleave event ignored because document is already out of focus");
-    }
+    triggerTabSwitch("Mouse cursor left the exam window boundaries (possible second monitor interaction)");
     _config?.onViolation({
       type: "MOUSE_LEAVE",
       timestamp: new Date().toISOString(),
