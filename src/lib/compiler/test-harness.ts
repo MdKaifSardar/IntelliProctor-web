@@ -34,6 +34,17 @@ export class TestHarness {
     return "0";
   }
 
+  public static parseArray(val: any): any[] {
+    if (Array.isArray(val)) return val;
+    if (val === null || val === undefined || val === "" || val === "null") return [];
+    try {
+      const parsed = typeof val === "string" ? JSON.parse(val) : val;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
   private static getLanguageLiteral(lang: string, type: string, rawVal: any): string {
     const val = (rawVal === undefined) ? this.getDefaultValue(type, lang) : (rawVal === null ? null : String(rawVal));
     
@@ -60,7 +71,7 @@ export class TestHarness {
 
     if (type.endsWith("_2d_array")) {
       try {
-        const grid = Array.isArray(rawVal) ? rawVal : JSON.parse(val);
+        const grid = TestHarness.parseArray(rawVal);
         const innerType = type.replace("_2d_array", "_array");
         const rows = grid.map((row: any) => {
           return this.getLanguageLiteral(lang, innerType, row);
@@ -89,7 +100,7 @@ export class TestHarness {
 
     if (type.endsWith("_array")) {
       try {
-        const arr = Array.isArray(rawVal) ? rawVal : JSON.parse(val);
+        const arr = TestHarness.parseArray(rawVal);
         const elements = arr.map((x: any) => type === "string_array" ? `"${String(x).replace(/"/g, '\\"')}"` : x).join(", ");
         
         if (isJava) {
@@ -213,18 +224,18 @@ export class TestHarness {
       signature.args.forEach((arg: any) => {
         const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
         if (arg.type === "graphNode") {
-          const grid = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const grid = TestHarness.parseArray(rawVal);
           const cppLiteral = TestHarness.getLanguageLiteral("cpp", "integer_2d_array", grid);
           mainBody += `            Node* arg_${arg.name} = _intelli_build_graph(${cppLiteral});\n`;
           argsStr.push(`arg_${arg.name}`);
         } else if (arg.type === "treeNode") {
-          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodes = TestHarness.parseArray(rawVal);
           const strArray = nodes.map((v: any) => (v === null || v === undefined || v === "null") ? "null" : String(v));
           const cppLiteral = "{" + strArray.map((s: string) => `"${s}"`).join(", ") + "}";
           mainBody += `            TreeNode* arg_${arg.name} = _intelli_build_tree(${cppLiteral});\n`;
           argsStr.push(`arg_${arg.name}`);
         } else if (arg.type === "listNode") {
-          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodes = TestHarness.parseArray(rawVal);
           nodes.forEach((val: any, idx: number) => {
             mainBody += `            ListNode* ll_${arg.name}_${idx} = new ListNode(${val === null ? 0 : val});\n`;
           });
@@ -532,7 +543,7 @@ ${mainBody}
       signature.args.forEach((arg: any) => {
         const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
         if (arg.type === "graphNode") {
-          const grid = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const grid = TestHarness.parseArray(rawVal);
           grid.forEach((row: any, rIdx: number) => {
             const rowLiteral = TestHarness.getLanguageLiteral("c", "integer_array", row);
             mainBody += `        int arg_${arg.name}_row${rIdx}[] = ${rowLiteral};\n`;
@@ -544,14 +555,14 @@ ${mainBody}
           mainBody += `        struct Node* arg_${arg.name} = _intelli_build_graph(arg_${arg.name}_grid, ${grid.length}, arg_${arg.name}_colSizes);\n`;
           argsStr.push(`arg_${arg.name}`);
         } else if (arg.type === "treeNode") {
-          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodes = TestHarness.parseArray(rawVal);
           const strArray = nodes.map((v: any) => (v === null || v === undefined || v === "null") ? "null" : String(v));
           const cArray = "{" + strArray.map((s: string) => `"${s}"`).join(", ") + "}";
           mainBody += `        const char* _arr_${arg.name}[] = ${cArray};\n`;
           mainBody += `        struct TreeNode* arg_${arg.name} = _intelli_build_tree(_arr_${arg.name}, ${strArray.length});\n`;
           argsStr.push(`arg_${arg.name}`);
         } else if (arg.type === "listNode") {
-          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodes = TestHarness.parseArray(rawVal);
           nodes.forEach((val: any, idx: number) => {
             mainBody += `        struct ListNode* ll_${arg.name}_${idx} = (struct ListNode*)malloc(sizeof(struct ListNode)); ll_${arg.name}_${idx}->val = ${val === null ? 0 : val}; ll_${arg.name}_${idx}->next = NULL;\n`;
           });
@@ -960,12 +971,12 @@ ${mainBody}
       signature.args.forEach((arg: any) => {
         const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
         if (arg.type === "treeNode") {
-          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodes = TestHarness.parseArray(rawVal);
           const pyLiteral = "[" + nodes.map((v: any) => (v === null || v === undefined || v === "null" || v === "None") ? "None" : Number(v)).join(", ") + "]";
           mainBody += `    arg_${arg.name} = _intelli_build_tree(${pyLiteral})\n`;
           argsStr.push(`arg_${arg.name}`);
         } else if (arg.type === "listNode") {
-          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodes = TestHarness.parseArray(rawVal);
           const nodesLiteral = JSON.stringify(nodes.map((v: any) => v === null ? null : Number(v)));
           mainBody += `    arg_${arg.name} = _intelli_build_list(${nodesLiteral})\n`;
           argsStr.push(`arg_${arg.name}`);
@@ -1165,7 +1176,7 @@ ${mainBody
       signature.args.forEach((arg: any) => {
         const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
         if (arg.type === "listNode") {
-          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodes = TestHarness.parseArray(rawVal);
           nodes.forEach((val: any, idx: number) => {
             mainBody += `            ListNode ll_${arg.name}_${idx} = new ListNode(${val === null ? 0 : val});\n`;
           });
@@ -1177,6 +1188,17 @@ ${mainBody
           } else {
             mainBody += `            ListNode arg_${arg.name} = null;\n`;
           }
+          argsStr.push(`arg_${arg.name}`);
+        } else if (arg.type === "treeNode") {
+          const nodes = TestHarness.parseArray(rawVal);
+          const strArray = nodes.map((v: any) => (v === null || v === undefined || v === "null") ? "null" : String(v));
+          const javaLiteral = "new String[]{" + strArray.map((s: string) => `"${s}"`).join(", ") + "}";
+          mainBody += `            TreeNode arg_${arg.name} = _intelli_build_tree(${javaLiteral});\n`;
+          argsStr.push(`arg_${arg.name}`);
+        } else if (arg.type === "graphNode") {
+          const grid = TestHarness.parseArray(rawVal);
+          const javaLiteral = TestHarness.getLanguageLiteral("java", "integer_2d_array", grid);
+          mainBody += `            Node arg_${arg.name} = _intelli_build_graph(${javaLiteral});\n`;
           argsStr.push(`arg_${arg.name}`);
         } else {
           const val = TestHarness.getLanguageLiteral("java", arg.type, rawVal);
@@ -1427,12 +1449,12 @@ ${mainBody}
       signature.args.forEach((arg: any) => {
         const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
         if (arg.type === "treeNode") {
-          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodes = TestHarness.parseArray(rawVal);
           const jsLiteral = "[" + nodes.map((v: any) => (v === null || v === undefined || v === "null") ? "null" : Number(v)).join(", ") + "]";
           mainBody += `    let arg_${arg.name} = _intelli_build_tree(${jsLiteral});\n`;
           argsStr.push(`arg_${arg.name}`);
         } else if (arg.type === "listNode") {
-          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodes = TestHarness.parseArray(rawVal);
           const nodesLiteral = JSON.stringify(nodes.map((v: any) => v === null ? null : Number(v)));
           mainBody += `    let arg_${arg.name} = _intelli_build_list(${nodesLiteral});\n`;
           argsStr.push(`arg_${arg.name}`);
