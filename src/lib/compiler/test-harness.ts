@@ -308,18 +308,57 @@ export class TestHarness {
 
     mainBody += `    std::cout << "]\\n${this.MARKER_END}\\n";\n`;
 
-    return `
-#include <iostream>
-#include <string>
-#include <vector>
-#include <algorithm>
-#include <cctype>
-#include <stdexcept>
-#include <unordered_map>
-#include <map>
+    const needsTree = signature.args.some((a: any) => a.type === "treeNode") || signature.returnType === "treeNode";
+    const needsList = signature.args.some((a: any) => a.type === "listNode") || signature.returnType === "listNode";
+    const needsGraph = signature.args.some((a: any) => a.type === "graphNode") || signature.returnType === "graphNode";
 
-${userCode}
+    const hasTreeNode = /struct\s+TreeNode|class\s+TreeNode/.test(userCode);
+    const hasListNode = /struct\s+ListNode|class\s+ListNode/.test(userCode);
+    const hasNode = /(struct|class)\s+Node\b/.test(userCode);
 
+    let helpersCode = "";
+
+    if (needsList && !hasListNode) {
+      helpersCode += `
+struct ListNode {
+    int val;
+    ListNode* next;
+    ListNode() : val(0), next(nullptr) {}
+    ListNode(int x) : val(x), next(nullptr) {}
+    ListNode(int x, ListNode* next) : val(x), next(next) {}
+};
+`;
+    }
+
+    if (needsTree && !hasTreeNode) {
+      helpersCode += `
+struct TreeNode {
+    int val;
+    TreeNode *left;
+    TreeNode *right;
+    TreeNode() : val(0), left(nullptr), right(nullptr) {}
+    TreeNode(int x) : val(x), left(nullptr), right(nullptr) {}
+    TreeNode(int x, TreeNode *left, TreeNode *right) : val(x), left(left), right(right) {}
+};
+`;
+    }
+
+    if (needsGraph && !hasNode) {
+      helpersCode += `
+class Node {
+public:
+    int val;
+    std::vector<Node*> neighbors;
+    Node() { val = 0; neighbors = std::vector<Node*>(); }
+    Node(int _val) { val = _val; neighbors = std::vector<Node*>(); }
+    Node(int _val, std::vector<Node*> _neighbors) { val = _val; neighbors = _neighbors; }
+};
+`;
+    }
+
+    helpersCode += `\n${userCode}\n`;
+
+    helpersCode += `
 template<typename T> std::string to_string_compat(T val) { return std::to_string(val); }
 inline std::string to_string_compat(std::string val) { return val; }
 inline std::string to_string_compat(const char* val) { return std::string(val); }
@@ -334,12 +373,23 @@ template<typename T> std::string to_string_compat(const std::vector<T>& vec) {
     s += "]"; return s;
 }
 
+void strip_whitespace(std::string &s) {
+    s.erase(std::remove_if(s.begin(), s.end(), [](unsigned char ch) { return std::isspace(ch); }), s.end());
+}
+`;
+
+    if (needsList) {
+      helpersCode += `
 std::string _intelli_list_to_str(ListNode* head) {
     std::string s = "[";
     while(head) { s += std::to_string(head->val); if(head->next) s += ","; head = head->next; }
     s += "]"; return s;
 }
+`;
+    }
 
+    if (needsTree) {
+      helpersCode += `
 TreeNode* _intelli_build_tree(const std::vector<std::string>& arr) {
     if (arr.empty() || arr[0] == "null") return nullptr;
     std::vector<TreeNode*> nodes;
@@ -382,7 +432,11 @@ std::string _intelli_tree_to_str(TreeNode* root) {
     s += "]";
     return s;
 }
+`;
+    }
 
+    if (needsGraph) {
+      helpersCode += `
 Node* _intelli_build_graph(const std::vector<std::vector<int>>& adj) {
     if (adj.empty()) return nullptr;
     std::unordered_map<int, Node*> nodes;
@@ -424,10 +478,20 @@ std::string _intelli_graph_to_str(Node* node) {
     s += "]";
     return s;
 }
+`;
+    }
 
-void strip_whitespace(std::string &s) {
-    s.erase(std::remove_if(s.begin(), s.end(), [](unsigned char ch) { return std::isspace(ch); }), s.end());
-}
+    return `
+#include <iostream>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <cctype>
+#include <stdexcept>
+#include <unordered_map>
+#include <map>
+
+${helpersCode}
 
 int main() {
 ${mainBody}
@@ -595,84 +659,124 @@ ${mainBody}
 
     mainBody += `    printf("]\\n${this.MARKER_END}\\n");\n`;
 
-    return `
-#include <stdio.h>
-#include <string.h>
-#include <stdlib.h>
-#include <stdbool.h>
-#include <ctype.h>
+    const needsTree = signature.args.some((a: any) => a.type === "treeNode") || signature.returnType === "treeNode";
+    const needsList = signature.args.some((a: any) => a.type === "listNode") || signature.returnType === "listNode";
+    const needsGraph = signature.args.some((a: any) => a.type === "graphNode") || signature.returnType === "graphNode";
 
-${userCode}
+    const hasTreeNode = /struct\s+TreeNode/.test(userCode);
+    const hasListNode = /struct\s+ListNode/.test(userCode);
+    const hasNode = /struct\s+Node\b/.test(userCode);
 
-struct Node* _intelli_build_graph(int** adj, int adjSize, int* colSizes) {
-    if (adjSize <= 0 || !adj) return NULL;
-    struct Node** nodes = (struct Node**)malloc(sizeof(struct Node*) * (adjSize + 1));
-    for (int i = 1; i <= adjSize; i++) {
-        nodes[i] = (struct Node*)malloc(sizeof(struct Node));
-        nodes[i]->val = i;
-        nodes[i]->numNeighbors = colSizes[i - 1];
-        nodes[i]->neighbors = (struct Node**)malloc(sizeof(struct Node*) * colSizes[i - 1]);
+    let helpersCode = "";
+
+    if (needsList && !hasListNode) {
+      helpersCode += `
+struct ListNode {
+    int val;
+    struct ListNode* next;
+};
+`;
     }
-    for (int i = 1; i <= adjSize; i++) {
-        for (int j = 0; j < colSizes[i - 1]; j++) {
-            int nbrVal = adj[i - 1][j];
-            nodes[i]->neighbors[j] = (nbrVal >= 1 && nbrVal <= adjSize) ? nodes[nbrVal] : NULL;
+
+    if (needsTree && !hasTreeNode) {
+      helpersCode += `
+struct TreeNode {
+    int val;
+    struct TreeNode *left;
+    struct TreeNode *right;
+};
+`;
+    }
+
+    if (needsGraph && !hasNode) {
+      helpersCode += `
+struct Node {
+    int val;
+    int numNeighbors;
+    struct Node** neighbors;
+};
+`;
+    }
+
+    helpersCode += `\n${userCode}\n`;
+
+    helpersCode += `
+void strip_whitespace(char* str) {
+    char* i = str;
+    char* j = str;
+    while(*j != 0) {
+        if(!isspace((unsigned char)*j)) {
+            *i = *j;
+            i++;
         }
+        j++;
     }
-    struct Node* root = nodes[1];
-    free(nodes);
-    return root;
+    *i = 0;
 }
 
-void serialize_graphNode(struct Node* node, char* buffer) {
-    if (!node) {
-        strcat(buffer, "[]");
-        return;
-    }
-    int visited[1000] = {0};
-    struct Node* q[1000];
-    struct Node* allNodes[1000];
-    int head = 0, tail = 0, totalNodes = 0;
-    
-    q[tail++] = node;
-    visited[node->val] = 1;
-    allNodes[totalNodes++] = node;
-    
-    while (head < tail) {
-        struct Node* curr = q[head++];
-        for (int i = 0; i < curr->numNeighbors; i++) {
-            struct Node* nbr = curr->neighbors[i];
-            if (nbr && nbr->val < 1000 && !visited[nbr->val]) {
-                visited[nbr->val] = 1;
-                q[tail++] = nbr;
-                allNodes[totalNodes++] = nbr;
-            }
-        }
-    }
-    for (int i = 0; i < totalNodes - 1; i++) {
-        for (int j = i + 1; j < totalNodes; j++) {
-            if (allNodes[i]->val > allNodes[j]->val) {
-                struct Node* temp = allNodes[i];
-                allNodes[i] = allNodes[j];
-                allNodes[j] = temp;
-            }
-        }
-    }
+void serialize_array(void* arr, int len, char* buffer, const char* type) {
+    if (len < 0) return;
     strcat(buffer, "[");
-    for (int i = 0; i < totalNodes; i++) {
-        strcat(buffer, "[");
-        for (int j = 0; j < allNodes[i]->numNeighbors; j++) {
-            char temp[16];
-            sprintf(temp, "%d", allNodes[i]->neighbors[j]->val);
+    for(int i=0; i<len; i++) {
+        char temp[128];
+        if (strcmp(type, "integer_array") == 0) sprintf(temp, "%d", ((int*)arr)[i]);
+        else if (strcmp(type, "float_array") == 0) sprintf(temp, "%f", ((double*)arr)[i]);
+        else if (strcmp(type, "string_array") == 0) sprintf(temp, "\\"%s\\"", ((char**)arr)[i]);
+        else sprintf(temp, "0");
+        
+        if (strlen(buffer) + strlen(temp) + 4 < 4096) {
             strcat(buffer, temp);
-            if (j < allNodes[i]->numNeighbors - 1) strcat(buffer, ",");
+            if(i < len-1) strcat(buffer, ",");
         }
-        strcat(buffer, "]");
-        if (i < totalNodes - 1) strcat(buffer, ",");
     }
     strcat(buffer, "]");
 }
 
+void serialize_2d_array(void* arr, int rows, int* cols, char* buffer, const char* type) {
+    if (!arr || rows < 0) {
+        strcat(buffer, "[]");
+        return;
+    }
+    strcat(buffer, "[");
+    char innerType[128];
+    strcpy(innerType, type);
+    char* sub = strstr(innerType, "_2d_array");
+    if (sub) {
+        strcpy(sub, "_array");
+    }
+    for(int i = 0; i < rows; i++) {
+        void* row = ((void**)arr)[i];
+        if (row && cols) {
+            serialize_array(row, cols[i], buffer, innerType);
+        } else {
+            strcat(buffer, "[]");
+        }
+        if(i < rows - 1) strcat(buffer, ",");
+    }
+    strcat(buffer, "]");
+}
+`;
+
+    if (needsList) {
+      helpersCode += `
+void serialize_listNode(struct ListNode* head, char* buffer) {
+    strcat(buffer, "[");
+    int first = 1;
+    while(head) {
+        char temp[32];
+        if (!first) strcat(buffer, ",");
+        sprintf(temp, "%d", head->val);
+        strcat(buffer, temp);
+        first = 0;
+        head = head->next;
+    }
+    strcat(buffer, "]");
+}
+`;
+    }
+
+    if (needsTree) {
+      helpersCode += `
 struct TreeNode* _intelli_build_tree(const char** arr, int len) {
     if (len <= 0 || !arr || strcmp(arr[0], "null") == 0) return NULL;
     struct TreeNode** nodes = (struct TreeNode**)malloc(sizeof(struct TreeNode*) * len);
@@ -745,75 +849,90 @@ void serialize_treeNode(struct TreeNode* root, char* buffer) {
     strcat(buffer, "]");
     free(res);
 }
-
-void strip_whitespace(char* str) {
-    char* i = str;
-    char* j = str;
-    while(*j != 0) {
-        if(!isspace((unsigned char)*j)) {
-            *i = *j;
-            i++;
-        }
-        j++;
+`;
     }
-    *i = 0;
-}
 
-void serialize_listNode(struct ListNode* head, char* buffer) {
-    strcat(buffer, "[");
-    int first = 1;
-    while(head) {
-        char temp[32];
-        if (!first) strcat(buffer, ",");
-        sprintf(temp, "%d", head->val);
-        strcat(buffer, temp);
-        first = 0;
-        head = head->next;
+    if (needsGraph) {
+      helpersCode += `
+struct Node* _intelli_build_graph(int** adj, int adjSize, int* colSizes) {
+    if (adjSize <= 0 || !adj) return NULL;
+    struct Node** nodes = (struct Node**)malloc(sizeof(struct Node*) * (adjSize + 1));
+    for (int i = 1; i <= adjSize; i++) {
+        nodes[i] = (struct Node*)malloc(sizeof(struct Node));
+        nodes[i]->val = i;
+        nodes[i]->numNeighbors = colSizes[i - 1];
+        nodes[i]->neighbors = (struct Node**)malloc(sizeof(struct Node*) * colSizes[i - 1]);
     }
-    strcat(buffer, "]");
-}
-
-void serialize_array(void* arr, int len, char* buffer, const char* type) {
-    if (len < 0) return;
-    strcat(buffer, "[");
-    for(int i=0; i<len; i++) {
-        char temp[128];
-        if (strcmp(type, "integer_array") == 0) sprintf(temp, "%d", ((int*)arr)[i]);
-        else if (strcmp(type, "float_array") == 0) sprintf(temp, "%f", ((double*)arr)[i]);
-        else if (strcmp(type, "string_array") == 0) sprintf(temp, "\\"%s\\"", ((char**)arr)[i]);
-        else sprintf(temp, "0");
-        
-        if (strlen(buffer) + strlen(temp) + 4 < 4096) {
-            strcat(buffer, temp);
-            if(i < len-1) strcat(buffer, ",");
+    for (int i = 1; i <= adjSize; i++) {
+        for (int j = 0; j < colSizes[i - 1]; j++) {
+            int nbrVal = adj[i - 1][j];
+            nodes[i]->neighbors[j] = (nbrVal >= 1 && nbrVal <= adjSize) ? nodes[nbrVal] : NULL;
         }
     }
-    strcat(buffer, "]");
+    struct Node* root = nodes[1];
+    free(nodes);
+    return root;
 }
 
-void serialize_2d_array(void* arr, int rows, int* cols, char* buffer, const char* type) {
-    if (!arr || rows < 0) {
+void serialize_graphNode(struct Node* node, char* buffer) {
+    if (!node) {
         strcat(buffer, "[]");
         return;
     }
-    strcat(buffer, "[");
-    char innerType[128];
-    strcpy(innerType, type);
-    char* sub = strstr(innerType, "_2d_array");
-    if (sub) {
-        strcpy(sub, "_array");
-    }
-    for(int i = 0; i < rows; i++) {
-        void* row = ((void**)arr)[i];
-        if (row && cols) {
-            serialize_array(row, cols[i], buffer, innerType);
-        } else {
-            strcat(buffer, "[]");
+    int visited[1000] = {0};
+    struct Node* q[1000];
+    struct Node* allNodes[1000];
+    int head = 0, tail = 0, totalNodes = 0;
+    
+    q[tail++] = node;
+    visited[node->val] = 1;
+    allNodes[totalNodes++] = node;
+    
+    while (head < tail) {
+        struct Node* curr = q[head++];
+        for (int i = 0; i < curr->numNeighbors; i++) {
+            struct Node* nbr = curr->neighbors[i];
+            if (nbr && nbr->val < 1000 && !visited[nbr->val]) {
+                visited[nbr->val] = 1;
+                q[tail++] = nbr;
+                allNodes[totalNodes++] = nbr;
+            }
         }
-        if(i < rows - 1) strcat(buffer, ",");
+    }
+    for (int i = 0; i < totalNodes - 1; i++) {
+        for (int j = i + 1; j < totalNodes; j++) {
+            if (allNodes[i]->val > allNodes[j]->val) {
+                struct Node* temp = allNodes[i];
+                allNodes[i] = allNodes[j];
+                allNodes[j] = temp;
+            }
+        }
+    }
+    strcat(buffer, "[");
+    for (int i = 0; i < totalNodes; i++) {
+        strcat(buffer, "[");
+        for (int j = 0; j < allNodes[i]->numNeighbors; j++) {
+            char temp[16];
+            sprintf(temp, "%d", allNodes[i]->neighbors[j]->val);
+            strcat(buffer, temp);
+            if (j < allNodes[i]->numNeighbors - 1) strcat(buffer, ",");
+        }
+        strcat(buffer, "]");
+        if (i < totalNodes - 1) strcat(buffer, ",");
     }
     strcat(buffer, "]");
 }
+`;
+    }
+
+    return `
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdbool.h>
+#include <ctype.h>
+
+${helpersCode}
 
 int main() {
 ${mainBody}
@@ -894,30 +1013,20 @@ ${mainBody}
     });
     mainBody += `print("]")\nprint("${this.MARKER_END}")\n`;
 
-    return `${userCode}
+    const needsTree = signature.args.some((a: any) => a.type === "treeNode") || signature.returnType === "treeNode";
+    const needsList = signature.args.some((a: any) => a.type === "listNode") || signature.returnType === "listNode";
+    const needsGraph = signature.args.some((a: any) => a.type === "graphNode") || signature.returnType === "graphNode";
 
-# --- AUTOMATED TEST HARNESS ---
+    let helpersCode = "";
+
+    if (needsList) {
+      helpersCode += `
 class _ListNode:
     def __init__(self, val=0, next=None):
         self.val = val
         self.next = next
 try: ListNode = ListNode
 except NameError: ListNode = _ListNode
-
-class _TreeNode:
-    def __init__(self, val=0, left=None, right=None):
-        self.val = val
-        self.left = left
-        self.right = right
-try: TreeNode = TreeNode
-except NameError: TreeNode = _TreeNode
-
-class _Node:
-    def __init__(self, val = 0, neighbors = None):
-        self.val = val
-        self.neighbors = neighbors if neighbors is not None else []
-try: Node = Node
-except NameError: Node = _Node
 
 def _intelli_build_list(arr):
     dummy = _ListNode(0)
@@ -933,6 +1042,18 @@ def _intelli_list_to_arr(head):
         result.append(head.val)
         head = head.next
     return result
+`;
+    }
+
+    if (needsTree) {
+      helpersCode += `
+class _TreeNode:
+    def __init__(self, val=0, left=None, right=None):
+        self.val = val
+        self.left = left
+        self.right = right
+try: TreeNode = TreeNode
+except NameError: TreeNode = _TreeNode
 
 def _intelli_build_tree(arr):
     if not arr: return None
@@ -959,6 +1080,17 @@ def _intelli_tree_to_arr(root):
     while res and res[-1] is None:
         res.pop()
     return res
+`;
+    }
+
+    if (needsGraph) {
+      helpersCode += `
+class _Node:
+    def __init__(self, val = 0, neighbors = None):
+        self.val = val
+        self.neighbors = neighbors if neighbors is not None else []
+try: Node = Node
+except NameError: Node = _Node
 
 def _intelli_build_graph(adj):
     if not adj: return None
@@ -978,7 +1110,13 @@ def _intelli_graph_to_arr(node):
                 visited[nbr.val] = nbr
                 q.append(nbr)
     return [[nbr.val for nbr in visited[val].neighbors if nbr] for val in sorted(visited.keys())]
+`;
+    }
 
+    return `${userCode}
+
+# --- AUTOMATED TEST HARNESS ---
+${helpersCode}
 if __name__ == "__main__":
 ${mainBody
       .split("\n")
@@ -1103,17 +1241,67 @@ ${mainBody
 
     mainBody += `        System.out.println("]");\n        System.out.println("${this.MARKER_END}");\n`;
 
+    const needsTree = signature.args.some((a: any) => a.type === "treeNode") || signature.returnType === "treeNode";
+    const needsList = signature.args.some((a: any) => a.type === "listNode") || signature.returnType === "listNode";
+    const needsGraph = signature.args.some((a: any) => a.type === "graphNode") || signature.returnType === "graphNode";
+
+    const hasTreeNode = /class\s+TreeNode/.test(userCodeWithoutImports);
+    const hasListNode = /class\s+ListNode/.test(userCodeWithoutImports);
+    const hasNode = /class\s+Node\b/.test(userCodeWithoutImports);
+
     const allImports = Array.from(new Set(["import java.util.*;", ...imports])).join("\n");
 
-    return `
-${allImports}
+    let helpersCode = "";
 
-public class Main {
+    if (needsList && !hasListNode) {
+      helpersCode += `
+    static class ListNode {
+        int val;
+        ListNode next;
+        ListNode() {}
+        ListNode(int val) { this.val = val; }
+        ListNode(int val, ListNode next) { this.val = val; this.next = next; }
+    }
+`;
+    }
 
+    if (needsTree && !hasTreeNode) {
+      helpersCode += `
+    static class TreeNode {
+        int val;
+        TreeNode left;
+        TreeNode right;
+        TreeNode() {}
+        TreeNode(int val) { this.val = val; }
+        TreeNode(int val, TreeNode left, TreeNode right) {
+            this.val = val;
+            this.left = left;
+            this.right = right;
+        }
+    }
+`;
+    }
+
+    if (needsGraph && !hasNode) {
+      helpersCode += `
+    static class Node {
+        public int val;
+        public List<Node> neighbors;
+        public Node() { val = 0; neighbors = new ArrayList<Node>(); }
+        public Node(int _val) { val = _val; neighbors = new ArrayList<Node>(); }
+        public Node(int _val, ArrayList<Node> _neighbors) { val = _val; neighbors = _neighbors; }
+    }
+`;
+    }
+
+    helpersCode += `
     // --- USER CODE ---
     ${userCodeWithoutImports}
     // -----------------
+`;
 
+    if (needsTree) {
+      helpersCode += `
     static TreeNode _intelli_build_tree(String[] arr) {
         if (arr == null || arr.length == 0 || arr[0].equals("null")) return null;
         TreeNode[] nodes = new TreeNode[arr.length];
@@ -1157,7 +1345,11 @@ public class Main {
         sb.append("]");
         return sb.toString();
     }
+`;
+    }
 
+    if (needsGraph) {
+      helpersCode += `
     static Node _intelli_build_graph(int[][] adj) {
         if (adj == null || adj.length == 0) return null;
         Map<Integer, Node> nodes = new HashMap<>();
@@ -1204,6 +1396,15 @@ public class Main {
         sb.append("]");
         return sb.toString();
     }
+`;
+    }
+
+    return `
+${allImports}
+
+public class Main {
+
+${helpersCode}
 
     public static void main(String[] args) {
 ${mainBody}
@@ -1276,20 +1477,34 @@ ${mainBody}
     });
     mainBody += `console.log("]");\nconsole.log("${this.MARKER_END}");\n`;
 
+    const needsTree = signature.args.some((a: any) => a.type === "treeNode") || signature.returnType === "treeNode";
+    const needsList = signature.args.some((a: any) => a.type === "listNode") || signature.returnType === "listNode";
+    const needsGraph = signature.args.some((a: any) => a.type === "graphNode") || signature.returnType === "graphNode";
+
+    let helpersCode = "";
+
+    if (needsList) {
+      helpersCode += `if (typeof ListNode === 'undefined') { var ListNode = function(val, next) { this.val = (val===undefined ? 0 : val); this.next = (next===undefined ? null : next); }; }\n`;
+      helpersCode += `function _intelli_build_list(arr) { if(!arr||!arr.length) return null; let dummy={next:null},cur=dummy; for(let v of arr){cur.next=new ListNode(v);cur=cur.next;} return dummy.next; }\n`;
+      helpersCode += `function _intelli_list_to_arr(head) { let r=[]; while(head){r.push(head.val);head=head.next;} return r; }\n`;
+    }
+
+    if (needsTree) {
+      helpersCode += `if (typeof TreeNode === 'undefined') { var TreeNode = function(val, left, right) { this.val = (val===undefined ? 0 : val); this.left = (left===undefined ? null : left); this.right = (right===undefined ? null : right); }; }\n`;
+      helpersCode += `function _intelli_build_tree(arr) { if(!arr||!arr.length) return null; let nodes=arr.map(v=>(v===null||v===undefined||v==="null")?null:new TreeNode(Number(v))),kids=[...nodes].reverse(),root=kids.pop(); for(let node of nodes){if(node){if(kids.length)node.left=kids.pop();if(kids.length)node.right=kids.pop();}} return root; }\n`;
+      helpersCode += `function _intelli_tree_to_arr(root) { if(!root) return []; let res=[],q=[root]; while(q.length){let node=q.shift(); if(node){res.push(node.val);q.push(node.left);q.push(node.right);}else{res.push(null);}} while(res.length&&res[res.length-1]===null)res.pop(); return res; }\n`;
+    }
+
+    if (needsGraph) {
+      helpersCode += `if (typeof Node === 'undefined') { var Node = function(val, neighbors) { this.val = (val===undefined ? 0 : val); this.neighbors = (neighbors===undefined ? [] : neighbors); }; }\n`;
+      helpersCode += `function _intelli_build_graph(adj) { if(!adj||!adj.length) return null; let nodes={}; for(let i=0;i<adj.length;i++) nodes[i+1]=new Node(i+1); for(let i=0;i<adj.length;i++) nodes[i+1].neighbors=(adj[i]||[]).map(n=>nodes[n]).filter(Boolean); return nodes[1]; }\n`;
+      helpersCode += `function _intelli_graph_to_arr(node) { if(!node) return []; let visited={},q=[node]; visited[node.val]=node; while(q.length){let curr=q.shift(); for(let nbr of (curr.neighbors||[])){if(nbr&&!visited[nbr.val]){visited[nbr.val]=nbr;q.push(nbr);}}} let keys=Object.keys(visited).map(Number).sort((a,b)=>a-b); return keys.map(k=>(visited[k].neighbors||[]).map(n=>n.val)); }\n`;
+    }
+
     return `${userCode}
 
 // --- AUTOMATED TEST HARNESS ---
-if (typeof ListNode === 'undefined') { var ListNode = function(val, next) { this.val = (val===undefined ? 0 : val); this.next = (next===undefined ? null : next); }; }
-if (typeof TreeNode === 'undefined') { var TreeNode = function(val, left, right) { this.val = (val===undefined ? 0 : val); this.left = (left===undefined ? null : left); this.right = (right===undefined ? null : right); }; }
-if (typeof Node === 'undefined') { var Node = function(val, neighbors) { this.val = (val===undefined ? 0 : val); this.neighbors = (neighbors===undefined ? [] : neighbors); }; }
-
-function _intelli_build_list(arr) { if(!arr||!arr.length) return null; let dummy={next:null},cur=dummy; for(let v of arr){cur.next=new ListNode(v);cur=cur.next;} return dummy.next; }
-function _intelli_list_to_arr(head) { let r=[]; while(head){r.push(head.val);head=head.next;} return r; }
-function _intelli_build_tree(arr) { if(!arr||!arr.length) return null; let nodes=arr.map(v=>(v===null||v===undefined||v==="null")?null:new TreeNode(Number(v))),kids=[...nodes].reverse(),root=kids.pop(); for(let node of nodes){if(node){if(kids.length)node.left=kids.pop();if(kids.length)node.right=kids.pop();}} return root; }
-function _intelli_tree_to_arr(root) { if(!root) return []; let res=[],q=[root]; while(q.length){let node=q.shift(); if(node){res.push(node.val);q.push(node.left);q.push(node.right);}else{res.push(null);}} while(res.length&&res[res.length-1]===null)res.pop(); return res; }
-function _intelli_build_graph(adj) { if(!adj||!adj.length) return null; let nodes={}; for(let i=0;i<adj.length;i++) nodes[i+1]=new Node(i+1); for(let i=0;i<adj.length;i++) nodes[i+1].neighbors=(adj[i]||[]).map(n=>nodes[n]).filter(Boolean); return nodes[1]; }
-function _intelli_graph_to_arr(node) { if(!node) return []; let visited={},q=[node]; visited[node.val]=node; while(q.length){let curr=q.shift(); for(let nbr of (curr.neighbors||[])){if(nbr&&!visited[nbr.val]){visited[nbr.val]=nbr;q.push(nbr);}}} let keys=Object.keys(visited).map(Number).sort((a,b)=>a-b); return keys.map(k=>(visited[k].neighbors||[]).map(n=>n.val)); }
-${mainBody}`;
+${helpersCode}${mainBody}`;
   }
 
   // --- LEGACY HARNESSES ---
