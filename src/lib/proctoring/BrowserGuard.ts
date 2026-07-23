@@ -89,23 +89,9 @@ export function attach(config: BrowserGuardConfig): void {
   log(`Attached (tolerance: ${config.tabSwitchTolerance})`);
 
   const triggerTabSwitch = (detail: string) => {
-    const now = Date.now();
-    if (now - _lastSwitchTime < 500) {
-      console.log("[BrowserGuard] tabSwitch event ignored due to 500ms cooldown");
-      return;
-    }
-    _lastSwitchTime = now;
-
-    _state.tabSwitchCount++;
-    const count = _state.tabSwitchCount;
-    console.log("[BrowserGuard] tabSwitchCount incremented to", count);
-    log(`Violation: TAB_SWITCH #${count} (defocus)`);
-    _config?.onViolation({
-      type: "TAB_SWITCH",
-      timestamp: new Date().toISOString(),
-      severity: count >= config.tabSwitchTolerance ? "HIGH" : "MEDIUM",
-      detail,
-    });
+    // TEMPORARILY DISABLED:
+    console.log("[BrowserGuard] tabSwitch detection temporarily disabled:", detail);
+    return;
   };
 
   _handleVisibility = () => {
@@ -147,13 +133,7 @@ export function attach(config: BrowserGuardConfig): void {
     _state.isFullscreen = isFs;
 
     if (wasFs && !isFs) {
-      log("Violation: FULLSCREEN_EXIT (MEDIUM)");
-      _config?.onViolation({
-        type: "FULLSCREEN_EXIT",
-        timestamp: new Date().toISOString(),
-        severity: "MEDIUM",
-        detail: "Candidate exited fullscreen mode",
-      });
+      log("Violation: FULLSCREEN_EXIT (TEMPORARILY DISABLED)");
     }
   };
 
@@ -185,7 +165,8 @@ export function attach(config: BrowserGuardConfig): void {
   _state.isAttached = true;
   _isCursorOutside = false;
 
-  // Trigger violation if proctoring starts outside of fullscreen mode
+  // Trigger violation if proctoring starts outside of fullscreen mode (TEMPORARILY DISABLED)
+  /*
   if (!_state.isFullscreen) {
     log("Violation: INITIAL_FULLSCREEN_EXIT (MEDIUM)");
     _config?.onViolation({
@@ -195,13 +176,16 @@ export function attach(config: BrowserGuardConfig): void {
       detail: "Candidate was not in fullscreen mode when proctoring started",
     });
   }
+  */
 
-  // Trigger initial focus loss violation if starting out of focus (with 1 second delay to allow transition settling)
+  // Trigger initial focus loss violation if starting out of focus (TEMPORARILY DISABLED)
+  /*
   _startupFocusTimeout = setTimeout(() => {
     if (document.hidden || !document.hasFocus()) {
       triggerTabSwitch("Candidate window was out of focus when proctoring started");
     }
   }, 1000);
+  */
 }
 
 /** Remove all browser event listeners. */

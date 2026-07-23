@@ -58,6 +58,35 @@ export class TestHarness {
        return val.toLowerCase() === "true" ? "true" : "false";
     }
 
+    if (type.endsWith("_2d_array")) {
+      try {
+        const grid = Array.isArray(rawVal) ? rawVal : JSON.parse(val);
+        const innerType = type.replace("_2d_array", "_array");
+        const rows = grid.map((row: any) => {
+          return this.getLanguageLiteral(lang, innerType, row);
+        });
+
+        if (isJava) {
+          const elements = rows.join(", ");
+          if (type === "integer_2d_array") return `new int[][]{${elements}}`;
+          if (type === "string_2d_array") return `new String[][]{${elements}}`;
+          if (type === "float_2d_array") return `new double[][]{${elements}}`;
+          return `new Object[][]{${elements}}`;
+        }
+        if (isCpp) {
+          const elements = rows.join(", ");
+          return `{${elements}}`;
+        }
+        if (isPython || lang === "javascript") {
+          const elements = rows.join(", ");
+          return `[${elements}]`;
+        }
+        return `{${rows.join(", ")}}`;
+      } catch {
+        return isJava ? "new int[][]{}" : "{}";
+      }
+    }
+
     if (type.endsWith("_array")) {
       try {
         const arr = Array.isArray(rawVal) ? rawVal : JSON.parse(val);
@@ -167,6 +196,12 @@ export class TestHarness {
       integer_array: "std::vector<int>",
       string_array: "std::vector<std::string>",
       float_array: "std::vector<double>",
+      integer_2d_array: "std::vector<std::vector<int>>",
+      string_2d_array: "std::vector<std::vector<std::string>>",
+      float_2d_array: "std::vector<std::vector<double>>",
+      listNode: "ListNode*",
+      treeNode: "TreeNode*",
+      graphNode: "Node*",
     };
 
     let mainBody = `    std::cout << "${this.MARKER_START}\\n[\\n";\n`;
@@ -177,9 +212,37 @@ export class TestHarness {
 
       signature.args.forEach((arg: any) => {
         const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
-        const val = TestHarness.getLanguageLiteral("cpp", arg.type, rawVal);
-        mainBody += `            ${typeMap[arg.type] || "std::string"} arg_${arg.name} = ${val};\n`;
-        argsStr.push(`arg_${arg.name}`);
+        if (arg.type === "graphNode") {
+          const grid = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const cppLiteral = TestHarness.getLanguageLiteral("cpp", "integer_2d_array", grid);
+          mainBody += `            Node* arg_${arg.name} = _intelli_build_graph(${cppLiteral});\n`;
+          argsStr.push(`arg_${arg.name}`);
+        } else if (arg.type === "treeNode") {
+          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const strArray = nodes.map((v: any) => (v === null || v === undefined || v === "null") ? "null" : String(v));
+          const cppLiteral = "{" + strArray.map((s: string) => `"${s}"`).join(", ") + "}";
+          mainBody += `            TreeNode* arg_${arg.name} = _intelli_build_tree(${cppLiteral});\n`;
+          argsStr.push(`arg_${arg.name}`);
+        } else if (arg.type === "listNode") {
+          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          nodes.forEach((val: any, idx: number) => {
+            mainBody += `            ListNode* ll_${arg.name}_${idx} = new ListNode(${val === null ? 0 : val});\n`;
+          });
+          for (let idx = 0; idx < nodes.length - 1; idx++) {
+            mainBody += `            ll_${arg.name}_${idx}->next = ll_${arg.name}_${idx + 1};\n`;
+          }
+          if (nodes.length > 0) {
+            mainBody += `            ll_${arg.name}_${nodes.length - 1}->next = nullptr;\n`;
+            mainBody += `            ListNode* arg_${arg.name} = ll_${arg.name}_0;\n`;
+          } else {
+            mainBody += `            ListNode* arg_${arg.name} = nullptr;\n`;
+          }
+          argsStr.push(`arg_${arg.name}`);
+        } else {
+          const val = TestHarness.getLanguageLiteral("cpp", arg.type, rawVal);
+          mainBody += `            ${typeMap[arg.type] || "std::string"} arg_${arg.name} = ${val};\n`;
+          argsStr.push(`arg_${arg.name}`);
+        }
       });
 
       if (signature.returnType === "void") {
@@ -202,6 +265,27 @@ export class TestHarness {
           mainBody += `            auto expected = ${expectedVal};\n`;
           mainBody += `            bool passed = std::abs(actual - expected) < 1e-7;\n`;
           mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": " << actual << ", \\"expected\\": " << expected << "}";\n`;
+        } else if (signature.returnType === "listNode") {
+          mainBody += `            std::string actualStr = _intelli_list_to_str(actual);\n`;
+          mainBody += `            std::string expectedStr = "${(tc.output || "").toString().replace(/"/g, '\\"')}";\n`;
+          mainBody += `            std::string actualClean = actualStr; std::string expectedClean = expectedStr;\n`;
+          mainBody += `            strip_whitespace(actualClean); strip_whitespace(expectedClean);\n`;
+          mainBody += `            bool passed = (actualClean == expectedClean);\n`;
+          mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
+        } else if (signature.returnType === "treeNode") {
+          mainBody += `            std::string actualStr = _intelli_tree_to_str(actual);\n`;
+          mainBody += `            std::string expectedStr = "${(tc.output || "").toString().replace(/"/g, '\\"')}";\n`;
+          mainBody += `            std::string actualClean = actualStr; std::string expectedClean = expectedStr;\n`;
+          mainBody += `            strip_whitespace(actualClean); strip_whitespace(expectedClean);\n`;
+          mainBody += `            bool passed = (actualClean == expectedClean);\n`;
+          mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
+        } else if (signature.returnType === "graphNode") {
+          mainBody += `            std::string actualStr = _intelli_graph_to_str(actual);\n`;
+          mainBody += `            std::string expectedStr = "${(tc.output || "").toString().replace(/"/g, '\\"')}";\n`;
+          mainBody += `            std::string actualClean = actualStr; std::string expectedClean = expectedStr;\n`;
+          mainBody += `            strip_whitespace(actualClean); strip_whitespace(expectedClean);\n`;
+          mainBody += `            bool passed = (actualClean == expectedClean);\n`;
+          mainBody += `            std::cout << "  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " << (passed ? "true" : "false") << ", \\"actual\\": \\"" << actualStr << "\\", \\"expected\\": \\"" << expectedStr << "\\"}";\n`;
         } else {
           mainBody += `            std::string actualStr = to_string_compat(actual);\n`;
           mainBody += `            std::string expectedStr = "${tc.output?.replace(/"/g, '\\"')}";\n`;
@@ -230,6 +314,9 @@ export class TestHarness {
 #include <vector>
 #include <algorithm>
 #include <cctype>
+#include <stdexcept>
+#include <unordered_map>
+#include <map>
 
 ${userCode}
 
@@ -245,6 +332,97 @@ template<typename T> std::string to_string_compat(const std::vector<T>& vec) {
     std::string s = "[";
     for(size_t i=0; i<vec.size(); ++i) { s += to_json_compat(vec[i]); if(i < vec.size()-1) s += ","; }
     s += "]"; return s;
+}
+
+std::string _intelli_list_to_str(ListNode* head) {
+    std::string s = "[";
+    while(head) { s += std::to_string(head->val); if(head->next) s += ","; head = head->next; }
+    s += "]"; return s;
+}
+
+TreeNode* _intelli_build_tree(const std::vector<std::string>& arr) {
+    if (arr.empty() || arr[0] == "null") return nullptr;
+    std::vector<TreeNode*> nodes;
+    for (const auto& s : arr) {
+        if (s == "null") nodes.push_back(nullptr);
+        else nodes.push_back(new TreeNode(std::stoi(s)));
+    }
+    TreeNode* root = nodes[0];
+    size_t childIdx = 1;
+    for (size_t i = 0; i < nodes.size() && childIdx < nodes.size(); ++i) {
+        if (nodes[i]) {
+            if (childIdx < nodes.size()) nodes[i]->left = nodes[childIdx++];
+            if (childIdx < nodes.size()) nodes[i]->right = nodes[childIdx++];
+        }
+    }
+    return root;
+}
+
+std::string _intelli_tree_to_str(TreeNode* root) {
+    if (!root) return "[]";
+    std::vector<std::string> res;
+    std::vector<TreeNode*> q = {root};
+    size_t head = 0;
+    while(head < q.size()) {
+        TreeNode* node = q[head++];
+        if (node) {
+            res.push_back(std::to_string(node->val));
+            q.push_back(node->left);
+            q.push_back(node->right);
+        } else {
+            res.push_back("null");
+        }
+    }
+    while(!res.empty() && res.back() == "null") res.pop_back();
+    std::string s = "[";
+    for(size_t i=0; i<res.size(); ++i) {
+        s += res[i];
+        if(i + 1 < res.size()) s += ",";
+    }
+    s += "]";
+    return s;
+}
+
+Node* _intelli_build_graph(const std::vector<std::vector<int>>& adj) {
+    if (adj.empty()) return nullptr;
+    std::unordered_map<int, Node*> nodes;
+    for (size_t i = 0; i < adj.size(); ++i) nodes[i + 1] = new Node(i + 1);
+    for (size_t i = 0; i < adj.size(); ++i) {
+        for (int neighbor : adj[i]) {
+            if (nodes.count(neighbor)) nodes[i + 1]->neighbors.push_back(nodes[neighbor]);
+        }
+    }
+    return nodes[1];
+}
+
+std::string _intelli_graph_to_str(Node* node) {
+    if (!node) return "[]";
+    std::map<int, Node*> visited;
+    std::vector<Node*> q = {node};
+    visited[node->val] = node;
+    size_t head = 0;
+    while (head < q.size()) {
+        Node* curr = q[head++];
+        for (Node* neighbor : curr->neighbors) {
+            if (neighbor && !visited.count(neighbor->val)) {
+                visited[neighbor->val] = neighbor;
+                q.push_back(neighbor);
+            }
+        }
+    }
+    std::string s = "[";
+    size_t count = 0;
+    for (auto const& [val, n] : visited) {
+        s += "[";
+        for (size_t j = 0; j < n->neighbors.size(); ++j) {
+            s += std::to_string(n->neighbors[j]->val);
+            if (j + 1 < n->neighbors.size()) s += ",";
+        }
+        s += "]";
+        if (++count < visited.size()) s += ",";
+    }
+    s += "]";
+    return s;
 }
 
 void strip_whitespace(std::string &s) {
@@ -273,6 +451,12 @@ ${mainBody}
       integer_array: "int*",
       string_array: "char**",
       float_array: "double*",
+      integer_2d_array: "int**",
+      string_2d_array: "char***",
+      float_2d_array: "double**",
+      listNode: "struct ListNode*",
+      treeNode: "struct TreeNode*",
+      graphNode: "struct Node*",
     };
 
     let mainBody = `    printf("${this.MARKER_START}\\n[\\n");\n`;
@@ -283,11 +467,55 @@ ${mainBody}
 
       signature.args.forEach((arg: any) => {
         const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
-        const val = TestHarness.getLanguageLiteral("c", arg.type, rawVal);
-        if (arg.type.endsWith("_array")) {
+        if (arg.type === "graphNode") {
+          const grid = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          grid.forEach((row: any, rIdx: number) => {
+            const rowLiteral = TestHarness.getLanguageLiteral("c", "integer_array", row);
+            mainBody += `        int arg_${arg.name}_row${rIdx}[] = ${rowLiteral};\n`;
+          });
+          const rowPointers = grid.map((_: any, rIdx: number) => `arg_${arg.name}_row${rIdx}`).join(", ");
+          mainBody += `        int* arg_${arg.name}_grid[] = {${rowPointers}};\n`;
+          const colSizes = grid.map((row: any) => row.length);
+          mainBody += `        int arg_${arg.name}_colSizes[] = {${colSizes.join(", ")}};\n`;
+          mainBody += `        struct Node* arg_${arg.name} = _intelli_build_graph(arg_${arg.name}_grid, ${grid.length}, arg_${arg.name}_colSizes);\n`;
+          argsStr.push(`arg_${arg.name}`);
+        } else if (arg.type === "treeNode") {
+          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const strArray = nodes.map((v: any) => (v === null || v === undefined || v === "null") ? "null" : String(v));
+          const cArray = "{" + strArray.map((s: string) => `"${s}"`).join(", ") + "}";
+          mainBody += `        const char* _arr_${arg.name}[] = ${cArray};\n`;
+          mainBody += `        struct TreeNode* arg_${arg.name} = _intelli_build_tree(_arr_${arg.name}, ${strArray.length});\n`;
+          argsStr.push(`arg_${arg.name}`);
+        } else if (arg.type === "listNode") {
+          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          nodes.forEach((val: any, idx: number) => {
+            mainBody += `        struct ListNode* ll_${arg.name}_${idx} = (struct ListNode*)malloc(sizeof(struct ListNode)); ll_${arg.name}_${idx}->val = ${val === null ? 0 : val}; ll_${arg.name}_${idx}->next = NULL;\n`;
+          });
+          for (let idx = 0; idx < nodes.length - 1; idx++) {
+            mainBody += `        ll_${arg.name}_${idx}->next = ll_${arg.name}_${idx + 1};\n`;
+          }
+          if (nodes.length > 0) {
+            mainBody += `        struct ListNode* arg_${arg.name} = ll_${arg.name}_0;\n`;
+          } else {
+            mainBody += `        struct ListNode* arg_${arg.name} = NULL;\n`;
+          }
+          argsStr.push(`arg_${arg.name}`);
+        } else if (arg.type.endsWith("_2d_array")) {
+          const grid = Array.isArray(rawVal) ? rawVal : JSON.parse(rawVal || "[]");
+          grid.forEach((row: any, rIdx: number) => {
+            const innerType = arg.type.replace("_2d_array", "_array");
+            const rowLiteral = TestHarness.getLanguageLiteral("c", innerType, row);
+            mainBody += `        ${typeMap[innerType].replace("*", "")} arg_${arg.name}_row${rIdx}[] = ${rowLiteral};\n`;
+          });
+          const rowPointers = grid.map((_: any, rIdx: number) => `arg_${arg.name}_row${rIdx}`).join(", ");
+          mainBody += `        ${typeMap[arg.type.replace("_2d", "")]} arg_${arg.name}[] = {${rowPointers}};\n`;
+          argsStr.push(`arg_${arg.name}`);
+        } else if (arg.type.endsWith("_array")) {
+          const val = TestHarness.getLanguageLiteral("c", arg.type, rawVal);
           mainBody += `        ${typeMap[arg.type].replace("*", "")} arg_${arg.name}[] = ${val};\n`;
           argsStr.push(`arg_${arg.name}`);
         } else {
+          const val = TestHarness.getLanguageLiteral("c", arg.type, rawVal);
           mainBody += `        ${typeMap[arg.type] || "int"} arg_${arg.name} = ${val};\n`;
           argsStr.push(`arg_${arg.name}`);
         }
@@ -298,7 +526,14 @@ ${mainBody}
         const target = signature.targetMutationArg;
         const targetArg = signature.args.find((a: any) => a.name === target);
         mainBody += `        char actualStr[4096] = {0};\n`;
-        if (targetArg && targetArg.type.endsWith("_array")) {
+        if (targetArg && targetArg.type.endsWith("_2d_array")) {
+          const arrVal = tc.inputs?.[target];
+          const grid = Array.isArray(arrVal) ? arrVal : JSON.parse(arrVal || "[]");
+          const rows = grid.length;
+          const colSizes = grid.map((row: any) => row.length);
+          mainBody += `        int expectedColSizes_${i}[] = {${colSizes.join(", ")}};\n`;
+          mainBody += `        serialize_2d_array(arg_${target}, ${rows}, expectedColSizes_${i}, actualStr, "${targetArg.type}");\n`;
+        } else if (targetArg && targetArg.type.endsWith("_array")) {
           const arrVal = tc.inputs?.[target];
           let len = 0;
           try { len = Array.isArray(arrVal) ? arrVal.length : JSON.parse(arrVal || "[]").length; } catch {}
@@ -322,8 +557,24 @@ ${mainBody}
            mainBody += `        printf("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": %s, \\"actual\\": \\"%f\\", \\"expected\\": \\"%f\\"}", passed ? "true" : "false", actual, expected);\n`;
         } else {
           mainBody += `        char actualStr[4096] = {0};\n`;
-          if (signature.returnType === "string" || signature.returnType === "char*") {
+          if (signature.returnType.endsWith("_2d_array")) {
+            const expectedGrid = Array.isArray(tc.output) ? tc.output : JSON.parse(tc.output || "[]");
+            const rows = expectedGrid.length;
+            const colSizes = expectedGrid.map((row: any) => row.length);
+            mainBody += `        int expectedColSizes_${i}[] = {${colSizes.join(", ")}};\n`;
+            mainBody += `        serialize_2d_array(actual, ${rows}, expectedColSizes_${i}, actualStr, "${signature.returnType}");\n`;
+          } else if (signature.returnType === "listNode") {
+            mainBody += `        serialize_listNode(actual, actualStr);\n`;
+          } else if (signature.returnType === "treeNode") {
+            mainBody += `        serialize_treeNode(actual, actualStr);\n`;
+          } else if (signature.returnType === "graphNode") {
+            mainBody += `        serialize_graphNode(actual, actualStr);\n`;
+          } else if (signature.returnType === "string" || signature.returnType === "char*") {
             mainBody += `        sprintf(actualStr, "%s", actual);\n`;
+          } else if (signature.returnType.endsWith("_array")) {
+            const expectedArray = Array.isArray(tc.output) ? tc.output : JSON.parse(tc.output || "[]");
+            const len = expectedArray.length;
+            mainBody += `        serialize_array(actual, ${len}, actualStr, "${signature.returnType}");\n`;
           } else {
             mainBody += `        sprintf(actualStr, "%d", (int)actual);\n`;
           }
@@ -351,6 +602,150 @@ ${mainBody}
 #include <stdbool.h>
 #include <ctype.h>
 
+${userCode}
+
+struct Node* _intelli_build_graph(int** adj, int adjSize, int* colSizes) {
+    if (adjSize <= 0 || !adj) return NULL;
+    struct Node** nodes = (struct Node**)malloc(sizeof(struct Node*) * (adjSize + 1));
+    for (int i = 1; i <= adjSize; i++) {
+        nodes[i] = (struct Node*)malloc(sizeof(struct Node));
+        nodes[i]->val = i;
+        nodes[i]->numNeighbors = colSizes[i - 1];
+        nodes[i]->neighbors = (struct Node**)malloc(sizeof(struct Node*) * colSizes[i - 1]);
+    }
+    for (int i = 1; i <= adjSize; i++) {
+        for (int j = 0; j < colSizes[i - 1]; j++) {
+            int nbrVal = adj[i - 1][j];
+            nodes[i]->neighbors[j] = (nbrVal >= 1 && nbrVal <= adjSize) ? nodes[nbrVal] : NULL;
+        }
+    }
+    struct Node* root = nodes[1];
+    free(nodes);
+    return root;
+}
+
+void serialize_graphNode(struct Node* node, char* buffer) {
+    if (!node) {
+        strcat(buffer, "[]");
+        return;
+    }
+    int visited[1000] = {0};
+    struct Node* q[1000];
+    struct Node* allNodes[1000];
+    int head = 0, tail = 0, totalNodes = 0;
+    
+    q[tail++] = node;
+    visited[node->val] = 1;
+    allNodes[totalNodes++] = node;
+    
+    while (head < tail) {
+        struct Node* curr = q[head++];
+        for (int i = 0; i < curr->numNeighbors; i++) {
+            struct Node* nbr = curr->neighbors[i];
+            if (nbr && nbr->val < 1000 && !visited[nbr->val]) {
+                visited[nbr->val] = 1;
+                q[tail++] = nbr;
+                allNodes[totalNodes++] = nbr;
+            }
+        }
+    }
+    for (int i = 0; i < totalNodes - 1; i++) {
+        for (int j = i + 1; j < totalNodes; j++) {
+            if (allNodes[i]->val > allNodes[j]->val) {
+                struct Node* temp = allNodes[i];
+                allNodes[i] = allNodes[j];
+                allNodes[j] = temp;
+            }
+        }
+    }
+    strcat(buffer, "[");
+    for (int i = 0; i < totalNodes; i++) {
+        strcat(buffer, "[");
+        for (int j = 0; j < allNodes[i]->numNeighbors; j++) {
+            char temp[16];
+            sprintf(temp, "%d", allNodes[i]->neighbors[j]->val);
+            strcat(buffer, temp);
+            if (j < allNodes[i]->numNeighbors - 1) strcat(buffer, ",");
+        }
+        strcat(buffer, "]");
+        if (i < totalNodes - 1) strcat(buffer, ",");
+    }
+    strcat(buffer, "]");
+}
+
+struct TreeNode* _intelli_build_tree(const char** arr, int len) {
+    if (len <= 0 || !arr || strcmp(arr[0], "null") == 0) return NULL;
+    struct TreeNode** nodes = (struct TreeNode**)malloc(sizeof(struct TreeNode*) * len);
+    for (int i = 0; i < len; i++) {
+        if (strcmp(arr[i], "null") == 0) {
+            nodes[i] = NULL;
+        } else {
+            nodes[i] = (struct TreeNode*)malloc(sizeof(struct TreeNode));
+            nodes[i]->val = atoi(arr[i]);
+            nodes[i]->left = NULL;
+            nodes[i]->right = NULL;
+        }
+    }
+    int childIdx = 1;
+    for (int i = 0; i < len && childIdx < len; i++) {
+        if (nodes[i]) {
+            if (childIdx < len) nodes[i]->left = nodes[childIdx++];
+            if (childIdx < len) nodes[i]->right = nodes[childIdx++];
+        }
+    }
+    struct TreeNode* root = nodes[0];
+    free(nodes);
+    return root;
+}
+
+void serialize_treeNode(struct TreeNode* root, char* buffer) {
+    if (!root) {
+        strcat(buffer, "[]");
+        return;
+    }
+    int capacity = 1024;
+    struct TreeNode** q = (struct TreeNode**)malloc(sizeof(struct TreeNode*) * capacity);
+    int head = 0, tail = 0;
+    q[tail++] = root;
+    
+    char** res = (char**)malloc(sizeof(char*) * capacity);
+    int resLen = 0;
+    
+    while (head < tail) {
+        struct TreeNode* node = q[head++];
+        if (node) {
+            char* valStr = (char*)malloc(32);
+            sprintf(valStr, "%d", node->val);
+            res[resLen++] = valStr;
+            if (tail + 2 >= capacity) {
+                capacity *= 2;
+                q = (struct TreeNode**)realloc(q, sizeof(struct TreeNode*) * capacity);
+                res = (char**)realloc(res, sizeof(char*) * capacity);
+            }
+            q[tail++] = node->left;
+            q[tail++] = node->right;
+        } else {
+            char* valStr = (char*)malloc(8);
+            strcpy(valStr, "null");
+            res[resLen++] = valStr;
+        }
+    }
+    free(q);
+    
+    while (resLen > 0 && strcmp(res[resLen - 1], "null") == 0) {
+        free(res[--resLen]);
+    }
+    
+    strcat(buffer, "[");
+    for (int i = 0; i < resLen; i++) {
+        strcat(buffer, res[i]);
+        if (i < resLen - 1) strcat(buffer, ",");
+        free(res[i]);
+    }
+    strcat(buffer, "]");
+    free(res);
+}
+
 void strip_whitespace(char* str) {
     char* i = str;
     char* j = str;
@@ -362,6 +757,20 @@ void strip_whitespace(char* str) {
         j++;
     }
     *i = 0;
+}
+
+void serialize_listNode(struct ListNode* head, char* buffer) {
+    strcat(buffer, "[");
+    int first = 1;
+    while(head) {
+        char temp[32];
+        if (!first) strcat(buffer, ",");
+        sprintf(temp, "%d", head->val);
+        strcat(buffer, temp);
+        first = 0;
+        head = head->next;
+    }
+    strcat(buffer, "]");
 }
 
 void serialize_array(void* arr, int len, char* buffer, const char* type) {
@@ -382,7 +791,29 @@ void serialize_array(void* arr, int len, char* buffer, const char* type) {
     strcat(buffer, "]");
 }
 
-${userCode}
+void serialize_2d_array(void* arr, int rows, int* cols, char* buffer, const char* type) {
+    if (!arr || rows < 0) {
+        strcat(buffer, "[]");
+        return;
+    }
+    strcat(buffer, "[");
+    char innerType[128];
+    strcpy(innerType, type);
+    char* sub = strstr(innerType, "_2d_array");
+    if (sub) {
+        strcpy(sub, "_array");
+    }
+    for(int i = 0; i < rows; i++) {
+        void* row = ((void**)arr)[i];
+        if (row && cols) {
+            serialize_array(row, cols[i], buffer, innerType);
+        } else {
+            strcat(buffer, "[]");
+        }
+        if(i < rows - 1) strcat(buffer, ",");
+    }
+    strcat(buffer, "]");
+}
 
 int main() {
 ${mainBody}
@@ -409,9 +840,21 @@ ${mainBody}
       const argsStr: string[] = [];
       signature.args.forEach((arg: any) => {
         const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
-        const val = TestHarness.getLanguageLiteral("python", arg.type, rawVal);
-        mainBody += `    arg_${arg.name} = ${val}\n`;
-        argsStr.push(`arg_${arg.name}`);
+        if (arg.type === "treeNode") {
+          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const pyLiteral = "[" + nodes.map((v: any) => (v === null || v === undefined || v === "null" || v === "None") ? "None" : Number(v)).join(", ") + "]";
+          mainBody += `    arg_${arg.name} = _intelli_build_tree(${pyLiteral})\n`;
+          argsStr.push(`arg_${arg.name}`);
+        } else if (arg.type === "listNode") {
+          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodesLiteral = JSON.stringify(nodes.map((v: any) => v === null ? null : Number(v)));
+          mainBody += `    arg_${arg.name} = _intelli_build_list(${nodesLiteral})\n`;
+          argsStr.push(`arg_${arg.name}`);
+        } else {
+          const val = TestHarness.getLanguageLiteral("python", arg.type, rawVal);
+          mainBody += `    arg_${arg.name} = ${val}\n`;
+          argsStr.push(`arg_${arg.name}`);
+        }
       });
 
       if (signature.returnType === "void") {
@@ -430,6 +873,12 @@ ${mainBody}
       
       if (signature.returnType === "float") {
         mainBody += `    passed = abs(actual - expected) < 1e-7\n`;
+      } else if (signature.returnType === "listNode") {
+        mainBody += `    _actual_json = _intelli_json.dumps(_intelli_list_to_arr(actual))\n`;
+        mainBody += `    passed = _actual_json.replace(" ", "") == str(expected).replace(" ", "")\n`;
+      } else if (signature.returnType === "treeNode") {
+        mainBody += `    _actual_json = _intelli_json.dumps(_intelli_tree_to_arr(actual))\n`;
+        mainBody += `    passed = _actual_json.replace(" ", "") == str(expected).replace(" ", "")\n`;
       } else {
         mainBody += `    _actual_json = _intelli_json.dumps(_intelli_json_cleaner(actual), separators=(",", ":"))\n`;
         mainBody += `    passed = _actual_json.replace(" ", "") == str(expected).replace(" ", "")\n`;
@@ -445,7 +894,93 @@ ${mainBody}
     });
     mainBody += `print("]")\nprint("${this.MARKER_END}")\n`;
 
-    return `${userCode}\n\n# --- AUTOMATED TEST HARNESS ---\nif __name__ == "__main__":\n${mainBody
+    return `${userCode}
+
+# --- AUTOMATED TEST HARNESS ---
+class _ListNode:
+    def __init__(self, val=0, next=None):
+        self.val = val
+        self.next = next
+try: ListNode = ListNode
+except NameError: ListNode = _ListNode
+
+class _TreeNode:
+    def __init__(self, val=0, left=None, right=None):
+        self.val = val
+        self.left = left
+        self.right = right
+try: TreeNode = TreeNode
+except NameError: TreeNode = _TreeNode
+
+class _Node:
+    def __init__(self, val = 0, neighbors = None):
+        self.val = val
+        self.neighbors = neighbors if neighbors is not None else []
+try: Node = Node
+except NameError: Node = _Node
+
+def _intelli_build_list(arr):
+    dummy = _ListNode(0)
+    cur = dummy
+    for v in (arr or []):
+        cur.next = ListNode(v)
+        cur = cur.next
+    return dummy.next
+
+def _intelli_list_to_arr(head):
+    result = []
+    while head:
+        result.append(head.val)
+        head = head.next
+    return result
+
+def _intelli_build_tree(arr):
+    if not arr: return None
+    nodes = [TreeNode(v) if v is not None else None for v in arr]
+    kids = nodes[::-1]
+    root = kids.pop()
+    for node in nodes:
+        if node:
+            if kids: node.left = kids.pop()
+            if kids: node.right = kids.pop()
+    return root
+
+def _intelli_tree_to_arr(root):
+    if not root: return []
+    res, queue = [], [root]
+    while queue:
+        node = queue.pop(0)
+        if node:
+            res.append(node.val)
+            queue.append(node.left)
+            queue.append(node.right)
+        else:
+            res.append(None)
+    while res and res[-1] is None:
+        res.pop()
+    return res
+
+def _intelli_build_graph(adj):
+    if not adj: return None
+    nodes = {i + 1: Node(i + 1) for i in range(len(adj))}
+    for i, neighbors in enumerate(adj):
+        nodes[i + 1].neighbors = [nodes[n] for n in neighbors if n in nodes]
+    return nodes[1]
+
+def _intelli_graph_to_arr(node):
+    if not node: return []
+    visited, q = {}, [node]
+    visited[node.val] = node
+    while q:
+        curr = q.pop(0)
+        for nbr in (curr.neighbors or []):
+            if nbr and nbr.val not in visited:
+                visited[nbr.val] = nbr
+                q.append(nbr)
+    return [[nbr.val for nbr in visited[val].neighbors if nbr] for val in sorted(visited.keys())]
+
+if __name__ == "__main__":
+${mainBody
       .split("\n")
       .filter(line => line.trim().length > 0 || line.length > 0)
       .map((l) => "    " + l)
@@ -466,6 +1001,11 @@ ${mainBody}
       integer_array: "int[]",
       string_array: "String[]",
       float_array: "double[]",
+      integer_2d_array: "int[][]",
+      string_2d_array: "String[][]",
+      float_2d_array: "double[][]",
+      listNode: "ListNode",
+      treeNode: "TreeNode",
     };
 
     // Extract imports from user code for hoisting
@@ -486,9 +1026,25 @@ ${mainBody}
       const argsStr: string[] = [];
       signature.args.forEach((arg: any) => {
         const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
-        const val = TestHarness.getLanguageLiteral("java", arg.type, rawVal);
-        mainBody += `            ${typeMap[arg.type] || "String"} arg_${arg.name} = ${val};\n`;
-        argsStr.push(`arg_${arg.name}`);
+        if (arg.type === "listNode") {
+          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          nodes.forEach((val: any, idx: number) => {
+            mainBody += `            ListNode ll_${arg.name}_${idx} = new ListNode(${val === null ? 0 : val});\n`;
+          });
+          for (let idx = 0; idx < nodes.length - 1; idx++) {
+            mainBody += `            ll_${arg.name}_${idx}.next = ll_${arg.name}_${idx + 1};\n`;
+          }
+          if (nodes.length > 0) {
+            mainBody += `            ListNode arg_${arg.name} = ll_${arg.name}_0;\n`;
+          } else {
+            mainBody += `            ListNode arg_${arg.name} = null;\n`;
+          }
+          argsStr.push(`arg_${arg.name}`);
+        } else {
+          const val = TestHarness.getLanguageLiteral("java", arg.type, rawVal);
+          mainBody += `            ${typeMap[arg.type] || "String"} arg_${arg.name} = ${val};\n`;
+          argsStr.push(`arg_${arg.name}`);
+        }
       });
 
       const callPrefix = hasSolutionClass ? "sol." : "";
@@ -511,6 +1067,22 @@ ${mainBody}
            mainBody += `            ${typeMap[signature.returnType]} expected = ${expectedVal};\n`;
            mainBody += `            boolean passed = Math.abs(actual - expected) < 1e-7;\n`;
            mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": " + actual + ", \\"expected\\": " + expected + "}");\n`;
+        } else if (signature.returnType === "listNode") {
+          mainBody += `            ListNode actual = (ListNode)${callPrefix}${entryPoint}(${argsStr.join(", ")});\n`;
+          mainBody += `            StringBuilder _sb = new StringBuilder("[");\n`;
+          mainBody += `            ListNode _cur = actual; boolean _first = true;\n`;
+          mainBody += `            while(_cur != null) { if(!_first) _sb.append(","); _sb.append(_cur.val); _first = false; _cur = _cur.next; }\n`;
+          mainBody += `            _sb.append("]");\n`;
+          mainBody += `            String actualStr = _sb.toString();\n`;
+          mainBody += `            String expectedStr = "${(tc.output || "").toString().replace(/"/g, '\\"')}";\n`;
+          mainBody += `            boolean passed = actualStr.replaceAll("\\\\s+","").equals(expectedStr.replaceAll("\\\\s+",""));\n`;
+          mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\", \\"expected\\": \\"" + expectedStr + "\\"}");\n`;
+        } else if (signature.returnType === "treeNode") {
+          mainBody += `            TreeNode actual = (TreeNode)${callPrefix}${entryPoint}(${argsStr.join(", ")});\n`;
+          mainBody += `            String actualStr = _intelli_tree_to_str(actual);\n`;
+          mainBody += `            String expectedStr = "${(tc.output || "").toString().replace(/"/g, '\\"')}";\n`;
+          mainBody += `            boolean passed = actualStr.replaceAll("\\\\s+","").equals(expectedStr.replaceAll("\\\\s+",""));\n`;
+          mainBody += `            System.out.print("  {\\"id\\": \\"${tc.id}\\", \\"passed\\": " + passed + ", \\"actual\\": \\"" + actualStr + "\\", \\"expected\\": \\"" + expectedStr + "\\"}");\n`;
         } else {
           mainBody += `            Object actual = ${callPrefix}${entryPoint}(${argsStr.join(", ")});\n`;
           mainBody += `            String actualStr = (actual == null) ? "null" : \n`;
@@ -537,10 +1109,101 @@ ${mainBody}
 ${allImports}
 
 public class Main {
-    
+
     // --- USER CODE ---
     ${userCodeWithoutImports}
     // -----------------
+
+    static TreeNode _intelli_build_tree(String[] arr) {
+        if (arr == null || arr.length == 0 || arr[0].equals("null")) return null;
+        TreeNode[] nodes = new TreeNode[arr.length];
+        for (int i = 0; i < arr.length; i++) {
+            if (arr[i].equals("null")) nodes[i] = null;
+            else nodes[i] = new TreeNode(Integer.parseInt(arr[i]));
+        }
+        int childIdx = 1;
+        for (int i = 0; i < arr.length && childIdx < arr.length; i++) {
+            if (nodes[i] != null) {
+                if (childIdx < arr.length) nodes[i].left = nodes[childIdx++];
+                if (childIdx < arr.length) nodes[i].right = nodes[childIdx++];
+            }
+        }
+        return nodes[0];
+    }
+
+    static String _intelli_tree_to_str(TreeNode root) {
+        if (root == null) return "[]";
+        List<String> res = new ArrayList<>();
+        Queue<TreeNode> q = new LinkedList<>();
+        q.add(root);
+        while(!q.isEmpty()) {
+            TreeNode node = q.poll();
+            if (node != null) {
+                res.add(String.valueOf(node.val));
+                q.add(node.left);
+                q.add(node.right);
+            } else {
+                res.add("null");
+            }
+        }
+        while(!res.isEmpty() && res.get(res.size() - 1).equals("null")) {
+            res.remove(res.size() - 1);
+        }
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < res.size(); i++) {
+            sb.append(res.get(i));
+            if (i < res.size() - 1) sb.append(",");
+        }
+        sb.append("]");
+        return sb.toString();
+    }
+
+    static Node _intelli_build_graph(int[][] adj) {
+        if (adj == null || adj.length == 0) return null;
+        Map<Integer, Node> nodes = new HashMap<>();
+        for (int i = 0; i < adj.length; i++) nodes.put(i + 1, new Node(i + 1));
+        for (int i = 0; i < adj.length; i++) {
+            for (int neighbor : adj[i]) {
+                if (nodes.containsKey(neighbor)) nodes.get(i + 1).neighbors.add(nodes.get(neighbor));
+            }
+        }
+        return nodes.get(1);
+    }
+
+    static String _intelli_graph_to_str(Node node) {
+        if (node == null) return "[]";
+        Map<Integer, Node> visited = new TreeMap<>();
+        Queue<Node> q = new LinkedList<>();
+        q.add(node);
+        visited.put(node.val, node);
+        while(!q.isEmpty()) {
+            Node curr = q.poll();
+            if (curr.neighbors != null) {
+                for (Node neighbor : curr.neighbors) {
+                    if (neighbor != null && !visited.containsKey(neighbor.val)) {
+                        visited.put(neighbor.val, neighbor);
+                        q.add(neighbor);
+                    }
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder("[");
+        int count = 0;
+        for (Map.Entry<Integer, Node> entry : visited.entrySet()) {
+            sb.append("[");
+            List<Node> nbrs = entry.getValue().neighbors;
+            if (nbrs != null) {
+                for (int i = 0; i < nbrs.size(); i++) {
+                    sb.append(nbrs.get(i).val);
+                    if (i < nbrs.size() - 1) sb.append(",");
+                }
+            }
+            sb.append("]");
+            if (++count < visited.size()) sb.append(",");
+        }
+        sb.append("]");
+        return sb.toString();
+    }
 
     public static void main(String[] args) {
 ${mainBody}
@@ -562,9 +1225,21 @@ ${mainBody}
       const argsStr: string[] = [];
       signature.args.forEach((arg: any) => {
         const rawVal = tc.inputs?.hasOwnProperty(arg.name) ? tc.inputs[arg.name] : undefined;
-        const val = TestHarness.getLanguageLiteral("javascript", arg.type, rawVal);
-        mainBody += `    let arg_${arg.name} = ${val};\n`;
-        argsStr.push(`arg_${arg.name}`);
+        if (arg.type === "treeNode") {
+          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const jsLiteral = "[" + nodes.map((v: any) => (v === null || v === undefined || v === "null") ? "null" : Number(v)).join(", ") + "]";
+          mainBody += `    let arg_${arg.name} = _intelli_build_tree(${jsLiteral});\n`;
+          argsStr.push(`arg_${arg.name}`);
+        } else if (arg.type === "listNode") {
+          const nodes = Array.isArray(rawVal) ? rawVal : JSON.parse(String(rawVal || "[]"));
+          const nodesLiteral = JSON.stringify(nodes.map((v: any) => v === null ? null : Number(v)));
+          mainBody += `    let arg_${arg.name} = _intelli_build_list(${nodesLiteral});\n`;
+          argsStr.push(`arg_${arg.name}`);
+        } else {
+          const val = TestHarness.getLanguageLiteral("javascript", arg.type, rawVal);
+          mainBody += `    let arg_${arg.name} = ${val};\n`;
+          argsStr.push(`arg_${arg.name}`);
+        }
       });
 
       if (signature.returnType === "void") {
@@ -581,6 +1256,14 @@ ${mainBody}
             mainBody += `    let passed = Math.abs(actual - expected) < 1e-7;\n`;
             mainBody += `    let actualStr = String(actual);\n`;
             mainBody += `    let expectedStr = String(expected);\n`;
+        } else if (signature.returnType === "listNode") {
+            mainBody += `    let actualStr = JSON.stringify(_intelli_list_to_arr(actual));\n`;
+            mainBody += `    let expectedStr = ${JSON.stringify((tc.output || "").toString())};\n`;
+            mainBody += `    let passed = actualStr.replace(/\\s/g, "") === expectedStr.replace(/\\s/g, "");\n`;
+        } else if (signature.returnType === "treeNode") {
+            mainBody += `    let actualStr = JSON.stringify(_intelli_tree_to_arr(actual));\n`;
+            mainBody += `    let expectedStr = ${JSON.stringify((tc.output || "").toString())};\n`;
+            mainBody += `    let passed = actualStr.replace(/\\s/g, "") === expectedStr.replace(/\\s/g, "");\n`;
         } else {
             mainBody += `    let actualStr = JSON.stringify(actual);\n`;
             mainBody += `    let expectedStr = ${JSON.stringify(tc.output || "")};\n`;
@@ -593,7 +1276,20 @@ ${mainBody}
     });
     mainBody += `console.log("]");\nconsole.log("${this.MARKER_END}");\n`;
 
-    return `${userCode}\n\n// --- AUTOMATED TEST HARNESS ---\n${mainBody}`;
+    return `${userCode}
+
+// --- AUTOMATED TEST HARNESS ---
+if (typeof ListNode === 'undefined') { var ListNode = function(val, next) { this.val = (val===undefined ? 0 : val); this.next = (next===undefined ? null : next); }; }
+if (typeof TreeNode === 'undefined') { var TreeNode = function(val, left, right) { this.val = (val===undefined ? 0 : val); this.left = (left===undefined ? null : left); this.right = (right===undefined ? null : right); }; }
+if (typeof Node === 'undefined') { var Node = function(val, neighbors) { this.val = (val===undefined ? 0 : val); this.neighbors = (neighbors===undefined ? [] : neighbors); }; }
+
+function _intelli_build_list(arr) { if(!arr||!arr.length) return null; let dummy={next:null},cur=dummy; for(let v of arr){cur.next=new ListNode(v);cur=cur.next;} return dummy.next; }
+function _intelli_list_to_arr(head) { let r=[]; while(head){r.push(head.val);head=head.next;} return r; }
+function _intelli_build_tree(arr) { if(!arr||!arr.length) return null; let nodes=arr.map(v=>(v===null||v===undefined||v==="null")?null:new TreeNode(Number(v))),kids=[...nodes].reverse(),root=kids.pop(); for(let node of nodes){if(node){if(kids.length)node.left=kids.pop();if(kids.length)node.right=kids.pop();}} return root; }
+function _intelli_tree_to_arr(root) { if(!root) return []; let res=[],q=[root]; while(q.length){let node=q.shift(); if(node){res.push(node.val);q.push(node.left);q.push(node.right);}else{res.push(null);}} while(res.length&&res[res.length-1]===null)res.pop(); return res; }
+function _intelli_build_graph(adj) { if(!adj||!adj.length) return null; let nodes={}; for(let i=0;i<adj.length;i++) nodes[i+1]=new Node(i+1); for(let i=0;i<adj.length;i++) nodes[i+1].neighbors=(adj[i]||[]).map(n=>nodes[n]).filter(Boolean); return nodes[1]; }
+function _intelli_graph_to_arr(node) { if(!node) return []; let visited={},q=[node]; visited[node.val]=node; while(q.length){let curr=q.shift(); for(let nbr of (curr.neighbors||[])){if(nbr&&!visited[nbr.val]){visited[nbr.val]=nbr;q.push(nbr);}}} let keys=Object.keys(visited).map(Number).sort((a,b)=>a-b); return keys.map(k=>(visited[k].neighbors||[]).map(n=>n.val)); }
+${mainBody}`;
   }
 
   // --- LEGACY HARNESSES ---
