@@ -479,6 +479,11 @@ export function ProctoringProvider({
       // Attach browser guard
       BrowserGuard.attach({
         tabSwitchTolerance: config.tab_switch_tolerance,
+        enableFullscreenGuard: (config as any).enable_fullscreen_guard ?? true,
+        enableTabSwitchGuard: (config as any).enable_tab_switch_guard ?? true,
+        enableCopyPasteGuard: (config as any).enable_copy_paste_guard ?? true,
+        enableMouseLeaveGuard: (config as any).enable_mouseleave_guard ?? true,
+        enableContextMenuGuard: (config as any).enable_context_menu_guard ?? true,
         onViolation: handleViolation,
       });
 

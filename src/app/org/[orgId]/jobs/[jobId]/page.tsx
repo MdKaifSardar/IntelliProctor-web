@@ -162,6 +162,11 @@ export default function JobDetailPage() {
   const [cfgDetectMultipleFaces, setCfgDetectMultipleFaces] = useState(true);
   const [cfgTimeLimit, setCfgTimeLimit] = useState(60);
   const [cfgShuffleOptions, setCfgShuffleOptions] = useState(false);
+  const [cfgEnableFullscreenGuard, setCfgEnableFullscreenGuard] = useState(true);
+  const [cfgEnableTabSwitchGuard, setCfgEnableTabSwitchGuard] = useState(true);
+  const [cfgEnableCopyPasteGuard, setCfgEnableCopyPasteGuard] = useState(true);
+  const [cfgEnableMouseLeaveGuard, setCfgEnableMouseLeaveGuard] = useState(true);
+  const [cfgEnableContextMenuGuard, setCfgEnableContextMenuGuard] = useState(true);
   const [cfgWeights, setCfgWeights] = useState({
     multiple_faces: 0.8,
     no_face: 0.6,
@@ -460,6 +465,11 @@ export default function JobDetailPage() {
         alert_cooldown: cfgAlertCooldown,
         time_limit_minutes: cfgTimeLimit,
         shuffle_options: cfgShuffleOptions,
+        enable_fullscreen_guard: cfgEnableFullscreenGuard,
+        enable_tab_switch_guard: cfgEnableTabSwitchGuard,
+        enable_copy_paste_guard: cfgEnableCopyPasteGuard,
+        enable_mouseleave_guard: cfgEnableMouseLeaveGuard,
+        enable_context_menu_guard: cfgEnableContextMenuGuard,
         risk_weights: cfgWeights,
       },
     });
@@ -1529,6 +1539,127 @@ export default function JobDetailPage() {
                     </button>
                   </div>
                 </div>
+
+                {/* Web Browser Guard Settings */}
+                {newInterviewDelivery === "WEB" && (
+                  <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-4">
+                    <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                      Web Browser Guard Settings
+                    </h3>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            Enforce Fullscreen Mode
+                          </span>
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            Log high-severity alert if candidate exits full screen.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCfgEnableFullscreenGuard(!cfgEnableFullscreenGuard)}
+                          className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                            cfgEnableFullscreenGuard ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                          }`}
+                        >
+                          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                            cfgEnableFullscreenGuard ? "left-[18px]" : "left-0.5"
+                          }`} />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-3">
+                        <div>
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            Detect Tab Switching & Focus Loss
+                          </span>
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            Log alert when tab is hidden or window loses focus.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCfgEnableTabSwitchGuard(!cfgEnableTabSwitchGuard)}
+                          className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                            cfgEnableTabSwitchGuard ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                          }`}
+                        >
+                          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                            cfgEnableTabSwitchGuard ? "left-[18px]" : "left-0.5"
+                          }`} />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-3">
+                        <div>
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            Block Copying & Pasting Outside Code Editor
+                          </span>
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            Block clipboard shortcuts outside workspace editor.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCfgEnableCopyPasteGuard(!cfgEnableCopyPasteGuard)}
+                          className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                            cfgEnableCopyPasteGuard ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                          }`}
+                        >
+                          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                            cfgEnableCopyPasteGuard ? "left-[18px]" : "left-0.5"
+                          }`} />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-3">
+                        <div>
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            Detect Mouse Leaving Window
+                          </span>
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            Alert when cursor leaves exam window bounds.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCfgEnableMouseLeaveGuard(!cfgEnableMouseLeaveGuard)}
+                          className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                            cfgEnableMouseLeaveGuard ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                          }`}
+                        >
+                          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                            cfgEnableMouseLeaveGuard ? "left-[18px]" : "left-0.5"
+                          }`} />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-3">
+                        <div>
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            Block Right-Click Context Menu
+                          </span>
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            Disable browser context menu.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCfgEnableContextMenuGuard(!cfgEnableContextMenuGuard)}
+                          className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                            cfgEnableContextMenuGuard ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                          }`}
+                        >
+                          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                            cfgEnableContextMenuGuard ? "left-[18px]" : "left-0.5"
+                          }`} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Risk Scoring */}
                 <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-4">
