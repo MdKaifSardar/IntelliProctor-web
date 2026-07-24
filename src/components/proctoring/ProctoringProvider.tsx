@@ -174,7 +174,10 @@ export function ProctoringProvider({
       setTabSwitchCount(guardState.tabSwitchCount);
       setIsFullscreen(guardState.isFullscreen);
 
-      if (violation.type === "FULLSCREEN_EXIT") {
+      const isFsGuardActive = ((config as any)?.enable_fullscreen_guard ?? true) !== false;
+      const isTabGuardActive = ((config as any)?.enable_tab_switch_guard ?? true) !== false;
+
+      if (violation.type === "FULLSCREEN_EXIT" && isFsGuardActive) {
         fullscreenExitCountRef.current += 1;
         setFullscreenExitCount(fullscreenExitCountRef.current);
         if (fullscreenExitCountRef.current > 3) {
@@ -182,8 +185,8 @@ export function ProctoringProvider({
         }
       }
 
-      // Kickout if tab switches exceed 3
-      if (guardState.tabSwitchCount > 3) {
+      // Kickout if tab switches exceed tolerance
+      if (isTabGuardActive && guardState.tabSwitchCount > (config.tab_switch_tolerance ?? 3)) {
         setIsKickedOut(true);
       }
     },
