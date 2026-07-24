@@ -411,6 +411,9 @@ function SessionInner({
   const [isCursorOutside, setIsCursorOutside] = useState(false);
 
   useEffect(() => {
+    const isMouseLeaveGuardActive = (context.config?.enable_mouseleave_guard ?? true) !== false;
+    if (!isMouseLeaveGuardActive) return;
+
     const handleMouseLeave = () => setIsCursorOutside(true);
     const handleMouseEnter = () => setIsCursorOutside(false);
 
@@ -421,7 +424,7 @@ function SessionInner({
       document.removeEventListener("mouseleave", handleMouseLeave);
       document.removeEventListener("mouseenter", handleMouseEnter);
     };
-  }, []);
+  }, [context.config?.enable_mouseleave_guard]);
 
   const activeModules = context.config?.active_modules || [];
   const isCameraRequired = activeModules.includes("face") || activeModules.includes("object") || activeModules.includes("gaze");
@@ -1977,7 +1980,7 @@ function SessionInner({
       />
 
       {/* Workspace Lock Blur Overlay */}
-      {isCursorOutside && startedAt && !isSubmitting && (
+      {((context.config?.enable_mouseleave_guard ?? true) !== false) && isCursorOutside && startedAt && !isSubmitting && (
         <div className="fixed inset-0 z-[90] bg-[var(--color-bg)]/60 backdrop-blur-lg flex items-center justify-center pointer-events-none select-none">
           <div className="bg-[var(--color-bg-secondary)] border border-yellow-500/20 rounded-3xl p-8 max-w-sm text-center shadow-2xl flex flex-col items-center gap-6">
             <div className="w-16 h-16 rounded-2xl bg-yellow-500/10 border border-yellow-500/20 flex items-center justify-center animate-pulse">
