@@ -259,6 +259,9 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
   // ─── Prevent Context Menu (Right Click) Globally ───
 
   useEffect(() => {
+    const isContextMenuEnabled = (context?.config?.enable_context_menu_guard ?? true) !== false;
+    if (!isContextMenuEnabled) return;
+
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
     };
@@ -266,7 +269,7 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
     return () => {
       document.removeEventListener("contextmenu", handleContextMenu);
     };
-  }, []);
+  }, [context?.config?.enable_context_menu_guard]);
 
   // ─── Sync camera stream to video element (after React renders it) ───
 
@@ -469,11 +472,13 @@ export default function PreflightClient({ sessionId }: { sessionId: string }) {
       }
     }
 
-    // Trigger fullscreen synchronously under user interaction gesture
-    try {
-      await document.documentElement.requestFullscreen();
-    } catch (err) {
-      console.warn("Fullscreen request blocked by browser gesture validation:", err);
+    // Trigger fullscreen synchronously under user interaction gesture if guard is enabled
+    if ((context?.config?.enable_fullscreen_guard ?? true) !== false) {
+      try {
+        await document.documentElement.requestFullscreen();
+      } catch (err) {
+        console.warn("Fullscreen request blocked by browser gesture validation:", err);
+      }
     }
 
     setIsStarting(true);

@@ -140,9 +140,6 @@ export function attach(config: BrowserGuardConfig): void {
     _handleMouseLeave = () => {
       log("mouseleave event fired");
       _isCursorOutside = true;
-      if (isTabSwitchEnabled) {
-        triggerTabSwitch("Mouse cursor left the exam window boundaries (possible second monitor interaction)");
-      }
       _config?.onViolation({
         type: "MOUSE_LEAVE",
         timestamp: new Date().toISOString(),

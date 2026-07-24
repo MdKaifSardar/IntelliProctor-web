@@ -284,27 +284,31 @@ function ProctoringStatusPanel({
           </div>
         )}
 
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-[var(--color-text-secondary)]">Tab/Win Switches</span>
-          <span className={`font-medium ${
-            proctoring.tabSwitchCount >= config.tab_switch_tolerance
-              ? "text-red-500"
-              : "text-[var(--color-text)]"
-          }`}>
-            {proctoring.tabSwitchCount} / {config.tab_switch_tolerance}
-          </span>
-        </div>
+        {(config.enable_tab_switch_guard ?? true) && (
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[var(--color-text-secondary)]">Tab/Win Switches</span>
+            <span className={`font-medium ${
+              proctoring.tabSwitchCount >= config.tab_switch_tolerance
+                ? "text-red-500"
+                : "text-[var(--color-text)]"
+            }`}>
+              {proctoring.tabSwitchCount} / {config.tab_switch_tolerance}
+            </span>
+          </div>
+        )}
 
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-[var(--color-text-secondary)]">Window Exits</span>
-          <span className={`font-medium ${
-            proctoring.fullscreenExitCount >= 3
-              ? "text-red-500"
-              : "text-[var(--color-text)]"
-          }`}>
-            {proctoring.fullscreenExitCount} / 3
-          </span>
-        </div>
+        {(config.enable_fullscreen_guard ?? true) && (
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[var(--color-text-secondary)]">Window Exits</span>
+            <span className={`font-medium ${
+              proctoring.fullscreenExitCount >= 3
+                ? "text-red-500"
+                : "text-[var(--color-text)]"
+            }`}>
+              {proctoring.fullscreenExitCount} / 3
+            </span>
+          </div>
+        )}
 
         {config.active_modules.includes("audio") && (
           <div className="space-y-2 pt-1">
@@ -554,6 +558,9 @@ function SessionInner({
   // ─── Prevent Context Menu (Right Click) Globally ───
 
   useEffect(() => {
+    const isContextMenuEnabled = (context.config?.enable_context_menu_guard ?? true) !== false;
+    if (!isContextMenuEnabled) return;
+
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
     };
@@ -561,7 +568,7 @@ function SessionInner({
     return () => {
       document.removeEventListener("contextmenu", handleContextMenu);
     };
-  }, []);
+  }, [context.config?.enable_context_menu_guard]);
 
   // ─── Question System States ───────────────────────
   const sortedQuestions = useMemo(() => {
@@ -1245,7 +1252,8 @@ function SessionInner({
   }
 
   // Defensive lock-out overlay if fullscreen is exited during active session
-  if (startedAt && !isFullscreen && !isSubmitting) {
+  const isFsGuardActive = (context.config?.enable_fullscreen_guard ?? true) !== false;
+  if (startedAt && isFsGuardActive && !isFullscreen && !isSubmitting) {
     return (
       <div className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
         <div className="bg-[var(--color-bg-secondary)] border border-red-500/20 rounded-3xl p-8 max-w-md w-full text-center shadow-2xl flex flex-col items-center gap-6">
