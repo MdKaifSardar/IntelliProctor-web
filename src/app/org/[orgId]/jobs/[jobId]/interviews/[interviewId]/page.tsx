@@ -69,6 +69,11 @@ export default function InterviewDetailPage() {
   const [editFaceTimeout, setEditFaceTimeout] = useState(1);
   const [editAlertCooldown, setEditAlertCooldown] = useState(2);
   const [editTimeLimit, setEditTimeLimit] = useState(60);
+  const [editEnableFullscreenGuard, setEditEnableFullscreenGuard] = useState(true);
+  const [editEnableTabSwitchGuard, setEditEnableTabSwitchGuard] = useState(true);
+  const [editEnableCopyPasteGuard, setEditEnableCopyPasteGuard] = useState(true);
+  const [editEnableMouseLeaveGuard, setEditEnableMouseLeaveGuard] = useState(true);
+  const [editEnableContextMenuGuard, setEditEnableContextMenuGuard] = useState(true);
   const [editWeights, setEditWeights] = useState({
     multiple_faces: 0.8,
     no_face: 0.6,
@@ -211,6 +216,11 @@ export default function InterviewDetailPage() {
     );
     setEditAlertCooldown(config.alert_cooldown ?? defaults.alert_cooldown);
     setEditTimeLimit(config.time_limit_minutes ?? defaults.time_limit_minutes);
+    setEditEnableFullscreenGuard(config.enable_fullscreen_guard ?? true);
+    setEditEnableTabSwitchGuard(config.enable_tab_switch_guard ?? true);
+    setEditEnableCopyPasteGuard(config.enable_copy_paste_guard ?? true);
+    setEditEnableMouseLeaveGuard(config.enable_mouseleave_guard ?? true);
+    setEditEnableContextMenuGuard(config.enable_context_menu_guard ?? true);
     setEditWeights({
       ...defaults.risk_weights,
       ...(config.risk_weights || {}),
@@ -259,6 +269,11 @@ export default function InterviewDetailPage() {
         time_limit_minutes: editTimeLimit,
         shuffle_options: interview.config.shuffle_options,
         blueprint: interview.config.blueprint,
+        enable_fullscreen_guard: editEnableFullscreenGuard,
+        enable_tab_switch_guard: editEnableTabSwitchGuard,
+        enable_copy_paste_guard: editEnableCopyPasteGuard,
+        enable_mouseleave_guard: editEnableMouseLeaveGuard,
+        enable_context_menu_guard: editEnableContextMenuGuard,
         risk_weights: editWeights,
       };
     }
@@ -915,6 +930,127 @@ export default function InterviewDetailPage() {
                     </div>
                   )}
                 </div>
+
+                {/* Web Browser Guard Settings */}
+                {interview.deliveryMethod === "WEB" && (
+                  <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-5 space-y-4">
+                    <h3 className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
+                      Web Browser Guard Settings
+                    </h3>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            Enforce Fullscreen Mode
+                          </span>
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            Log high-severity alert if candidate exits full screen.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setEditEnableFullscreenGuard(!editEnableFullscreenGuard)}
+                          className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                            editEnableFullscreenGuard ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                          }`}
+                        >
+                          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                            editEnableFullscreenGuard ? "left-[18px]" : "left-0.5"
+                          }`} />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-3">
+                        <div>
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            Detect Tab Switching & Focus Loss
+                          </span>
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            Log alert when tab is hidden or window loses focus.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setEditEnableTabSwitchGuard(!editEnableTabSwitchGuard)}
+                          className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                            editEnableTabSwitchGuard ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                          }`}
+                        >
+                          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                            editEnableTabSwitchGuard ? "left-[18px]" : "left-0.5"
+                          }`} />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-3">
+                        <div>
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            Block Copying & Pasting Outside Code Editor
+                          </span>
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            Block clipboard shortcuts outside workspace editor.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setEditEnableCopyPasteGuard(!editEnableCopyPasteGuard)}
+                          className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                            editEnableCopyPasteGuard ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                          }`}
+                        >
+                          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                            editEnableCopyPasteGuard ? "left-[18px]" : "left-0.5"
+                          }`} />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-3">
+                        <div>
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            Detect Mouse Leaving Window
+                          </span>
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            Alert when cursor leaves exam window bounds.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setEditEnableMouseLeaveGuard(!editEnableMouseLeaveGuard)}
+                          className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                            editEnableMouseLeaveGuard ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                          }`}
+                        >
+                          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                            editEnableMouseLeaveGuard ? "left-[18px]" : "left-0.5"
+                          }`} />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-3">
+                        <div>
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            Block Right-Click Context Menu
+                          </span>
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            Disable browser context menu.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setEditEnableContextMenuGuard(!editEnableContextMenuGuard)}
+                          className={`w-10 h-6 rounded-full transition-all relative shrink-0 ${
+                            editEnableContextMenuGuard ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+                          }`}
+                        >
+                          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-200 ${
+                            editEnableContextMenuGuard ? "left-[18px]" : "left-0.5"
+                          }`} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Event Weights */}
                 <div>

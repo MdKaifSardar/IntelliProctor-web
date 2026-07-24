@@ -513,6 +513,11 @@ export interface WebSessionContext {
     noise_sensitivity: number;
     face_absence_timeout: number;
     gaze_sensitivity?: number;
+    enable_fullscreen_guard?: boolean;
+    enable_tab_switch_guard?: boolean;
+    enable_copy_paste_guard?: boolean;
+    enable_mouseleave_guard?: boolean;
+    enable_context_menu_guard?: boolean;
   };
   deliveryMethod: "WEB" | "DESKTOP";
 }
@@ -605,6 +610,11 @@ export async function getWebSessionContext(
           noise_sensitivity: config.noise_sensitivity ?? 0.01,
           face_absence_timeout: config.face_absence_timeout ?? 3,
           gaze_sensitivity: config.gaze_sensitivity ?? 0.5,
+          enable_fullscreen_guard: config.enable_fullscreen_guard ?? true,
+          enable_tab_switch_guard: config.enable_tab_switch_guard ?? true,
+          enable_copy_paste_guard: config.enable_copy_paste_guard ?? true,
+          enable_mouseleave_guard: config.enable_mouseleave_guard ?? true,
+          enable_context_menu_guard: config.enable_context_menu_guard ?? true,
         },
         deliveryMethod: intData.delivery_method ?? "DESKTOP",
       },

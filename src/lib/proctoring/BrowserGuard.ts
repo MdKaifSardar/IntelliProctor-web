@@ -16,8 +16,13 @@ function log(...args: unknown[]) {
   console.log("[BrowserGuard]", ...args);
 }
 
-interface BrowserGuardConfig {
+export interface BrowserGuardConfig {
   tabSwitchTolerance: number;
+  enableFullscreenGuard?: boolean;
+  enableTabSwitchGuard?: boolean;
+  enableCopyPasteGuard?: boolean;
+  enableMouseLeaveGuard?: boolean;
+  enableContextMenuGuard?: boolean;
   onViolation: (violation: BrowserViolation) => void;
 }
 
@@ -78,7 +83,7 @@ const isTargetingEditor = (target: HTMLElement | null): boolean => {
 };
 
 /**
- * Attach all browser event listeners.
+ * Attach browser event listeners conditionally based on configuration flags.
  * Safe to call multiple times — detaches first if already attached.
  */
 export function attach(config: BrowserGuardConfig): void {
@@ -89,103 +94,137 @@ export function attach(config: BrowserGuardConfig): void {
   log(`Attached (tolerance: ${config.tabSwitchTolerance})`);
 
   const triggerTabSwitch = (detail: string) => {
-    // TEMPORARILY DISABLED:
-    console.log("[BrowserGuard] tabSwitch detection temporarily disabled:", detail);
-    return;
-  };
+    const now = Date.now();
+    if (now - _lastSwitchTime < 1000) return; // Debounce rapid focus events
+    _lastSwitchTime = now;
 
-  _handleVisibility = () => {
-    if (document.hidden) {
-      console.log("[BrowserGuard] visibilitychange: document is hidden");
-      triggerTabSwitch(`Tab switch detected (page hidden, tolerance: ${config.tabSwitchTolerance})`);
-    }
-  };
+    _state.tabSwitchCount++;
+    log(`Violation: TAB_SWITCH count=${_state.tabSwitchCount}`, detail);
 
-  _handleBlur = () => {
-    console.log("[BrowserGuard] window blur event fired");
-    if (!_isCursorOutside) {
-      triggerTabSwitch(`Window focus lost (possible click on another monitor or application, tolerance: ${config.tabSwitchTolerance})`);
-    } else {
-      console.log("[BrowserGuard] window blur event ignored because cursor is already outside page boundaries");
-    }
-  };
-
-  _handleMouseLeave = () => {
-    console.log("[BrowserGuard] mouseleave event fired");
-    _isCursorOutside = true;
-    triggerTabSwitch("Mouse cursor left the exam window boundaries (possible second monitor interaction)");
     _config?.onViolation({
-      type: "MOUSE_LEAVE",
+      type: "TAB_SWITCH",
       timestamp: new Date().toISOString(),
-      severity: "LOW",
-      detail: "Mouse cursor left the exam window boundaries",
+      severity: _state.tabSwitchCount >= config.tabSwitchTolerance ? "HIGH" : "MEDIUM",
+      detail,
     });
   };
 
-  _handleMouseEnter = () => {
-    console.log("[BrowserGuard] mouseenter event fired");
-    _isCursorOutside = false;
-  };
+  const isTabSwitchEnabled = config.enableTabSwitchGuard !== false;
+  const isFullscreenEnabled = config.enableFullscreenGuard !== false;
+  const isCopyPasteEnabled = config.enableCopyPasteGuard !== false;
+  const isMouseLeaveEnabled = config.enableMouseLeaveGuard !== false;
+  const isContextMenuEnabled = config.enableContextMenuGuard !== false;
 
-  _handleFullscreen = () => {
-    const isFs = !!getFullscreenElement();
-    const wasFs = _state.isFullscreen;
-    _state.isFullscreen = isFs;
+  if (isTabSwitchEnabled) {
+    _handleVisibility = () => {
+      if (document.hidden) {
+        log("visibilitychange: document is hidden");
+        triggerTabSwitch(`Tab switch detected (page hidden, tolerance: ${config.tabSwitchTolerance})`);
+      }
+    };
 
-    if (wasFs && !isFs) {
-      log("Violation: FULLSCREEN_EXIT (TEMPORARILY DISABLED)");
+    _handleBlur = () => {
+      log("window blur event fired");
+      if (!_isCursorOutside) {
+        triggerTabSwitch(`Window focus lost (possible click on another monitor or application, tolerance: ${config.tabSwitchTolerance})`);
+      } else {
+        log("window blur event ignored because cursor is already outside page boundaries");
+      }
+    };
+
+    document.addEventListener("visibilitychange", _handleVisibility);
+    window.addEventListener("blur", _handleBlur);
+  }
+
+  if (isMouseLeaveEnabled) {
+    _handleMouseLeave = () => {
+      log("mouseleave event fired");
+      _isCursorOutside = true;
+      if (isTabSwitchEnabled) {
+        triggerTabSwitch("Mouse cursor left the exam window boundaries (possible second monitor interaction)");
+      }
+      _config?.onViolation({
+        type: "MOUSE_LEAVE",
+        timestamp: new Date().toISOString(),
+        severity: "LOW",
+        detail: "Mouse cursor left the exam window boundaries",
+      });
+    };
+
+    _handleMouseEnter = () => {
+      log("mouseenter event fired");
+      _isCursorOutside = false;
+    };
+
+    document.addEventListener("mouseleave", _handleMouseLeave);
+    document.addEventListener("mouseenter", _handleMouseEnter);
+  }
+
+  if (isFullscreenEnabled) {
+    _handleFullscreen = () => {
+      const isFs = !!getFullscreenElement();
+      const wasFs = _state.isFullscreen;
+      _state.isFullscreen = isFs;
+
+      if (wasFs && !isFs) {
+        log("Violation: FULLSCREEN_EXIT");
+        _config?.onViolation({
+          type: "FULLSCREEN_EXIT",
+          timestamp: new Date().toISOString(),
+          severity: "HIGH",
+          detail: "Candidate exited fullscreen mode during examination",
+        });
+      }
+    };
+
+    fullscreenEvents.forEach((ev) => {
+      document.addEventListener(ev, _handleFullscreen!);
+    });
+
+    if (!_state.isFullscreen) {
+      log("Violation: INITIAL_FULLSCREEN_EXIT (MEDIUM)");
+      _config?.onViolation({
+        type: "FULLSCREEN_EXIT",
+        timestamp: new Date().toISOString(),
+        severity: "MEDIUM",
+        detail: "Candidate was not in fullscreen mode when proctoring started",
+      });
     }
-  };
+  }
 
-  _handleCopyPaste = (e: Event) => {
-    const target = e.target as HTMLElement;
-    if (isTargetingEditor(target)) return;
-    
-    // Silently block copying, pasting, and cutting outside the code editor
-    e.preventDefault();
-  };
+  if (isCopyPasteEnabled) {
+    _handleCopyPaste = (e: Event) => {
+      const target = e.target as HTMLElement;
+      if (isTargetingEditor(target)) return;
+      
+      // Silently block copying, pasting, and cutting outside the code editor
+      e.preventDefault();
+    };
 
-  _handleContextMenu = (e: Event) => {
-    // Silently block right-clicks (context menu) globally
-    e.preventDefault();
-  };
+    document.addEventListener("copy", _handleCopyPaste);
+    document.addEventListener("paste", _handleCopyPaste);
+    document.addEventListener("cut", _handleCopyPaste);
+  }
 
-  document.addEventListener("visibilitychange", _handleVisibility);
-  window.addEventListener("blur", _handleBlur);
-  document.addEventListener("mouseleave", _handleMouseLeave);
-  document.addEventListener("mouseenter", _handleMouseEnter);
-  fullscreenEvents.forEach((ev) => {
-    document.addEventListener(ev, _handleFullscreen!);
-  });
-  document.addEventListener("copy", _handleCopyPaste);
-  document.addEventListener("paste", _handleCopyPaste);
-  document.addEventListener("cut", _handleCopyPaste);
-  document.addEventListener("contextmenu", _handleContextMenu);
+  if (isContextMenuEnabled) {
+    _handleContextMenu = (e: Event) => {
+      // Silently block right-clicks (context menu) globally
+      e.preventDefault();
+    };
+
+    document.addEventListener("contextmenu", _handleContextMenu);
+  }
 
   _state.isAttached = true;
   _isCursorOutside = false;
 
-  // Trigger violation if proctoring starts outside of fullscreen mode (TEMPORARILY DISABLED)
-  /*
-  if (!_state.isFullscreen) {
-    log("Violation: INITIAL_FULLSCREEN_EXIT (MEDIUM)");
-    _config?.onViolation({
-      type: "FULLSCREEN_EXIT",
-      timestamp: new Date().toISOString(),
-      severity: "MEDIUM",
-      detail: "Candidate was not in fullscreen mode when proctoring started",
-    });
+  if (isTabSwitchEnabled) {
+    _startupFocusTimeout = setTimeout(() => {
+      if (document.hidden || !document.hasFocus()) {
+        triggerTabSwitch("Candidate window was out of focus when proctoring started");
+      }
+    }, 1000);
   }
-  */
-
-  // Trigger initial focus loss violation if starting out of focus (TEMPORARILY DISABLED)
-  /*
-  _startupFocusTimeout = setTimeout(() => {
-    if (document.hidden || !document.hasFocus()) {
-      triggerTabSwitch("Candidate window was out of focus when proctoring started");
-    }
-  }, 1000);
-  */
 }
 
 /** Remove all browser event listeners. */

@@ -49,6 +49,14 @@ export interface InterviewConfig {
   time_limit_minutes: number; // 5 - 180
   blueprint?: BlueprintRule[];
   shuffle_options: boolean;
+
+  // Web Browser Security Guard Toggles (default: true)
+  enable_fullscreen_guard?: boolean;
+  enable_tab_switch_guard?: boolean;
+  enable_copy_paste_guard?: boolean;
+  enable_mouseleave_guard?: boolean;
+  enable_context_menu_guard?: boolean;
+  tab_switch_tolerance?: number;
 }
 
 interface CreateInterviewInput {
@@ -87,6 +95,12 @@ export async function createInterview(
       },
       time_limit_minutes: 60,
       shuffle_options: false,
+      enable_fullscreen_guard: true,
+      enable_tab_switch_guard: true,
+      enable_copy_paste_guard: true,
+      enable_mouseleave_guard: true,
+      enable_context_menu_guard: true,
+      tab_switch_tolerance: 3,
     };
 
     const ref = adminDb
@@ -433,6 +447,27 @@ function validateConfig(
 
   if (raw.shuffle_options !== undefined) {
     validated.shuffle_options = Boolean(raw.shuffle_options);
+  }
+
+  if (raw.enable_fullscreen_guard !== undefined) {
+    validated.enable_fullscreen_guard = Boolean(raw.enable_fullscreen_guard);
+  }
+  if (raw.enable_tab_switch_guard !== undefined) {
+    validated.enable_tab_switch_guard = Boolean(raw.enable_tab_switch_guard);
+  }
+  if (raw.enable_copy_paste_guard !== undefined) {
+    validated.enable_copy_paste_guard = Boolean(raw.enable_copy_paste_guard);
+  }
+  if (raw.enable_mouseleave_guard !== undefined) {
+    validated.enable_mouseleave_guard = Boolean(raw.enable_mouseleave_guard);
+  }
+  if (raw.enable_context_menu_guard !== undefined) {
+    validated.enable_context_menu_guard = Boolean(raw.enable_context_menu_guard);
+  }
+  if (raw.tab_switch_tolerance !== undefined) {
+    if (typeof raw.tab_switch_tolerance !== "number")
+      throw new Error("tab_switch_tolerance must be a number");
+    validated.tab_switch_tolerance = clamp(raw.tab_switch_tolerance, 1, 10);
   }
 
   if (raw.blueprint !== undefined) {
