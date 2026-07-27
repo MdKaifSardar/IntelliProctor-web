@@ -12,10 +12,10 @@ import {
 } from "@/lib/ai/interviewer/AIInterviewOrchestrator";
 import { AIInterviewTurn, AIInterviewState } from "@/lib/models/ai-interview";
 import { WaveformVisualizer } from "@/components/ai-interview/WaveformVisualizer";
-import { SubtitleReel } from "@/components/ai-interview/SubtitleReel";
+import { SubtitleOverlay } from "@/components/ai-interview/SubtitleOverlay";
 import { PromptCardViewer } from "@/components/ai-interview/PromptCardViewer";
 import { ProctoringProvider } from "@/components/proctoring/ProctoringProvider";
-import { HiOutlineClock as HiClockIcon, HiOutlineShieldCheck, HiOutlineCheckCircle, HiOutlineExclamation, HiOutlineSparkles, HiOutlineAcademicCap } from "react-icons/hi";
+import { HiOutlineClock as HiClockIcon, HiOutlineCheckCircle, HiOutlineExclamation, HiOutlineSparkles, HiOutlineAcademicCap } from "react-icons/hi";
 import toast from "react-hot-toast";
 
 interface AISessionClientProps {
@@ -189,7 +189,7 @@ export function AISessionClient({ sessionId }: AISessionClientProps) {
           {/* Left Column: Waveform & Subtitles */}
           <div className="lg:col-span-2 flex flex-col gap-6">
             <WaveformVisualizer state={aiState as any} />
-            <SubtitleReel turns={turns} interimTranscript={interimTranscript} />
+            <SubtitleOverlay turns={turns} interimTranscript={interimTranscript} />
           </div>
 
           {/* Right Column: Visual Prompt Cards & Topics List */}

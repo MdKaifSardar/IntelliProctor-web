@@ -198,7 +198,7 @@ export default function DashboardHome() {
                   </div>
                   {/* Action Area */}
                   {iv.status !== "INVITED" ? (
-                    iv.deliveryMethod === "WEB" ? (
+                    iv.deliveryMethod === "WEB" || iv.deliveryMethod === "AI_INTERVIEW_WEB" ? (
                       <div className="flex items-center justify-center gap-1.5 px-3 py-2 w-full sm:w-auto bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] text-xs font-semibold rounded-xl border border-[var(--color-border)] cursor-not-allowed opacity-65 select-none">
                         <span>Closed</span>
                         <HiOutlineLockClosed className="w-3.5 h-3.5" />
@@ -210,7 +210,7 @@ export default function DashboardHome() {
                         <HiOutlineLockClosed className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
                       </div>
                     )
-                  ) : iv.deliveryMethod === "WEB" ? (
+                  ) : iv.deliveryMethod === "WEB" || iv.deliveryMethod === "AI_INTERVIEW_WEB" ? (
                     <Link
                       href={`/candidate/join?code=${iv.interviewCode}`}
                       className="w-full sm:w-auto text-center px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl transition shadow-sm active:scale-98 flex items-center justify-center"

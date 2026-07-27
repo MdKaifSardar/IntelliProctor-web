@@ -13,6 +13,7 @@ import {
   HiOutlineClipboardCopy,
   HiOutlineCheck,
   HiOutlineLink,
+  HiOutlineExternalLink,
   HiSelector,
   HiSortAscending,
   HiSortDescending,
@@ -61,7 +62,7 @@ interface CandidateListClientProps {
   canInvite: boolean;
   canAdvance: boolean;
   fetchError?: string;
-  deliveryMethod?: "WEB" | "DESKTOP";
+  deliveryMethod?: "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB";
 }
 
 const hmDecisionColors: Record<string, string> = {
@@ -226,13 +227,14 @@ export default function CandidateListClient({
 
   // Actions
   const handleCopyCode = (id: string, code: string) => {
-    const textToCopy = deliveryMethod === "WEB"
+    const isWeb = deliveryMethod === "WEB" || deliveryMethod === "AI_INTERVIEW_WEB";
+    const textToCopy = isWeb
       ? `${window.location.origin}/candidate/join?code=${code}`
       : code;
       
     navigator.clipboard.writeText(textToCopy);
     setCopiedId(id);
-    toast.success(deliveryMethod === "WEB" ? "Magic Link copied" : "Code copied", { id: "copy-code" });
+    toast.success(isWeb ? "Magic Link copied" : "Code copied", { id: "copy-code" });
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -660,20 +662,33 @@ export default function CandidateListClient({
                     </td>
                     <td className="px-4 py-3">
                       {s.joinCode ? (
-                        <div
-                          onClick={() => handleCopyCode(s.id, s.joinCode!)}
-                          className={`flex items-center gap-2 px-2 py-1.5 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)] transition cursor-pointer group/code w-fit min-w-[124px] justify-center relative ${
-                            deliveryMethod === "WEB" 
-                              ? "hover:border-indigo-500/40 hover:bg-indigo-500/5" 
-                              : "hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5"
-                          }`}
-                          title={deliveryMethod === "WEB" ? "Click to copy Magic Link" : "Click to copy join code"}
-                        >
-                          {deliveryMethod === "WEB" && <HiOutlineLink className="w-3.5 h-3.5 text-indigo-500 shrink-0" />}
-                          <code className={`text-sm font-mono font-bold tracking-wider ${deliveryMethod === "WEB" ? "text-indigo-500" : "text-[var(--color-text)]"}`}>{s.joinCode}</code>
-                          <div className="shrink-0">
-                            {copiedId === s.id ? <HiOutlineCheck className="w-4 h-4 text-green-500" /> : <HiOutlineClipboardCopy className={`w-4 h-4 opacity-0 group-hover/code:opacity-100 transition ${deliveryMethod === "WEB" ? "text-indigo-500" : "text-[var(--color-text-secondary)]"}`} />}
-                          </div>
+                        <div className="flex items-center gap-1.5 w-fit">
+                          <a
+                            href={`/candidate/join?code=${s.joinCode}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`flex items-center gap-1.5 px-2.5 py-1.5 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)] transition group/link ${
+                              deliveryMethod === "WEB" || deliveryMethod === "AI_INTERVIEW_WEB"
+                                ? "hover:border-indigo-500/50 hover:bg-indigo-500/10 text-indigo-400" 
+                                : "hover:border-[var(--color-primary)]/50 hover:bg-[var(--color-primary)]/10 text-[var(--color-text)]"
+                            }`}
+                            title="Click to open Magic Link in new tab"
+                          >
+                            <HiOutlineExternalLink className="w-3.5 h-3.5 shrink-0 opacity-70 group-hover/link:opacity-100" />
+                            <code className="text-sm font-mono font-bold tracking-wider">{s.joinCode}</code>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCode(s.id, s.joinCode!)}
+                            className="p-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg)] transition shrink-0"
+                            title={deliveryMethod === "WEB" || deliveryMethod === "AI_INTERVIEW_WEB" ? "Copy Magic Link" : "Copy Join Code"}
+                          >
+                            {copiedId === s.id ? (
+                              <HiOutlineCheck className="w-4 h-4 text-green-500" />
+                            ) : (
+                              <HiOutlineClipboardCopy className="w-4 h-4" />
+                            )}
+                          </button>
                         </div>
                       ) : (
                         <span className="text-sm text-[var(--color-text-secondary)]">—</span>
