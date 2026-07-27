@@ -36,6 +36,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { vscDarkPlus } from "react-syntax-highlighter/dist/cjs/styles/prism";
+import { AISessionClient } from "./AISessionClient";
 
 // ─── Timer Hook ──────────────────────────────────────
 
@@ -2277,6 +2278,10 @@ export default function SessionClient({ sessionId }: { sessionId: string }) {
         </div>
       </div>
     );
+  }
+
+  if (context.deliveryMethod === "AI_INTERVIEW_WEB") {
+    return <AISessionClient sessionId={sessionId} />;
   }
 
   return (

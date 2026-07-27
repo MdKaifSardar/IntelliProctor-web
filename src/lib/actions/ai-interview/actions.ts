@@ -198,6 +198,17 @@ export async function submitAIInterviewSession(
 
     await sessionRef.update(updateData);
 
+    // Asynchronously trigger post-interview rubric evaluator
+    try {
+      const { AIEvaluationEngine } = await import("@/lib/ai/interviewer/AIEvaluationEngine");
+      const evaluator = new AIEvaluationEngine();
+      evaluator.evaluateSession(sessionId).catch((evalErr) => {
+        console.error("[submitAIInterviewSession] Background evaluation failed:", evalErr);
+      });
+    } catch (importErr) {
+      console.error("[submitAIInterviewSession] Failed to import evaluation engine:", importErr);
+    }
+
     return { success: true, data: { status: "COMPLETED" } };
   } catch (err) {
     console.error("[submitAIInterviewSession] Error:", err);
