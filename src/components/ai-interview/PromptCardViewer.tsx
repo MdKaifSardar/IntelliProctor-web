@@ -51,9 +51,21 @@ export const PromptCardViewer: React.FC<PromptCardViewerProps> = ({ card }) => {
       )}
 
       {/* Card Content Text / Code */}
-      <div className="text-xs text-[var(--color-text)] leading-relaxed bg-[var(--color-bg-tertiary)] p-4 rounded-2xl border border-[var(--color-border)] font-mono whitespace-pre-wrap overflow-x-auto">
-        {card.content}
-      </div>
+      {card.card_type === "CODE_SNIPPET" ? (
+        <a
+          href={`data:text/plain;charset=utf-8,${encodeURIComponent(card.content)}`}
+          download="code_snippet.txt"
+          className="text-blue-400 underline text-sm"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          View Code Snippet
+        </a>
+      ) : (
+        <div className="text-xs text-[var(--color-text)] leading-relaxed bg-[var(--color-bg-tertiary)] p-4 rounded-2xl border border-[var(--color-border)] font-mono whitespace-pre-wrap overflow-x-auto">
+          {card.content}
+        </div>
+      )}
     </div>
   );
 };

@@ -70,7 +70,7 @@ interface Interview {
   id: string;
   title: string;
   status: string;
-  deliveryMethod: "WEB" | "DESKTOP";
+  deliveryMethod: "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB";
   scheduledStart: string | null;
   scheduledEnd: string | null;
   candidateCount: number;
@@ -117,7 +117,7 @@ export default function JobDetailPage() {
   const [newInterviewTitle, setNewInterviewTitle] = useState("");
   const [newInterviewStart, setNewInterviewStart] = useState("");
   const [newInterviewEnd, setNewInterviewEnd] = useState("");
-  const [newInterviewDelivery, setNewInterviewDelivery] = useState<"WEB" | "DESKTOP">("DESKTOP");
+  const [newInterviewDelivery, setNewInterviewDelivery] = useState<"WEB" | "DESKTOP" | "AI_INTERVIEW_WEB">("DESKTOP");
   const [addToStage, setAddToStage] = useState(true);
   const [createBusy, setCreateBusy] = useState(false);
   const [pipelineBusy, setPipelineBusy] = useState(false);
@@ -1275,11 +1275,12 @@ export default function JobDetailPage() {
                       </label>
                       <select
                         value={newInterviewDelivery}
-                        onChange={(e) => setNewInterviewDelivery(e.target.value as "WEB" | "DESKTOP")}
-                        className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition"
+                        onChange={(e) => setNewInterviewDelivery(e.target.value as "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB")}
+                        className="w-full px-4 py-2.5 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition font-medium"
                       >
                         <option value="DESKTOP">Flutter Desktop App</option>
-                        <option value="WEB">Web Browser (Magic Link)</option>
+                        <option value="WEB">Web Browser (Coding Test)</option>
+                        <option value="AI_INTERVIEW_WEB">AI Conversational Voice (Web Browser)</option>
                       </select>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
