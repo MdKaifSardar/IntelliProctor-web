@@ -187,8 +187,9 @@ export async function inviteCandidate(
       const intData = interviewDoc.data()!;
 
       const deliveryMethod = intData.delivery_method ?? "DESKTOP";
+      const isWeb = deliveryMethod === "WEB" || deliveryMethod === "AI_INTERVIEW_WEB";
       const baseUrl = process.env.NODE_ENV === "production" ? "https://intelli-proctor-web.vercel.app" : "http://localhost:3000";
-      const message = deliveryMethod === "WEB"
+      const message = isWeb
         ? `${orgName} invited you to "${intData.title}". Click the link below to access your Magic Link.`
         : `${orgName} invited you to "${intData.title}". Your interview code: ${joinCode}`;
 
@@ -200,7 +201,7 @@ export async function inviteCandidate(
           title: "New Interview Invitation",
           message,
           join_code: joinCode,
-          link: deliveryMethod === "WEB" ? `${baseUrl}/candidate/join?code=${joinCode}` : `/dashboard`,
+          link: isWeb ? `${baseUrl}/candidate/join?code=${joinCode}` : `/dashboard`,
           read: false,
           created_at: FieldValue.serverTimestamp(),
         });

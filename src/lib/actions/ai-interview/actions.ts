@@ -1,0 +1,262 @@
+"use server";
+
+import { adminDb } from "@/lib/db/db";
+import { getCurrentUser } from "@/lib/activity/auth";
+import { FieldValue } from "firebase-admin/firestore";
+import {
+  AIInterviewTurn,
+  AIInterviewEvaluationResult,
+  AIInterviewConfig,
+  KeyConceptRubric,
+  PromptCard,
+} from "@/lib/models/ai-interview";
+
+export interface ActionResult<T = null> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
+
+export interface AIInterviewQuestionContext {
+  questionId: string;
+  order: number;
+  text: string;
+  rubric?: KeyConceptRubric;
+  promptCard?: PromptCard;
+}
+
+export interface AIInterviewSessionContext {
+  sessionId: string;
+  orgId: string;
+  jobId: string;
+  interviewId: string;
+  candidateEmail: string;
+  candidateName: string;
+  interviewTitle: string;
+  status: string;
+  startedAt: string | null;
+  aiConfig: AIInterviewConfig;
+  questions: AIInterviewQuestionContext[];
+  transcript: AIInterviewTurn[];
+  evaluation?: AIInterviewEvaluationResult | null;
+}
+
+// ─── Resolve Session Paths ──────────────────────────
+
+async function resolveSessionPath(sessionId: string) {
+  const codeSnap = await adminDb
+    .collection("interview_codes")
+    .where("session_id", "==", sessionId)
+    .limit(1)
+    .get();
+
+  if (codeSnap.empty) {
+    throw new Error("Session code mapping not found");
+  }
+
+  const codeData = codeSnap.docs[0].data();
+  const { org_id: orgId, job_id: jobId, interview_id: interviewId } = codeData;
+
+  const sessionRef = adminDb.doc(
+    `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sessionId}`
+  );
+  const interviewRef = adminDb.doc(
+    `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`
+  );
+
+  return { orgId, jobId, interviewId, sessionRef, interviewRef };
+}
+
+// ─── Start AI Interview Session Context ─────────────
+
+export async function startAIInterviewSession(
+  sessionId: string
+): Promise<ActionResult<AIInterviewSessionContext>> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: "AUTH_REQUIRED" };
+
+    const { orgId, jobId, interviewId, sessionRef, interviewRef } =
+      await resolveSessionPath(sessionId);
+
+    const [sessDoc, intDoc] = await Promise.all([sessionRef.get(), interviewRef.get()]);
+
+    if (!sessDoc.exists) return { success: false, error: "Session not found" };
+    if (!intDoc.exists) return { success: false, error: "Interview not found" };
+
+    const sessData = sessDoc.data()!;
+    const intData = intDoc.data()!;
+
+    // Delivery method validation
+    const deliveryMethod = intData.config?.delivery_method ?? intData.delivery_method ?? "DESKTOP";
+    if (deliveryMethod !== "AI_INTERVIEW_WEB") {
+      return { success: false, error: "NOT_AN_AI_INTERVIEW" };
+    }
+
+    // Default AI config fallback
+    const rawAiConfig = intData.config?.ai_config ?? {};
+    const aiConfig: AIInterviewConfig = {
+      persona: rawAiConfig.persona ?? "TECHNICAL_LEAD",
+      voice: rawAiConfig.voice ?? "en-US-AndrewMultilingualNeural",
+      llm_provider: rawAiConfig.llm_provider ?? "gemini-2.0-flash",
+      tts_provider: rawAiConfig.tts_provider ?? "edge-tts",
+      vad_silence_ms: rawAiConfig.vad_silence_ms ?? 2000,
+      allow_interrupt: rawAiConfig.allow_interrupt ?? true,
+      max_probes_per_question: rawAiConfig.max_probes_per_question ?? 3,
+      enable_prompt_cards: rawAiConfig.enable_prompt_cards ?? true,
+    };
+
+    // Fetch Questions for this Interview
+    const questionsSnap = await adminDb
+      .collection(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`)
+      .orderBy("order", "asc")
+      .get();
+
+    const questions: AIInterviewQuestionContext[] = questionsSnap.docs.map((doc) => {
+      const q = doc.data();
+      return {
+        questionId: doc.id,
+        order: q.order ?? 0,
+        text: q.text ?? "",
+        rubric: q.rubric ?? undefined,
+        promptCard: q.prompt_card ?? q.promptCard ?? undefined,
+      };
+    });
+
+    const transcript: AIInterviewTurn[] = sessData.ai_transcript ?? [];
+    const evaluation: AIInterviewEvaluationResult | null = sessData.ai_evaluation ?? null;
+
+    return {
+      success: true,
+      data: {
+        sessionId: sessDoc.id,
+        orgId,
+        jobId,
+        interviewId,
+        candidateEmail: sessData.candidate_email ?? "",
+        candidateName: sessData.candidate_name ?? "",
+        interviewTitle: intData.title ?? "AI Voice Interview",
+        status: sessData.status ?? "IN_PROGRESS",
+        startedAt: sessData.started_at?.toDate?.()?.toISOString?.() ?? null,
+        aiConfig,
+        questions,
+        transcript,
+        evaluation,
+      },
+    };
+  } catch (err) {
+    console.error("[startAIInterviewSession] Error:", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to start AI interview session",
+    };
+  }
+}
+
+// ─── Save Turn Transcript ───────────────────────────
+
+export async function saveTurnTranscript(
+  sessionId: string,
+  turn: AIInterviewTurn
+): Promise<ActionResult<{ turnId: string }>> {
+  try {
+    const { sessionRef } = await resolveSessionPath(sessionId);
+
+    await sessionRef.update({
+      ai_transcript: FieldValue.arrayUnion(turn),
+      updated_at: FieldValue.serverTimestamp(),
+    });
+
+    return { success: true, data: { turnId: turn.id } };
+  } catch (err) {
+    console.error("[saveTurnTranscript] Error:", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to save transcript turn",
+    };
+  }
+}
+
+// ─── Submit AI Interview Session ────────────────────
+
+export async function submitAIInterviewSession(
+  sessionId: string,
+  finalTranscript?: AIInterviewTurn[]
+): Promise<ActionResult<{ status: string }>> {
+  try {
+    const { sessionRef } = await resolveSessionPath(sessionId);
+
+    const updateData: Record<string, any> = {
+      status: "COMPLETED",
+      completed_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp(),
+    };
+
+    if (finalTranscript && finalTranscript.length > 0) {
+      updateData.ai_transcript = finalTranscript;
+    }
+
+    await sessionRef.update(updateData);
+
+    return { success: true, data: { status: "COMPLETED" } };
+  } catch (err) {
+    console.error("[submitAIInterviewSession] Error:", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to submit AI interview session",
+    };
+  }
+}
+
+// ─── Get AI Interview Session State ─────────────────
+
+export async function getAIInterviewSessionState(
+  sessionId: string
+): Promise<ActionResult<{ status: string; transcript: AIInterviewTurn[]; evaluation?: AIInterviewEvaluationResult | null }>> {
+  try {
+    const { sessionRef } = await resolveSessionPath(sessionId);
+    const sessDoc = await sessionRef.get();
+
+    if (!sessDoc.exists) return { success: false, error: "Session not found" };
+
+    const data = sessDoc.data()!;
+    return {
+      success: true,
+      data: {
+        status: data.status,
+        transcript: data.ai_transcript ?? [],
+        evaluation: data.ai_evaluation ?? null,
+      },
+    };
+  } catch (err) {
+    console.error("[getAIInterviewSessionState] Error:", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to fetch session state",
+    };
+  }
+}
+
+// ─── Save AI Evaluation Result ──────────────────────
+
+export async function saveAIEvaluationResult(
+  sessionId: string,
+  evaluation: AIInterviewEvaluationResult
+): Promise<ActionResult<{ saved: boolean }>> {
+  try {
+    const { sessionRef } = await resolveSessionPath(sessionId);
+
+    await sessionRef.update({
+      ai_evaluation: evaluation,
+      updated_at: FieldValue.serverTimestamp(),
+    });
+
+    return { success: true, data: { saved: true } };
+  } catch (err) {
+    console.error("[saveAIEvaluationResult] Error:", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to save AI evaluation result",
+    };
+  }
+}

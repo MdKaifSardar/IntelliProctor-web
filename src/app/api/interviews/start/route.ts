@@ -76,7 +76,7 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    if (deliveryMethod === "WEB" && client !== "WEB") {
+    if ((deliveryMethod === "WEB" || deliveryMethod === "AI_INTERVIEW_WEB") && client !== "WEB") {
       return NextResponse.json(
         { error: "This interview must be taken on the web browser client.", code: "web_required" },
         { status: 400 }

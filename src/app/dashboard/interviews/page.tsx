@@ -32,7 +32,7 @@ interface MyInterview {
   scheduledEnd: string | null;
   riskScore: number | null;
   interviewCode: string;
-  deliveryMethod?: "WEB" | "DESKTOP";
+  deliveryMethod?: "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB";
 }
 
 const statusColors: Record<string, string> = {
@@ -88,14 +88,15 @@ export default function InterviewsPage() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const handleCopyCode = (id: string, code: string, deliveryMethod?: "WEB" | "DESKTOP") => {
-    const textToCopy = deliveryMethod === "WEB"
+  const handleCopyCode = (id: string, code: string, deliveryMethod?: "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB") => {
+    const isWeb = deliveryMethod === "WEB" || deliveryMethod === "AI_INTERVIEW_WEB";
+    const textToCopy = isWeb
       ? `${window.location.origin}/candidate/join?code=${code}`
       : code;
       
     navigator.clipboard.writeText(textToCopy);
     setCopiedId(id);
-    toast.success(deliveryMethod === "WEB" ? "Magic Link copied" : "Code copied", { id: "copy-code" });
+    toast.success(isWeb ? "Magic Link copied" : "Code copied", { id: "copy-code" });
     setTimeout(() => setCopiedId(null), 2000);
   };
   const [search, setSearch] = useState("");
