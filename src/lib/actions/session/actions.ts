@@ -26,7 +26,7 @@ interface MyInterview {
   scheduledEnd: string | null;
   riskScore: number | null;
   interviewCode: string;
-  deliveryMethod: "WEB" | "DESKTOP";
+  deliveryMethod: "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB";
 }
 
 interface PaginatedInterviews {
@@ -86,7 +86,7 @@ export async function listMyInterviews(
     // Cache for parent docs to avoid redundant reads within this request
     const orgCache = new Map<string, string>();
     const jobCache = new Map<string, { title: string }>();
-    const intCache = new Map<string, { title: string; start: any; end: any; deliveryMethod: "WEB" | "DESKTOP" }>();
+    const intCache = new Map<string, { title: string; start: any; end: any; deliveryMethod: "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB" }>();
 
     for (const sessDoc of sessionsSnap.docs) {
       const sessData = sessDoc.data();
@@ -126,7 +126,7 @@ export async function listMyInterviews(
           title: (d?.title as string) ?? "Unknown Interview",
           start: (d?.scheduled_start as string) ?? null,
           end: (d?.scheduled_end as string) ?? null,
-          deliveryMethod: (d?.delivery_method as "WEB" | "DESKTOP") ?? "DESKTOP",
+          deliveryMethod: (d?.delivery_method as "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB") ?? "DESKTOP",
         };
         intCache.set(intId, intData);
       }
@@ -519,7 +519,8 @@ export interface WebSessionContext {
     enable_mouseleave_guard?: boolean;
     enable_context_menu_guard?: boolean;
   };
-  deliveryMethod: "WEB" | "DESKTOP";
+  deliveryMethod: "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB";
+  aiConfig?: any;
 }
 
 export async function getWebSessionContext(
@@ -617,6 +618,7 @@ export async function getWebSessionContext(
           enable_context_menu_guard: config.enable_context_menu_guard ?? true,
         },
         deliveryMethod: intData.delivery_method ?? "DESKTOP",
+        aiConfig: config.ai_config ?? null,
       },
     };
   } catch (err) {

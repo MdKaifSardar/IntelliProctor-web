@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { KeyConceptRubricSchema, PromptCardSchema } from "./ai-interview";
 
-export const QuestionTypeSchema = z.enum(["MCQ", "MULTI_SELECT", "TEXT", "CODE"]);
+export const QuestionTypeSchema = z.enum(["MCQ", "MULTI_SELECT", "TEXT", "CODE", "AI_CONVERSATIONAL", "RUBRIC"]);
 export type QuestionType = z.infer<typeof QuestionTypeSchema>;
 
 export const QuestionDifficultySchema = z.enum(["easy", "medium", "hard"]);
@@ -67,10 +68,16 @@ export const CodeFieldsSchema = z.object({
   signatures: z.record(z.string(), FunctionSignatureSchema).optional(),
 });
 
+export const AIRubricFieldsSchema = z.object({
+  rubric: KeyConceptRubricSchema.optional(),
+  prompt_card: PromptCardSchema.optional(),
+});
+
 // --- Main Question Schema (Composed) ---
 export const BaseQuestionSchema = BaseFieldsSchema
   .merge(McqFieldsSchema)
-  .merge(CodeFieldsSchema);
+  .merge(CodeFieldsSchema)
+  .merge(AIRubricFieldsSchema);
 
 export const QuestionSchema = BaseQuestionSchema.superRefine((data, ctx) => {
   if (data.type === "CODE") {

@@ -19,6 +19,8 @@ export interface BlueprintRule {
   count: number;
 }
 
+import { AIInterviewConfig } from "@/lib/models/ai-interview";
+
 export interface InterviewConfig {
   // Module toggles
   active_modules: string[]; // ["face", "object", "audio"]
@@ -57,11 +59,14 @@ export interface InterviewConfig {
   enable_mouseleave_guard?: boolean;
   enable_context_menu_guard?: boolean;
   tab_switch_tolerance?: number;
+
+  // AI Interview Settings
+  ai_config?: Partial<AIInterviewConfig>;
 }
 
 interface CreateInterviewInput {
   title: string;
-  delivery_method?: "WEB" | "DESKTOP";
+  delivery_method?: "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB";
   config?: Partial<InterviewConfig>;
   scheduled_start: string;
   scheduled_end: string;

@@ -79,6 +79,8 @@ function formatTime(seconds: number): string {
 
 // ─── Webcam Thumbnail ────────────────────────────────
 
+// ─── Draggable Webcam Thumbnail ───────────────────────
+
 function WebcamThumbnail() {
   const {
     faceCount,
@@ -91,6 +93,69 @@ function WebcamThumbnail() {
     isGazeViolated,
   } = useProctoringData();
   const thumbRef = useRef<HTMLVideoElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  // Initialize position to bottom-right corner on mount
+  useEffect(() => {
+    const boxWidth = 144;  // 36rem (w-36)
+    const boxHeight = 112; // 28rem (h-28)
+    const defaultX = window.innerWidth - boxWidth - 24;
+    const defaultY = window.innerHeight - boxHeight - 80;
+    setPosition({ x: Math.max(16, defaultX), y: Math.max(16, defaultY) });
+
+    const handleResize = () => {
+      setPosition((prev) => {
+        if (!prev) return null;
+        const maxX = window.innerWidth - boxWidth - 16;
+        const maxY = window.innerHeight - boxHeight - 16;
+        return {
+          x: Math.min(Math.max(16, prev.x), Math.max(16, maxX)),
+          y: Math.min(Math.max(16, prev.y), Math.max(16, maxY)),
+        };
+      });
+    };
+
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  // Pointer event handlers for hardware-accelerated smooth drag
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    dragOffsetRef.current = {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    };
+    setIsDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDragging) return;
+    const boxWidth = 144;
+    const boxHeight = 112;
+    const maxX = window.innerWidth - boxWidth - 16;
+    const maxY = window.innerHeight - boxHeight - 16;
+
+    const newX = Math.min(Math.max(16, e.clientX - dragOffsetRef.current.x), Math.max(16, maxX));
+    const newY = Math.min(Math.max(16, e.clientY - dragOffsetRef.current.y), Math.max(16, maxY));
+
+    setPosition({ x: newX, y: newY });
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isDragging) {
+      setIsDragging(false);
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch (_) {}
+    }
+  };
 
   // Mirror the active stream reactively into the visible thumbnail
   useEffect(() => {
@@ -112,51 +177,74 @@ function WebcamThumbnail() {
       : "border-red-500/60";
 
   return (
-    <div className={`relative w-32 h-24 rounded-xl overflow-hidden border-2 ${borderColor} shadow-lg bg-black/80 transition-all duration-300`}>
-      <video
-        ref={thumbRef}
-        autoPlay
-        playsInline
-        muted
-        className="w-full h-full object-cover scale-x-[-1]"
-      />
-      {isEngineReady && (
-        <div className="absolute bottom-1 left-1 flex items-center gap-1 bg-black/60 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-white/10">
-          <HiOutlineEye className={`w-3 h-3 ${faceCount === 1 ? "text-green-400" : "text-red-400"}`} />
-          <span className="text-[10px] font-mono text-white">{faceCount}</span>
+    <div
+      ref={containerRef}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      style={
+        position
+          ? { left: `${position.x}px`, top: `${position.y}px` }
+          : { right: "16px", bottom: "80px" }
+      }
+      className={`fixed z-[80] select-none touch-none cursor-grab active:cursor-grabbing ${
+        isDragging ? "scale-105 shadow-2xl transition-none" : "transition-all duration-200 shadow-xl"
+      }`}
+    >
+      <div className={`relative w-36 h-28 rounded-2xl overflow-hidden border-2 ${borderColor} bg-black/90 shadow-2xl backdrop-blur-md group`}>
+        {/* Drag Grip Handle Indicator */}
+        <div className="absolute top-0 inset-x-0 h-4 bg-gradient-to-b from-black/80 to-transparent z-10 flex items-center justify-center pointer-events-none opacity-60 group-hover:opacity-100 transition-opacity">
+          <div className="w-6 h-1 rounded-full bg-white/40" />
         </div>
-      )}
-      {audioEnabled && (
-        <div className="absolute bottom-1 right-1 flex items-center gap-1 bg-black/60 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-white/10">
-          <HiOutlineMicrophone
-            className={`w-3 h-3 transition-colors duration-150 ${
-              isNoiseDetected ? "text-red-400 animate-pulse" : "text-green-400"
-            }`}
-          />
-          <div className="w-8 h-1 bg-white/20 rounded-full overflow-hidden relative">
-            <div
-              className={`h-full transition-all duration-75 ${
-                isNoiseDetected ? "bg-red-500" : "bg-green-400"
-              }`}
-              style={{
-                width: `${Math.min(
-                  100,
-                  audioLevel > 0 ? (audioLevel / noiseSensitivity) * 50 : 0
-                )}%`,
-              }}
-            />
-          </div>
-        </div>
-      )}
 
-      {/* Gaze Warning HUD Banner */}
-      {isGazeViolated && (
-        <div className="absolute inset-0 flex items-center justify-center bg-red-950/40 backdrop-blur-[1px] pointer-events-none">
-          <div className="bg-red-600 text-white font-bold text-[9px] uppercase tracking-wider py-1 px-2 rounded-md shadow-md animate-pulse border border-red-400/30">
-            ⚠️ Looking Away
+        <video
+          ref={thumbRef}
+          autoPlay
+          playsInline
+          muted
+          className="w-full h-full object-cover scale-x-[-1] pointer-events-none"
+        />
+
+        {isEngineReady && (
+          <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 bg-black/70 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-white/10">
+            <HiOutlineEye className={`w-3 h-3 ${faceCount === 1 ? "text-green-400" : "text-red-400"}`} />
+            <span className="text-[10px] font-mono text-white">{faceCount}</span>
           </div>
-        </div>
-      )}
+        )}
+
+        {audioEnabled && (
+          <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 bg-black/70 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-white/10">
+            <HiOutlineMicrophone
+              className={`w-3 h-3 transition-colors duration-150 ${
+                isNoiseDetected ? "text-red-400 animate-pulse" : "text-green-400"
+              }`}
+            />
+            <div className="w-8 h-1 bg-white/20 rounded-full overflow-hidden relative">
+              <div
+                className={`h-full transition-all duration-75 ${
+                  isNoiseDetected ? "bg-red-500" : "bg-green-400"
+                }`}
+                style={{
+                  width: `${Math.min(
+                    100,
+                    audioLevel > 0 ? (audioLevel / noiseSensitivity) * 50 : 0
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Gaze Warning HUD Banner */}
+        {isGazeViolated && (
+          <div className="absolute inset-0 flex items-center justify-center bg-red-950/40 backdrop-blur-[1px] pointer-events-none">
+            <div className="bg-red-600 text-white font-bold text-[9px] uppercase tracking-wider py-1 px-2 rounded-md shadow-md animate-pulse border border-red-400/30">
+              ⚠️ Looking Away
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1963,12 +2051,8 @@ function SessionInner({
           </footer>
         </div>
 
-        {/* Webcam Thumbnail (Fixed Position) */}
-        {isCameraRequired && (
-          <div className="fixed bottom-20 right-4 z-20">
-            <WebcamThumbnail />
-          </div>
-        )}
+        {/* Draggable Webcam Thumbnail */}
+        {isCameraRequired && <WebcamThumbnail />}
       </div>
 
       {/* Submit Modal */}

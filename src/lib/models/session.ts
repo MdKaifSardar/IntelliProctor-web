@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AIInterviewTurnSchema, AIInterviewEvaluationResultSchema } from "./ai-interview";
 
 // ─── Session ────────────────────────────────────────
 
@@ -31,6 +32,8 @@ export const SessionSchema = z.object({
   status: SessionStatusSchema.default("INVITED"),
   risk_score: z.number().min(0).max(1).optional(),
   risk_events: z.array(RiskEventSchema).default([]),
+  ai_transcript: z.array(AIInterviewTurnSchema).optional(),
+  ai_evaluation: AIInterviewEvaluationResultSchema.optional(),
   created_at: z.any(),
 });
 

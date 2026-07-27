@@ -29,7 +29,7 @@ interface MyInterview {
   scheduledEnd: string | null;
   riskScore: number | null;
   interviewCode: string;
-  deliveryMethod: "WEB" | "DESKTOP";
+  deliveryMethod: "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB";
 }
 
 const statusIcons: Record<string, typeof HiOutlineClock> = {
