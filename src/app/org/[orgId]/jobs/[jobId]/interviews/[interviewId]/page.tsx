@@ -892,7 +892,7 @@ export default function InterviewDetailPage() {
                     <span className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
                       Audio Monitoring
                     </span>
-                    {interview.deliveryMethod !== "WEB" && (
+                    {interview.deliveryMethod !== "WEB" && interview.deliveryMethod !== "AI_INTERVIEW_WEB" && (
                       <button
                         type="button"
                         onClick={() => setEditAudioEnabled(!editAudioEnabled)}
@@ -905,7 +905,7 @@ export default function InterviewDetailPage() {
                       </button>
                     )}
                   </div>
-                  {(editAudioEnabled || interview.deliveryMethod === "WEB") && (
+                  {(editAudioEnabled || interview.deliveryMethod === "WEB" || interview.deliveryMethod === "AI_INTERVIEW_WEB") && (
                     <div>
                       <div className="flex justify-between mb-1">
                         <span className="text-sm text-[var(--color-text)]">
@@ -932,7 +932,7 @@ export default function InterviewDetailPage() {
                 </div>
 
                 {/* Web Browser Guard Settings */}
-                {interview.deliveryMethod === "WEB" && (
+                {(interview.deliveryMethod === "WEB" || interview.deliveryMethod === "AI_INTERVIEW_WEB") && (
                   <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-5 space-y-4">
                     <h3 className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
                       Web Browser Guard Settings

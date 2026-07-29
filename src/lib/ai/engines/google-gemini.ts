@@ -10,7 +10,7 @@ export class GeminiEngine implements AIEngine {
   private chatModel: any;
   private titleModel: any;
 
-  constructor(apiKey: string, modelId: string = "gemini-2.0-flash") {
+  constructor(apiKey: string, modelId: string = "gemini-2.5-flash") {
     this.genAI = new GoogleGenerativeAI(apiKey);
     
     // Model for structured question generation (JSON enforced)

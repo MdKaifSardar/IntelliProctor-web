@@ -98,7 +98,7 @@ export async function startAIInterviewSession(
     const aiConfig: AIInterviewConfig = {
       persona: rawAiConfig.persona ?? "TECHNICAL_LEAD",
       voice: rawAiConfig.voice ?? "en-US-AndrewMultilingualNeural",
-      llm_provider: rawAiConfig.llm_provider ?? "gemini-2.0-flash",
+      llm_provider: rawAiConfig.llm_provider ?? "gemini-2.5-flash",
       tts_provider: rawAiConfig.tts_provider ?? "edge-tts",
       vad_silence_ms: rawAiConfig.vad_silence_ms ?? 2000,
       allow_interrupt: rawAiConfig.allow_interrupt ?? true,
@@ -126,6 +126,20 @@ export async function startAIInterviewSession(
     const transcript: AIInterviewTurn[] = sessData.ai_transcript ?? [];
     const evaluation: AIInterviewEvaluationResult | null = sessData.ai_evaluation ?? null;
 
+    let currentStatus = sessData.status ?? "IN_PROGRESS";
+    let startedAtIso = sessData.started_at?.toDate?.()?.toISOString?.() ?? null;
+
+    if (currentStatus === "INVITED") {
+      const now = new Date();
+      await sessionRef.update({
+        status: "IN_PROGRESS",
+        started_at: FieldValue.serverTimestamp(),
+        updated_at: FieldValue.serverTimestamp(),
+      });
+      currentStatus = "IN_PROGRESS";
+      startedAtIso = now.toISOString();
+    }
+
     return {
       success: true,
       data: {
@@ -136,8 +150,8 @@ export async function startAIInterviewSession(
         candidateEmail: sessData.candidate_email ?? "",
         candidateName: sessData.candidate_name ?? "",
         interviewTitle: intData.title ?? "AI Voice Interview",
-        status: sessData.status ?? "IN_PROGRESS",
-        startedAt: sessData.started_at?.toDate?.()?.toISOString?.() ?? null,
+        status: currentStatus,
+        startedAt: startedAtIso,
         aiConfig,
         questions,
         transcript,

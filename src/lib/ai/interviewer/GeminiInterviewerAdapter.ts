@@ -17,8 +17,8 @@ export class GeminiInterviewerAdapter implements ILLMProvider {
   private genAI: GoogleGenerativeAI;
   private modelName: string;
 
-  constructor(apiKey?: string, modelName: string = "gemini-2.0-flash") {
-    const key = apiKey || process.env.GOOGLE_AI_STUDIO_API_KEY || "";
+  constructor(apiKey?: string, modelName: string = "gemini-2.5-flash") {
+    const key = apiKey || process.env.NEXT_PUBLIC_GOOGLE_AI_STUDIO_API_KEY || process.env.GOOGLE_AI_STUDIO_API_KEY || "";
     if (!key) {
       console.warn("[GeminiInterviewerAdapter] Missing GOOGLE_AI_STUDIO_API_KEY");
     }
