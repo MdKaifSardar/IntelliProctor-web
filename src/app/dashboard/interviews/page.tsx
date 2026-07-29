@@ -345,59 +345,37 @@ export default function InterviewsPage() {
                       </div>
                     )
                   ) : iv.interviewCode && (iv.deliveryMethod === "WEB" || iv.deliveryMethod === "AI_INTERVIEW_WEB") ? (
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={`/candidate/join?code=${iv.interviewCode}`}
-                        className="w-fit flex items-center gap-2 px-4 py-2.5 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all cursor-pointer shadow-sm active:scale-95 hover:border-indigo-500/40 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/5 text-indigo-600 dark:text-indigo-400"
-                        title="Click to launch web interview"
-                      >
-                        <span className="text-sm font-mono font-bold tracking-wider">
-                          Join Now ({iv.interviewCode})
-                        </span>
-                        <HiOutlineLink className="w-5 h-5 text-indigo-600 dark:text-indigo-400 opacity-60 group-hover/code:opacity-100 transition-opacity" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyCode(iv.sessionId, iv.interviewCode, iv.deliveryMethod)}
-                        className="p-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg)] transition shrink-0"
-                        title="Copy Magic Link"
-                      >
-                        {copiedId === iv.sessionId ? (
-                          <HiOutlineCheck className="w-5 h-5 text-green-500" />
-                        ) : (
-                          <HiOutlineClipboardCopy className="w-5 h-5" />
-                        )}
-                      </button>
-                    </div>
+                    <a
+                      href={`/candidate/join?code=${iv.interviewCode}`}
+                      className="w-fit flex items-center gap-3 px-4 py-3 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all cursor-pointer shadow-sm active:scale-95 hover:border-indigo-500/40 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/5 text-indigo-600 dark:text-indigo-400"
+                      title="Click to launch web interview"
+                    >
+                      <span className="text-sm font-mono font-bold tracking-wider">
+                        Join Now
+                      </span>
+                      <HiOutlineLink className="w-5 h-5 text-indigo-600 dark:text-indigo-400 opacity-60 group-hover/code:opacity-100 transition-opacity" />
+                    </a>
                   ) : iv.interviewCode && (
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={`/candidate/join?code=${iv.interviewCode}`}
-                        className="w-fit flex items-center gap-3 px-4 py-2 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code transition-all cursor-pointer shadow-sm hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5"
-                        title="Click to view join instructions"
-                      >
-                        <div className="flex flex-col">
-                          <span className="text-[9px] uppercase tracking-widest font-black opacity-60 leading-none mb-1 text-[var(--color-text-secondary)]">
-                            Interview Code
-                          </span>
-                          <code className="text-sm font-mono font-bold tracking-wider text-[var(--color-text)]">
-                            {iv.interviewCode}
-                          </code>
-                        </div>
-                        <HiOutlineLink className="w-4 h-4 text-[var(--color-primary)] opacity-70 group-hover/code:opacity-100" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyCode(iv.sessionId, iv.interviewCode, iv.deliveryMethod)}
-                        className="p-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg)] transition shrink-0"
-                        title="Copy Join Code"
-                      >
+                    <div
+                      onClick={() => handleCopyCode(iv.sessionId, iv.interviewCode, iv.deliveryMethod)}
+                      className="w-fit flex items-center gap-3 px-4 py-2 bg-[var(--color-bg-tertiary)] rounded-xl border border-[var(--color-border)] group/code relative overflow-hidden transition-all cursor-pointer shadow-sm active:scale-95 hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/5"
+                      title="Click to copy join code"
+                    >
+                      <div className="flex flex-col">
+                        <span className="text-[9px] uppercase tracking-widest font-black opacity-60 leading-none mb-1 text-[var(--color-text-secondary)]">
+                          Interview Code
+                        </span>
+                        <code className="text-sm font-mono font-bold tracking-wider text-[var(--color-text)]">
+                          {iv.interviewCode}
+                        </code>
+                      </div>
+                      <div className="shrink-0">
                         {copiedId === iv.sessionId ? (
                           <HiOutlineCheck className="w-5 h-5 text-green-500" />
                         ) : (
-                          <HiOutlineClipboardCopy className="w-5 h-5" />
+                          <HiOutlineClipboardCopy className="w-5 h-5 text-[var(--color-text-secondary)] opacity-40 group-hover/code:opacity-100 transition-opacity" />
                         )}
-                      </button>
+                      </div>
                     </div>
                   )}
 

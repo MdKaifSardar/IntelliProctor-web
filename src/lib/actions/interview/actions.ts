@@ -178,7 +178,7 @@ interface InterviewListItem {
   id: string;
   title: string;
   status: string;
-  deliveryMethod: "WEB" | "DESKTOP";
+  deliveryMethod: "WEB" | "DESKTOP" | "AI_INTERVIEW_WEB";
   scheduledStart: string | null;
   scheduledEnd: string | null;
   candidateCount: number;

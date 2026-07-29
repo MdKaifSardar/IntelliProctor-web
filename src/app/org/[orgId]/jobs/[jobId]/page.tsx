@@ -1418,7 +1418,7 @@ export default function JobDetailPage() {
                       </button>
                     )}
                   </div>
-                  {(cfgAudioEnabled || newInterviewDelivery === "WEB") && (
+                  {(cfgAudioEnabled || newInterviewDelivery === "WEB" || newInterviewDelivery === "AI_INTERVIEW_WEB") && (
                     <div>
                       <div className="flex justify-between mb-2">
                         <span className="text-sm text-[var(--color-text)]">
@@ -1542,7 +1542,7 @@ export default function JobDetailPage() {
                 </div>
 
                 {/* Web Browser Guard Settings */}
-                {newInterviewDelivery === "WEB" && (
+                {(newInterviewDelivery === "WEB" || newInterviewDelivery === "AI_INTERVIEW_WEB") && (
                   <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-4">
                     <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
                       Web Browser Guard Settings

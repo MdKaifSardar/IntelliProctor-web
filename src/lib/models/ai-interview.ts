@@ -21,6 +21,7 @@ export const AIInterviewPersonaSchema = z.enum([
 export type AIInterviewPersona = z.infer<typeof AIInterviewPersonaSchema>;
 
 export const LLMProviderTypeSchema = z.enum([
+  "gemini-2.5-flash",
   "gemini-2.0-flash",
   "openai-gpt4o",
 ]);
@@ -37,7 +38,7 @@ export type TTSProviderType = z.infer<typeof TTSProviderTypeSchema>;
 export const AIInterviewConfigSchema = z.object({
   persona: AIInterviewPersonaSchema.default("TECHNICAL_LEAD"),
   voice: z.string().default("en-US-AndrewMultilingualNeural"),
-  llm_provider: LLMProviderTypeSchema.default("gemini-2.0-flash"),
+  llm_provider: LLMProviderTypeSchema.default("gemini-2.5-flash"),
   tts_provider: TTSProviderTypeSchema.default("edge-tts"),
   vad_silence_ms: z.number().int().default(2000),
   allow_interrupt: z.boolean().default(true),

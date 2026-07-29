@@ -82,7 +82,7 @@ function formatTime(seconds: number): string {
 
 // ─── Draggable Webcam Thumbnail ───────────────────────
 
-function WebcamThumbnail() {
+export function WebcamThumbnail() {
   const {
     faceCount,
     isEngineReady,
@@ -304,7 +304,7 @@ function SubmitModal({
 
 // ─── Proctoring Status Panel Component ───────────────
 
-function ProctoringStatusPanel({
+export function ProctoringStatusPanel({
   sessionContext,
 }: {
   sessionContext: WebSessionContext;
