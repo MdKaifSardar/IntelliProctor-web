@@ -270,20 +270,16 @@ function AISessionInner({
       </main>
 
       {/* Defensive lock-out overlay if required hardware is disabled during active session */}
-      {context.startedAt && (isCameraMuted || isMicMuted) && (
+      {context.startedAt && isCameraMuted && (
         <div className="fixed inset-0 z-[110] bg-black/95 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-[var(--color-bg-secondary)] border border-red-500/20 rounded-3xl p-8 max-w-md w-full text-center shadow-2xl flex flex-col items-center gap-6">
             <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center animate-pulse">
-              <HiOutlineMicrophone className="w-8 h-8 text-red-500" />
+              <HiOutlineLockClosed className="w-8 h-8 text-red-500" />
             </div>
             <div className="space-y-2">
-              <h2 className="text-xl font-bold text-[var(--color-text)]">Hardware Stream Terminated</h2>
+              <h2 className="text-xl font-bold text-[var(--color-text)]">Camera Stream Disconnected</h2>
               <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
-                {isCameraMuted && isMicMuted
-                  ? "Both camera and microphone access are required. Your session is being terminated due to hardware disconnection."
-                  : isCameraMuted
-                  ? "Your camera stream is required for this session. Your session is being terminated due to camera disconnection."
-                  : "Your microphone stream is required for this session. Your session is being terminated due to microphone disconnection."}
+                Your camera stream is required for this session. Your session is being terminated due to camera disconnection.
               </p>
             </div>
             <div className="w-full bg-red-500/10 border border-red-500/20 rounded-2xl p-4 text-xs text-red-400 font-semibold flex flex-col items-center gap-3">
@@ -493,12 +489,12 @@ export function AISessionClient({ sessionId }: AISessionClientProps) {
     answers: {},
     preflight: { camera: true, microphone: true, calibration_completed: true },
     config: {
-      active_modules: ["face", "object", "audio"],
+      active_modules: ["face", "object"],
       forbidden_objects: ["cell phone", "book"],
       multiple_face_detection: true,
       tab_switch_tolerance: 3,
       duration_minutes: 60,
-      audio_enabled: true,
+      audio_enabled: false,
       noise_sensitivity: 0.01,
       face_absence_timeout: 3,
       gaze_sensitivity: 0.2,

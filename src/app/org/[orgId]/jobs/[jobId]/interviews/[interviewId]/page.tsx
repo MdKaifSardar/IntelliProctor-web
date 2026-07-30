@@ -884,52 +884,53 @@ export default function InterviewDetailPage() {
                   </div>
                 </div>
 
-                {/* Audio Toggle */}
-                <div
-                  className={`bg-[var(--color-bg)] border border-[var(--color-border)] rounded-xl p-5 transition-all ${!editModules.includes("audio") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}
-                >
-                  <div className="flex items-center justify-between mb-4">
-                    <span className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
-                      Audio Monitoring
-                    </span>
-                    {interview.deliveryMethod !== "WEB" && interview.deliveryMethod !== "AI_INTERVIEW_WEB" && (
-                      <button
-                        type="button"
-                        onClick={() => setEditAudioEnabled(!editAudioEnabled)}
-                        disabled={!editModules.includes("audio")}
-                        className={`w-10 h-6 rounded-full transition relative ${editAudioEnabled ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`}
-                      >
-                        <span
-                          className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${editAudioEnabled ? "left-[18px]" : "left-0.5"}`}
+                {/* Audio */}
+                {interview.deliveryMethod !== "AI_INTERVIEW_WEB" && (
+                  <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 transition-all ${!editModules.includes("audio") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
+                    <div className="flex items-center justify-between mb-4">
+                      <span className="text-sm font-semibold text-[var(--color-text)] uppercase tracking-wider">
+                        Audio Monitoring
+                      </span>
+                      {interview.deliveryMethod !== "WEB" && (
+                        <button
+                          type="button"
+                          onClick={() => setEditAudioEnabled(!editAudioEnabled)}
+                          disabled={!editModules.includes("audio")}
+                          className={`w-10 h-6 rounded-full transition relative ${editAudioEnabled ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"}`}
+                        >
+                          <span
+                            className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${editAudioEnabled ? "left-[18px]" : "left-0.5"}`}
+                          />
+                        </button>
+                      )}
+                    </div>
+                    {(editAudioEnabled || interview.deliveryMethod === "WEB") && (
+                      <div>
+                        <div className="flex justify-between mb-1">
+                          <span className="text-sm text-[var(--color-text)]">
+                            Noise Sensitivity
+                          </span>
+                          <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                            {(editNoiseSens || 0).toFixed(3)}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0.001"
+                          max="0.05"
+                          step="0.001"
+                          value={editNoiseSens || 0.01}
+                          disabled={!editModules.includes("audio")}
+                          onChange={(e) => setEditNoiseSens(parseFloat(e.target.value))}
+                          className="w-full accent-[var(--color-primary)]"
                         />
-                      </button>
+                        <p className="text-xs text-[var(--color-text-secondary)] mt-1">
+                          Lower values detect quieter background noise
+                        </p>
+                      </div>
                     )}
                   </div>
-                  {(editAudioEnabled || interview.deliveryMethod === "WEB" || interview.deliveryMethod === "AI_INTERVIEW_WEB") && (
-                    <div>
-                      <div className="flex justify-between mb-1">
-                        <span className="text-sm text-[var(--color-text)]">
-                          Noise Sensitivity
-                        </span>
-                        <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                          {(editNoiseSens || 0).toFixed(3)}
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0.001"
-                        max="0.05"
-                        step="0.001"
-                        value={editNoiseSens}
-                        onChange={(e) =>
-                          setEditNoiseSens(parseFloat(e.target.value))
-                        }
-                        disabled={!editModules.includes("audio")}
-                        className="w-full accent-[var(--color-primary)]"
-                      />
-                    </div>
-                  )}
-                </div>
+                )}
 
                 {/* Web Browser Guard Settings */}
                 {(interview.deliveryMethod === "WEB" || interview.deliveryMethod === "AI_INTERVIEW_WEB") && (

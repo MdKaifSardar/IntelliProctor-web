@@ -201,6 +201,27 @@ export class VoiceController {
     EdgeTTSAdapter.stopBrowserSpeech();
   }
 
+  // ─── Destroy & Teardown ────────────────────────────
+
+  public destroy() {
+    this.clearSilenceTimer();
+    this.cancelAISpeech();
+
+    if (this.recognition) {
+      try {
+        this.recognition.onresult = null;
+        this.recognition.onerror = null;
+        this.recognition.onend = null;
+        this.recognition.abort();
+      } catch (e) {
+        console.warn("[VoiceController] Error aborting speech recognition:", e);
+      }
+      this.recognition = null;
+    }
+
+    this.setState("IDLE");
+  }
+
   // ─── Helper State Setter ───────────────────────────
 
   private setState(newState: VoiceState) {
