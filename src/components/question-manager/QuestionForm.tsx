@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { HiOutlineTrash, HiOutlinePlus, HiOutlineCheck, HiOutlineX } from "react-icons/hi";
+import { HiOutlineTrash, HiOutlinePlus, HiOutlineCheck, HiOutlineX, HiOutlineCode, HiOutlineDocumentText } from "react-icons/hi";
 import { toast } from "react-hot-toast";
 import { Question, QuestionType, QuestionDifficulty } from "@/lib/models/question";
 import { SignatureValidator } from "@/lib/ai/utils/signature-validator";
@@ -334,8 +334,8 @@ export default function QuestionForm({
           </div>
         )}
 
-        {/* CODE SPECIFIC */}
-        {type === "CODE" && (
+        {/* STANDARD CODE SPECIFIC (Only for Web/Desktop Assessments) */}
+        {type === "CODE" && !isAIInterview && (
           <div className="sm:col-span-2 space-y-4 pt-2">
             <div>
               <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-2 uppercase tracking-wide">
@@ -617,6 +617,118 @@ export default function QuestionForm({
                          className="flex-1 text-[10px] bg-emerald-500/5 outline-none h-8 font-mono border border-emerald-500/20 rounded px-1.5 focus:border-emerald-500" 
                       />
                     </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+        {/* AI VOICE INTERVIEW SPECIFIC FIELDS */}
+        {isAIInterview && (
+          <div className="sm:col-span-2 space-y-6 pt-4 border-t border-[var(--color-border)]">
+            {/* Visual Code Reference Card (for CODE Discussion Topics) */}
+            {type === "CODE" && (
+              <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-xl p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--color-text-secondary)] uppercase tracking-wide">
+                    <HiOutlineCode className="w-4 h-4 text-[var(--color-primary)]" />
+                    Visual Code Reference Card
+                  </label>
+                  <span className="text-[10px] text-[var(--color-text-secondary)]">
+                    Displayed on candidate screen during discussion
+                  </span>
+                </div>
+                <textarea
+                  value={promptCardContent}
+                  onChange={(e) => setPromptCardContent(e.target.value)}
+                  rows={6}
+                  disabled={isUpdating}
+                  placeholder={`// Paste the code snippet to be displayed on the candidate's screen...\ndef calculate_metrics(data):\n    # TODO: Refactor concurrency bug\n    pass`}
+                  className="w-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text)] font-mono text-xs rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                />
+              </div>
+            )}
+
+            {/* Key Concept Evaluation Rubric Builder */}
+            <div className="bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="flex items-center gap-1.5 text-xs font-bold text-[var(--color-text-secondary)] uppercase tracking-wide">
+                    <HiOutlineDocumentText className="w-4 h-4 text-[var(--color-primary)]" />
+                    Key Concept Evaluation Rubric
+                  </h4>
+                  <p className="text-[11px] text-[var(--color-text-secondary)] mt-0.5">
+                    Define technical signals Gemini will grade against when evaluating spoken responses
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRubricConcepts([
+                      ...rubricConcepts,
+                      { id: `c_${rubricConcepts.length + 1}`, name: "", criteria: "", weight: 25 },
+                    ])
+                  }
+                  className="text-xs font-semibold text-[var(--color-primary)] hover:underline flex items-center gap-1"
+                >
+                  <HiOutlinePlus className="w-3.5 h-3.5" /> Add Concept
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {rubricConcepts.map((concept, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-lg space-y-2 relative group"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        value={concept.name}
+                        onChange={(e) => {
+                          const next = [...rubricConcepts];
+                          next[idx].name = e.target.value;
+                          setRubricConcepts(next);
+                        }}
+                        placeholder={`Concept ${idx + 1} Name (e.g. Dual-Writing Migration)`}
+                        className="flex-1 bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] font-semibold rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-xs text-[var(--color-text-secondary)]">Weight:</span>
+                        <input
+                          type="number"
+                          value={concept.weight}
+                          onChange={(e) => {
+                            const next = [...rubricConcepts];
+                            next[idx].weight = Number(e.target.value) || 0;
+                            setRubricConcepts(next);
+                          }}
+                          className="w-16 bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)] font-mono text-center rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                        />
+                        <span className="text-xs text-[var(--color-text-secondary)]">%</span>
+                      </div>
+                      {rubricConcepts.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setRubricConcepts(rubricConcepts.filter((_, i) => i !== idx))}
+                          className="text-[var(--color-text-secondary)] hover:text-red-500 transition p-1.5 rounded-lg hover:bg-[var(--color-bg-secondary)]"
+                        >
+                          <HiOutlineX className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={concept.criteria}
+                      onChange={(e) => {
+                        const next = [...rubricConcepts];
+                        next[idx].criteria = e.target.value;
+                        setRubricConcepts(next);
+                      }}
+                      placeholder="Grading Signal / Criteria (e.g. Candidate mentions writing to old and new DB schemas simultaneously)"
+                      className="w-full bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
+                    />
                   </div>
                 ))}
               </div>
