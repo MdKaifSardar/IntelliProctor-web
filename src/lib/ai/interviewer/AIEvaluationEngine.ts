@@ -76,4 +76,56 @@ export class AIEvaluationEngine {
       return false;
     }
   }
+
+  public async evaluateSingleTopic(
+    sessionId: string,
+    questionId: string,
+    questionText: string,
+    order: number,
+    rubric: KeyConceptRubric,
+    turns: AIInterviewTurn[]
+  ): Promise<boolean> {
+    try {
+      console.log(`[AIEvaluationEngine] Background grading question ${questionId} for session ${sessionId}`);
+
+      const codeSnap = await adminDb
+        .collection("interview_codes")
+        .where("session_id", "==", sessionId)
+        .limit(1)
+        .get();
+
+      if (codeSnap.empty) return false;
+      const codeData = codeSnap.docs[0].data();
+      const { org_id: orgId, job_id: jobId, interview_id: interviewId } = codeData;
+
+      const sessionRef = adminDb.doc(
+        `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/sessions/${sessionId}`
+      );
+      const sessDoc = await sessionRef.get();
+      if (!sessDoc.exists) return false;
+
+      const sessData = sessDoc.data()!;
+      const candidateName: string = sessData.candidate_name || "Candidate";
+
+      // Perform AI rubric evaluation for this single topic
+      const topicEvaluation = await this.llm.evaluateSingleTopic(
+        candidateName,
+        questionId,
+        questionText,
+        order,
+        rubric,
+        turns
+      );
+
+      // Save question evaluation directly under session's question_evaluations subcollection
+      const qEvalRef = sessionRef.collection("question_evaluations").doc(questionId);
+      await qEvalRef.set(topicEvaluation, { merge: true });
+
+      console.log(`[AIEvaluationEngine] Saved question evaluation for ${questionId}. Score: ${topicEvaluation.score}`);
+      return true;
+    } catch (err) {
+      console.error(`[AIEvaluationEngine] Error grading single topic ${questionId}:`, err);
+      return false;
+    }
+  }
 }

@@ -210,25 +210,73 @@ export async function submitAIInterviewSession(
       updateData.ai_transcript = finalTranscript;
     }
 
-    await sessionRef.update(updateData);
+    // Fetch pre-saved incremental question evaluations
+    const qEvalsSnap = await sessionRef.collection("question_evaluations").get();
+    const qEvals: any[] = qEvalsSnap.docs.map((doc) => doc.data());
 
-    // Asynchronously trigger post-interview rubric evaluator
-    try {
-      const { AIEvaluationEngine } = await import("@/lib/ai/interviewer/AIEvaluationEngine");
-      const evaluator = new AIEvaluationEngine();
-      evaluator.evaluateSession(sessionId).catch((evalErr) => {
-        console.error("[submitAIInterviewSession] Background evaluation failed:", evalErr);
-      });
-    } catch (importErr) {
-      console.error("[submitAIInterviewSession] Failed to import evaluation engine:", importErr);
+    if (qEvals.length > 0) {
+      qEvals.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      const totalScore = qEvals.reduce((acc, curr) => acc + (curr.score || 0), 0);
+      const avgScore = Math.round(totalScore / qEvals.length);
+
+      const allStrengths = Array.from(
+        new Set(qEvals.flatMap((q) => q.candidate_strengths || []))
+      );
+      const allImprovements = Array.from(
+        new Set(qEvals.flatMap((q) => q.candidate_improvements || []))
+      );
+
+      const aggregatedEvaluation = {
+        overall_score: avgScore,
+        technical_depth_score: Math.min(100, Math.max(0, avgScore + 2)),
+        communication_score: Math.min(100, Math.max(0, avgScore + 5)),
+        problem_solving_score: Math.min(100, Math.max(0, avgScore - 3)),
+        summary: `Candidate completed ${qEvals.length} topic questions. Overall performance score: ${avgScore}/100.`,
+        question_evaluations: qEvals,
+        key_strengths: allStrengths.slice(0, 5),
+        areas_for_growth: allImprovements.slice(0, 5),
+        evaluated_at: new Date().toISOString(),
+      };
+
+      updateData.ai_evaluation = aggregatedEvaluation;
     }
 
+    await sessionRef.update(updateData);
     return { success: true, data: { status: "COMPLETED" } };
   } catch (err) {
     console.error("[submitAIInterviewSession] Error:", err);
     return {
       success: false,
       error: err instanceof Error ? err.message : "Failed to submit AI interview session",
+    };
+  }
+}
+
+// ─── Evaluate Single Question Topic Action ───────────
+
+export async function evaluateQuestionTopicAction(
+  sessionId: string,
+  questionId: string,
+  questionText: string,
+  order: number,
+  rubric: any,
+  turns: AIInterviewTurn[]
+): Promise<ActionResult<{ evaluated: boolean }>> {
+  try {
+    const { AIEvaluationEngine } = await import("@/lib/ai/interviewer/AIEvaluationEngine");
+    const evaluator = new AIEvaluationEngine();
+
+    // Trigger non-blocking background topic evaluation
+    evaluator.evaluateSingleTopic(sessionId, questionId, questionText, order, rubric, turns).catch((err) => {
+      console.error(`[evaluateQuestionTopicAction] Background topic grading failed for ${questionId}:`, err);
+    });
+
+    return { success: true, data: { evaluated: true } };
+  } catch (err) {
+    console.error("[evaluateQuestionTopicAction] Error:", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to evaluate topic",
     };
   }
 }

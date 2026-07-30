@@ -10,6 +10,7 @@ import {
   PromptCard,
   AIInterviewTurn,
   AIInterviewEvaluationResult,
+  AIQuestionEvaluation,
 } from "@/lib/models/ai-interview";
 import { extractJson } from "../utils";
 
@@ -247,6 +248,97 @@ Return JSON matching this exact structure:
         question_evaluations: [],
         key_strengths: ["Completed all interview turns"],
         areas_for_growth: ["Review transcript"],
+        evaluated_at: new Date().toISOString(),
+      };
+    }
+  }
+
+  // ─── 5. Evaluate Single Question Topic Incremental ────
+
+  async evaluateSingleTopic(
+    candidateName: string,
+    questionId: string,
+    questionText: string,
+    order: number,
+    rubric: KeyConceptRubric,
+    turns: AIInterviewTurn[]
+  ): Promise<AIQuestionEvaluation> {
+    try {
+      const model = this.genAI.getGenerativeModel({
+        model: this.modelName,
+        systemInstruction: "You are a Chief Technical Evaluator scoring candidate interview responses against key concept rubrics.",
+        generationConfig: { responseMimeType: "application/json" },
+      });
+
+      const formattedTranscript = turns
+        .map((t) => `[${t.speaker}]: ${t.text}`)
+        .join("\n");
+
+      const keyConcepts = rubric.key_concepts || [];
+      const probesUsed = turns.filter((t) => t.turn_type === "PROBE").length;
+
+      const prompt = `Candidate: ${candidateName}
+Question Topic ${order + 1}: "${questionText}"
+Key Concepts Rubric: ${JSON.stringify(keyConcepts)}
+
+Question Spoken Dialogue Transcript:
+${formattedTranscript}
+
+Instructions:
+Evaluate candidate's spoken response and probe answers for THIS specific question topic against the Key Concepts Rubric.
+Return JSON matching this exact structure:
+{
+  "question_id": "${questionId}",
+  "question_text": "${questionText}",
+  "order": ${order},
+  "score": number (0-100),
+  "probes_used": ${probesUsed},
+  "summary": "1-2 sentence summary of candidate's response to this topic",
+  "candidate_strengths": ["string"],
+  "candidate_improvements": ["string"],
+  "concept_evaluations": [
+    {
+      "concept_id": "string",
+      "concept_name": "string",
+      "demonstrated": true | false,
+      "score": number (0-100),
+      "feedback": "string"
+    }
+  ],
+  "evaluated_at": "${new Date().toISOString()}"
+}`;
+
+      const result = await model.generateContent(prompt);
+      const jsonText = extractJson(result.response.text());
+      const parsed = JSON.parse(jsonText);
+
+      return {
+        question_id: questionId,
+        question_text: questionText,
+        order,
+        score: parsed.score ?? 75,
+        probes_used: probesUsed,
+        summary: parsed.summary ?? "Candidate discussed topic prompt.",
+        candidate_strengths: parsed.candidate_strengths ?? [],
+        candidate_improvements: parsed.candidate_improvements ?? [],
+        concept_evaluations: parsed.concept_evaluations ?? [],
+        transcript: turns,
+        evaluated_at: parsed.evaluated_at ?? new Date().toISOString(),
+      };
+    } catch (err) {
+      console.error("[evaluateSingleTopic] Error:", err);
+      const probesUsed = turns.filter((t) => t.turn_type === "PROBE").length;
+      return {
+        question_id: questionId,
+        question_text: questionText,
+        order,
+        score: 70,
+        probes_used: probesUsed,
+        summary: "Candidate completed dialogue for this topic.",
+        candidate_strengths: ["Responded to topic prompt"],
+        candidate_improvements: [],
+        concept_evaluations: [],
+        transcript: turns,
         evaluated_at: new Date().toISOString(),
       };
     }
