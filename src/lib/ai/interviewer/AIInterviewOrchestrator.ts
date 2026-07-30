@@ -232,7 +232,6 @@ export class AIInterviewOrchestrator {
   }
 
   public destroy() {
-    this.voiceController.stopListening();
-    this.voiceController.cancelAISpeech();
+    this.voiceController.destroy();
   }
 }

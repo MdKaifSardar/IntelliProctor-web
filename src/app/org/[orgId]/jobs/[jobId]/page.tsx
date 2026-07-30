@@ -1394,58 +1394,60 @@ export default function JobDetailPage() {
                 </div>
 
                 {/* Audio */}
-                <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 transition-all ${!cfgActiveModules.includes("audio") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
-                  <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
-                      Audio Monitoring
-                    </h3>
-                    {newInterviewDelivery !== "WEB" && (
-                      <button
-                        type="button"
-                        disabled={!cfgActiveModules.includes("audio")}
-                        onClick={() => setCfgAudioEnabled(!cfgAudioEnabled)}
-                        className={`w-10 h-6 rounded-full transition relative ${
-                          cfgAudioEnabled
-                            ? "bg-[var(--color-primary)]"
-                            : "bg-[var(--color-border)]"
-                        }`}
-                      >
-                        <span
-                          className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
-                            cfgAudioEnabled ? "left-[18px]" : "left-0.5"
+                {newInterviewDelivery !== "AI_INTERVIEW_WEB" && (
+                  <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 transition-all ${!cfgActiveModules.includes("audio") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                        Audio Monitoring
+                      </h3>
+                      {newInterviewDelivery !== "WEB" && (
+                        <button
+                          type="button"
+                          disabled={!cfgActiveModules.includes("audio")}
+                          onClick={() => setCfgAudioEnabled(!cfgAudioEnabled)}
+                          className={`w-10 h-6 rounded-full transition relative ${
+                            cfgAudioEnabled
+                              ? "bg-[var(--color-primary)]"
+                              : "bg-[var(--color-border)]"
                           }`}
+                        >
+                          <span
+                            className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                              cfgAudioEnabled ? "left-[18px]" : "left-0.5"
+                            }`}
+                          />
+                        </button>
+                      )}
+                    </div>
+                    {(cfgAudioEnabled || newInterviewDelivery === "WEB") && (
+                      <div>
+                        <div className="flex justify-between mb-2">
+                          <span className="text-sm text-[var(--color-text)]">
+                            Noise Sensitivity
+                          </span>
+                          <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
+                            {cfgNoiseSensitivity.toFixed(3)}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0.001"
+                          max="0.05"
+                          step="0.001"
+                          value={cfgNoiseSensitivity}
+                          disabled={!cfgActiveModules.includes("audio")}
+                          onChange={(e) =>
+                            setCfgNoiseSensitivity(parseFloat(e.target.value))
+                          }
+                          className="w-full accent-[var(--color-primary)]"
                         />
-                      </button>
+                        <p className="text-xs text-[var(--color-text-secondary)] mt-1">
+                          Lower values detect quieter background noise
+                        </p>
+                      </div>
                     )}
                   </div>
-                  {(cfgAudioEnabled || newInterviewDelivery === "WEB" || newInterviewDelivery === "AI_INTERVIEW_WEB") && (
-                    <div>
-                      <div className="flex justify-between mb-2">
-                        <span className="text-sm text-[var(--color-text)]">
-                          Noise Sensitivity
-                        </span>
-                        <span className="text-sm font-mono font-semibold text-[var(--color-text)]">
-                          {cfgNoiseSensitivity.toFixed(3)}
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0.001"
-                        max="0.05"
-                        step="0.001"
-                        value={cfgNoiseSensitivity}
-                        disabled={!cfgActiveModules.includes("audio")}
-                        onChange={(e) =>
-                          setCfgNoiseSensitivity(parseFloat(e.target.value))
-                        }
-                        className="w-full accent-[var(--color-primary)]"
-                      />
-                      <p className="text-xs text-[var(--color-text-secondary)] mt-1">
-                        Lower values detect quieter background noise
-                      </p>
-                    </div>
-                  )}
-                </div>
+                )}
 
                  {/* Face & Gaze */}
                  <div className={`bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-2xl p-5 space-y-5 transition-all ${!cfgActiveModules.includes("face") && !cfgActiveModules.includes("gaze") ? "opacity-40 grayscale pointer-events-none select-none" : ""}`}>
