@@ -246,7 +246,7 @@ function AISessionInner({
           <SubtitleOverlay turns={turns} interimTranscript={interimTranscript} />
         </div>
 
-        {/* Right Column: Visual Prompt Cards, Topics List & Proctoring Panel */}
+        {/* Right Column: Visual Prompt Cards & Proctoring Panel */}
         <div className="flex flex-col gap-6">
           {activeQuestion?.promptCard ? (
             <PromptCardViewer card={activeQuestion.promptCard} />
@@ -254,45 +254,13 @@ function AISessionInner({
             <div className="p-5 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-3xl flex flex-col gap-3">
               <div className="flex items-center gap-2 text-indigo-400">
                 <HiOutlineAcademicCap className="w-5 h-5" />
-                <h3 className="text-xs font-bold uppercase tracking-wider">Current Topic</h3>
+                <h3 className="text-xs font-bold uppercase tracking-wider">Active Discussion</h3>
               </div>
-              <p className="text-sm font-medium text-[var(--color-text)] leading-relaxed">
-                {activeQuestion?.text || "Conversation initialising..."}
+              <p className="text-sm font-medium text-[var(--color-text-secondary)] leading-relaxed">
+                Listen to your AI Interviewer. Spoken prompts and live transcript subtitles appear in real-time.
               </p>
             </div>
           )}
-
-          {/* Questions Topics Progress Checklist */}
-          <div className="p-5 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-3xl flex flex-col gap-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-              Interview Topics
-            </h4>
-            <div className="flex flex-col gap-2">
-              {context.questions.map((q, idx) => {
-                const isCurrent = idx === activeQuestionIndex;
-                const isPast = idx < activeQuestionIndex;
-                return (
-                  <div
-                    key={q.questionId}
-                    className={`flex items-center justify-between p-3 rounded-2xl border text-xs font-medium transition-all ${
-                      isCurrent
-                        ? "bg-indigo-500/10 border-indigo-500/30 text-indigo-300"
-                        : isPast
-                        ? "bg-emerald-500/5 border-emerald-500/20 text-emerald-400"
-                        : "bg-[var(--color-bg-tertiary)] border-[var(--color-border)] text-[var(--color-text-secondary)] opacity-60"
-                    }`}
-                  >
-                    <span className="truncate pr-2">Topic {idx + 1}: {q.text}</span>
-                    {isPast ? (
-                      <HiOutlineCheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-                    ) : isCurrent ? (
-                      <span className="w-2 h-2 rounded-full bg-indigo-500 animate-ping shrink-0" />
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
 
           {/* Real-time Proctoring Status HUD Panel */}
           <div className="p-5 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-3xl">
