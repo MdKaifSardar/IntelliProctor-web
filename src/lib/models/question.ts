@@ -80,7 +80,8 @@ export const BaseQuestionSchema = BaseFieldsSchema
   .merge(AIRubricFieldsSchema);
 
 export const QuestionSchema = BaseQuestionSchema.superRefine((data, ctx) => {
-  if (data.type === "CODE") {
+  // Standard Web Coding Questions require languages and signatures, but AI Voice Code Topics carrying a rubric do not require compilers
+  if (data.type === "CODE" && !data.rubric) {
     if (!data.languages || data.languages.length === 0) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

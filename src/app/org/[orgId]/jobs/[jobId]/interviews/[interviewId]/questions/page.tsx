@@ -103,6 +103,7 @@ export default function InterviewQuestionsPage() {
           }
           initialBlueprint={interview?.config?.blueprint}
           initialShuffleOptions={interview?.config?.shuffle_options}
+          deliveryMethod={interview?.delivery_method || interview?.deliveryMethod || interview?.config?.delivery_method}
         />
       </div>
     </div>
