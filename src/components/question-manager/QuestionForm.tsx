@@ -13,6 +13,7 @@ interface QuestionFormProps {
   onCancel: () => void;
   isUpdating: boolean;
   order: number;
+  deliveryMethod?: string;
 }
 
 const SUPPORTED_LANGUAGES = [
@@ -30,8 +31,11 @@ export default function QuestionForm({
   onSave,
   onCancel,
   isUpdating,
-  order
+  order,
+  deliveryMethod
 }: QuestionFormProps) {
+  const isAIInterview = deliveryMethod === "AI_INTERVIEW_WEB";
+
   // 1. Internal Form State
   const [type, setType] = useState<QuestionType>(initialData?.type || "TEXT");
   const [difficulty, setDifficulty] = useState<QuestionDifficulty>(initialData?.difficulty || "medium");
@@ -46,6 +50,16 @@ export default function QuestionForm({
   const [hiddenTestCases, setHiddenTestCases] = useState<any[]>(initialData?.hiddenTestCases || []);
   const [points, setPoints] = useState<number>(initialData?.points || 10);
   
+  // AI Voice Interview Rubric & Prompt Card State
+  const [rubricConcepts, setRubricConcepts] = useState<Array<{ id: string; name: string; criteria: string; weight: number }>>(
+    (initialData as any)?.rubric?.key_concepts || [
+      { id: "c_1", name: "", criteria: "", weight: 50 }
+    ]
+  );
+  const [promptCardContent, setPromptCardContent] = useState<string>(
+    (initialData as any)?.prompt_card?.content || (initialData as any)?.promptCard?.content || ""
+  );
+
   // NEW: Multi-signature state
   const [signatures, setSignatures] = useState<Record<string, any>>(initialData?.signatures || {});
 
@@ -76,7 +90,7 @@ export default function QuestionForm({
       toast.error("Question text is required");
       return false;
     }
-    if (type === "MCQ" || type === "MULTI_SELECT") {
+    if ((type === "MCQ" || type === "MULTI_SELECT") && !isAIInterview) {
       const validOptions = options.filter((o) => o.trim() !== "");
       if (validOptions.length < 2) {
         toast.error("At least two valid options are required");
@@ -87,7 +101,7 @@ export default function QuestionForm({
         return false;
       }
     }
-    if (type === "CODE") {
+    if (type === "CODE" && !isAIInterview) {
       if (languages.length === 0) {
         toast.error("At least one coding language must be selected");
         return false;
@@ -131,24 +145,43 @@ export default function QuestionForm({
   const handleInternalSave = async () => {
     if (!handlePreSaveValidation()) return;
 
+    const filteredRubricConcepts = rubricConcepts.filter((c) => c.name.trim() !== "");
+
     const payload: Omit<Question, "id"> = {
-      type,
+      type: isAIInterview && (type === "MCQ" || type === "MULTI_SELECT") ? "TEXT" : type,
       difficulty,
       text: text.trim(),
       points,
       order: initialData?.order ?? order,
       groupId,
-      ...(type === "MCQ" || type === "MULTI_SELECT" ? {
+      ...((type === "MCQ" || type === "MULTI_SELECT") && !isAIInterview ? {
         options: options.filter(o => o.trim() !== ""),
         correctAnswers
       } : {}),
-      ...(type === "CODE" ? {
+      ...(type === "CODE" && !isAIInterview ? {
         languages,
         starterCodes: Object.fromEntries(Object.entries(starterCodes).filter(([l]) => languages.includes(l))),
         solutions: Object.fromEntries(Object.entries(solutions).filter(([l]) => languages.includes(l))),
         publicTestCases,
         hiddenTestCases,
         signatures: Object.fromEntries(Object.entries(signatures).filter(([l]) => languages.includes(l))),
+      } : {}),
+      ...(isAIInterview || filteredRubricConcepts.length > 0 ? {
+        rubric: {
+          key_concepts: filteredRubricConcepts.map((c, i) => ({
+            id: c.id || `concept_${i + 1}`,
+            name: c.name.trim(),
+            criteria: c.criteria.trim() || `Demonstrates understanding of ${c.name}`,
+            weight: Number(c.weight) || 20,
+          })),
+        },
+        ...(promptCardContent.trim() ? {
+          prompt_card: {
+            title: text.substring(0, 30),
+            card_type: type === "CODE" ? "CODE_SNIPPET" : "TEXT",
+            content: promptCardContent.trim(),
+          },
+        } : {}),
       } : {})
     };
 
@@ -201,10 +234,19 @@ export default function QuestionForm({
             disabled={isUpdating}
             className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-[var(--color-text)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition"
           >
-            <option value="MCQ">Multiple Choice (Single)</option>
-            <option value="MULTI_SELECT">Multiple Choice (Multiple)</option>
-            <option value="TEXT">Short/Long Text</option>
-            <option value="CODE">Code Implementation</option>
+            {isAIInterview ? (
+              <>
+                <option value="TEXT">Voice Topic (Spoken Discussion)</option>
+                <option value="CODE">Code Discussion Topic (Visual Reference Card)</option>
+              </>
+            ) : (
+              <>
+                <option value="MCQ">Multiple Choice (Single)</option>
+                <option value="MULTI_SELECT">Multiple Choice (Multiple)</option>
+                <option value="TEXT">Short Answer / Essay</option>
+                <option value="CODE">Coding Problem</option>
+              </>
+            )}
           </select>
         </div>
 

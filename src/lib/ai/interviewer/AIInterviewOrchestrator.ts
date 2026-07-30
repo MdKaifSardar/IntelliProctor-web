@@ -7,7 +7,7 @@ import {
   KeyConceptRubric,
   PromptCard,
 } from "@/lib/models/ai-interview";
-import { saveTurnTranscript, submitAIInterviewSession } from "@/lib/actions/ai-interview/actions";
+import { saveTurnTranscript, submitAIInterviewSession, evaluateQuestionTopicAction } from "@/lib/actions/ai-interview/actions";
 
 export interface QuestionData {
   questionId: string;
@@ -147,6 +147,24 @@ export class AIInterviewOrchestrator {
     } else {
       // Transition to next question
       await this.addTurn("AI", evaluation.aiSpeech, "TRANSITION", currentQuestion?.questionId);
+      
+      // Trigger non-blocking async topic evaluation for completed question
+      if (currentQuestion) {
+        const questionTurns = this.transcriptHistory.filter(
+          (t) => t.question_id === currentQuestion.questionId
+        );
+        evaluateQuestionTopicAction(
+          this.sessionId,
+          currentQuestion.questionId,
+          currentQuestion.text,
+          this.currentQuestionIndex,
+          currentQuestion.rubric || { key_concepts: [] },
+          questionTurns
+        ).catch((err) => {
+          console.error("[AIInterviewOrchestrator] Topic evaluation error:", err);
+        });
+      }
+
       await this.voiceController.speakAI(evaluation.aiSpeech, this.voice);
       
       this.currentQuestionIndex++;

@@ -115,12 +115,15 @@ export type ConceptEvaluation = z.infer<typeof ConceptEvaluationSchema>;
 export const AIQuestionEvaluationSchema = z.object({
   question_id: z.string(),
   question_text: z.string(),
+  order: z.number().default(0),
   score: z.number().min(0).max(100),
   concept_evaluations: z.array(ConceptEvaluationSchema),
   probes_used: z.number().int().default(0),
   summary: z.string(),
   candidate_strengths: z.array(z.string()).default([]),
   candidate_improvements: z.array(z.string()).default([]),
+  transcript: z.array(AIInterviewTurnSchema).default([]),
+  evaluated_at: z.string().optional(),
 });
 export type AIQuestionEvaluation = z.infer<typeof AIQuestionEvaluationSchema>;
 

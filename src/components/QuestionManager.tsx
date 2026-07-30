@@ -72,6 +72,7 @@ export default function QuestionManager({
   initialLoading,
   initialBlueprint = EMPTY_BLUEPRINT,
   initialShuffleOptions = false,
+  deliveryMethod,
 }: {
   orgId: string;
   jobId: string;
@@ -82,6 +83,7 @@ export default function QuestionManager({
   initialLoading?: boolean;
   initialBlueprint?: BlueprintRule[];
   initialShuffleOptions?: boolean;
+  deliveryMethod?: string;
 }) {
   const [questions, setQuestions] = useState<Question[]>(initialQuestions ?? []);
   const [groups, setGroups] = useState<QuestionGroup[]>(initialGroups ?? []);
@@ -378,6 +380,7 @@ export default function QuestionManager({
         onCancel={resetForm}
         isUpdating={isUpdating}
         order={getNextOrderInGroup(groupId)}
+        deliveryMethod={deliveryMethod}
       />
     );
   };

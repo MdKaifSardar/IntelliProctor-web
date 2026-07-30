@@ -89,6 +89,19 @@ export async function createQuestion(
     // Server-side Schema Validation
     BaseQuestionSchema.parse(question);
 
+    // Server-side Delivery Method Security Guard
+    const intSnap = await adminDb
+      .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`)
+      .get();
+    const deliveryMethod = intSnap.data()?.delivery_method ?? intSnap.data()?.config?.delivery_method;
+
+    if (deliveryMethod === "AI_INTERVIEW_WEB" && (question.type === "MCQ" || question.type === "MULTI_SELECT")) {
+      return {
+        success: false,
+        error: "MCQ and Multi-Select questions are not supported in AI Voice Interviews. Please use Voice Topics.",
+      };
+    }
+
     const ref = adminDb
       .collection(
         `organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}/questions`,
@@ -98,7 +111,7 @@ export async function createQuestion(
     const { correctAnswers, solutions, hiddenTestCases, ...restQuestionData } = question;
 
     // Guardrail: Hard Scrub maps to ensure only enabled languages have data
-    if (restQuestionData.type === "CODE") {
+    if (restQuestionData.type === "CODE" && deliveryMethod !== "AI_INTERVIEW_WEB") {
       if (!restQuestionData.languages || restQuestionData.languages.length === 0) {
         throw new Error("At least one language must be selected for coding questions");
       }
@@ -341,9 +354,20 @@ export async function bulkCreateQuestionsAndGroups(
       .get();
     let nextOrder = currentQuestionsSnap.empty ? 0 : currentQuestionsSnap.docs[0].data().order + 1;
 
+    const intSnap = await adminDb
+      .doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`)
+      .get();
+    const deliveryMethod = intSnap.data()?.delivery_method ?? intSnap.data()?.config?.delivery_method;
+
     for (const rawPq of proposedQuestions) {
       // 3. Robust Validation & Normalization
       const pq = validateAIQuestion(rawPq);
+
+      // Auto-convert MCQ/MULTI_SELECT to TEXT Voice Topics for AI Interviews
+      if (deliveryMethod === "AI_INTERVIEW_WEB" && (pq.type === "MCQ" || pq.type === "MULTI_SELECT")) {
+        pq.type = "TEXT";
+      }
+
       const signature = getQuestionSignature(pq.text);
 
       // 4. Skip if already exists in bank
