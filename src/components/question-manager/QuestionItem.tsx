@@ -140,8 +140,57 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
           </div>
         )}
 
-        {/* Coding Specs Rendering */}
-        {question.type === "CODE" && isExpanded && (
+        {/* AI Voice Interview Rubric & Prompt Card Display */}
+        {(question.rubric?.key_concepts?.length ?? 0) > 0 && (
+          <div className="mt-3 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-[var(--color-text-secondary)] uppercase tracking-wide">
+                <HiOutlineDocumentText className="w-4 h-4 text-[var(--color-primary)]" />
+                Key Concept Rubric ({question.rubric?.key_concepts?.length} Concepts)
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {question.rubric?.key_concepts?.map((concept, idx) => (
+                <div
+                  key={idx}
+                  className="bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded-lg p-2.5 space-y-1 text-xs"
+                >
+                  <div className="flex items-center justify-between font-semibold text-[var(--color-text)]">
+                    <span>{concept.name}</span>
+                    <span className="text-[10px] bg-[var(--color-bg)] border border-[var(--color-border)] rounded px-1.5 py-0.5 text-[var(--color-primary)] font-mono">
+                      {concept.weight}%
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
+                    {concept.criteria}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* AI Voice Visual Code Card Preview */}
+        {(question.prompt_card?.content || (question as any).promptCard?.content) && (
+          <div className="mt-3 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-xl p-3 space-y-1.5">
+            <span className="flex items-center gap-1.5 text-xs font-bold text-[var(--color-text-secondary)] uppercase tracking-wide">
+              <HiOutlineCode className="w-4 h-4 text-[var(--color-primary)]" />
+              Visual Code Reference Card (Candidate Screen)
+            </span>
+            <SyntaxHighlighter
+              style={vscDarkPlus as any}
+              language="python"
+              PreTag="div"
+              className="rounded-lg shadow-sm font-mono text-xs my-0"
+              customStyle={{ maxWidth: "100%", overflowX: "auto", margin: 0 }}
+            >
+              {question.prompt_card?.content || (question as any).promptCard?.content || ""}
+            </SyntaxHighlighter>
+          </div>
+        )}
+
+        {/* Coding Specs Rendering for Standard Web Assessments */}
+        {question.type === "CODE" && !question.rubric && isExpanded && (
           <div className="mt-4">
             <CodeDetailView 
               languages={question.languages}
@@ -165,6 +214,8 @@ const QuestionItem = memo(({ question, isLocked, onEdit, onDelete }: QuestionIte
          prev.question.type === next.question.type &&
          prev.isLocked === next.isLocked &&
          prev.question.points === next.question.points &&
+         JSON.stringify(prev.question.rubric) === JSON.stringify(next.question.rubric) &&
+         JSON.stringify(prev.question.prompt_card) === JSON.stringify(next.question.prompt_card) &&
          JSON.stringify(prev.question.languages) === JSON.stringify(next.question.languages) &&
          JSON.stringify(prev.question.signatures) === JSON.stringify(next.question.signatures) &&
          JSON.stringify(prev.question.publicTestCases) === JSON.stringify(next.question.publicTestCases) &&

@@ -66,6 +66,8 @@ export async function listQuestions(
           difficulty: d.difficulty || "medium",
           signatures: d.signatures || (d.signature ? { "default": d.signature } : {}), // Fallback for list
           constraints: d.constraints,
+          rubric: d.rubric,
+          prompt_card: d.prompt_card || d.promptCard,
         } as Question;
       }),
     );
