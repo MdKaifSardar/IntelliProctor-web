@@ -202,30 +202,40 @@ export async function generateAICoPilotResponse(
         }
 
         history.push({ role: d.role as "user" | "model", content });
-    });
+    });    // 4. Fetch Session, Interview Delivery Method & Model Choice
+    const [sessionSnap, intSnap] = await Promise.all([
+      sessionRef.get(),
+      adminDb.doc(`organizations/${orgId}/jobs/${jobId}/interviews/${interviewId}`).get(),
+    ]);
 
-    // 4. Fetch Session & Model Choice
-    const sessionSnap = await sessionRef.get();
     const sessionData = sessionSnap.data();
     const modelId = sessionData?.modelId || DEFAULT_MODEL_ID;
+
+    const intData = intSnap.data();
+    const deliveryMethod = intData?.delivery_method ?? intData?.deliveryMethod ?? intData?.config?.delivery_method;
+
+    // Intent Sanitizer Guard for AI Voice Interviews
+    let finalIntents = intents;
+    if (deliveryMethod === "AI_INTERVIEW_WEB") {
+      finalIntents = intents.map((t) => (t === "MCQ" || t === "MULTI_SELECT" ? "TEXT" : t));
+    }
     
     const engine = getAIEngine(modelId);
 
     // 5. Build Dynamic System Prompt
-    const systemPromptOverride = getSystemPrompt(intents);
+    const systemPromptOverride = getSystemPrompt(finalIntents, deliveryMethod);
 
     // 6. Generate Response & Title (Concurrent)
     const promises: Promise<any>[] = [
       engine.chat(history, userPrompt, undefined, systemPromptOverride)
     ];
 
+    // Naming Trigger (Non-blocking check)
     let titlePromise: Promise<string | undefined> | null = null;
     if (sessionData?.namingStatus === "PENDING") {
       const timeoutPromise = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 3000));
       titlePromise = Promise.race([
-        engine.generateTitle(userPrompt).catch(() => {
-          return undefined;
-        }),
+        engine.generateTitle(userPrompt).catch(() => undefined),
         timeoutPromise
       ]);
       promises.push(titlePromise);
@@ -234,10 +244,8 @@ export async function generateAICoPilotResponse(
     const results = await Promise.all(promises);
     const response = results[0];
     const newTitle = titlePromise ? results[1] : undefined;
-    
 
-
-    // 7. Safety Check: Detect "Schema Echo" (When AI returns the schema definition instead of data)
+    // 7. Safety Check: Detect "Schema Echo"
     const rawResponse = response as any;
     if (rawResponse.$schema || rawResponse.definitions || (rawResponse.$ref && !rawResponse.intent)) {
       throw new Error("AI returned a template instead of actual content. Please try a more specific request.");
@@ -245,8 +253,40 @@ export async function generateAICoPilotResponse(
 
     const parsed = response;
 
-    // 8. Signature Validation
-    if (intents.includes("CODE") && parsed.questions) {
+    // Post-Processing & Validation Guard for AI Voice Interviews
+    if (deliveryMethod === "AI_INTERVIEW_WEB" && parsed.questions) {
+      parsed.questions = parsed.questions.map((q: any) => {
+        // Ensure key concepts rubric is present
+        if (!q.rubric || !q.rubric.key_concepts || q.rubric.key_concepts.length === 0) {
+          q.rubric = {
+            key_concepts: [
+              {
+                id: "c_1",
+                name: q.text ? q.text.substring(0, 30) : "Technical Proficiency",
+                criteria: `Demonstrates solid understanding of ${q.text || "topic"}`,
+                weight: 100,
+              },
+            ],
+          };
+        }
+        // Force type to TEXT or CODE
+        if (q.type !== "CODE") {
+          q.type = "TEXT";
+        }
+        // Clean up unused standard fields
+        delete q.options;
+        delete q.correctAnswers;
+        delete q.signatures;
+        delete q.starterCodes;
+        delete q.solutions;
+        delete q.publicTestCases;
+        delete q.hiddenTestCases;
+        return q;
+      });
+    }
+
+    // 8. Signature Validation for standard web coding questions
+    if (deliveryMethod !== "AI_INTERVIEW_WEB" && finalIntents.includes("CODE") && parsed.questions) {
       parsed.questions = parsed.questions.map((q: any) => {
         if (q.type === "CODE") {
           const validation = SignatureValidator.validate(q as any);

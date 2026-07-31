@@ -164,8 +164,42 @@ export default function ReviewOverlay({
                 </div>
               )}
 
-              {/* Coding Specs for Review */}
-              {q.type === "CODE" && isExpanded && (
+              {/* AI Voice Key Concept Rubric Display */}
+              {((q as any).rubric?.key_concepts?.length ?? 0) > 0 && (
+                <div className="mt-2.5 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-lg p-2.5 space-y-1.5">
+                  <div className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-wide">
+                    Key Concept Rubric ({(q as any).rubric?.key_concepts?.length} Concepts)
+                  </div>
+                  <div className="space-y-1">
+                    {(q as any).rubric?.key_concepts?.map((c: any, cIdx: number) => (
+                      <div key={cIdx} className="flex items-center justify-between text-[11px] bg-[var(--color-bg-tertiary)] px-2 py-1 rounded border border-[var(--color-border)]">
+                        <span className="font-semibold text-[var(--color-text)] truncate">{c.name}</span>
+                        <span className="text-[9px] font-mono text-[var(--color-primary)] ml-2">{c.weight}%</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* AI Voice Visual Code Card Display */}
+              {((q as any).prompt_card?.content || (q as any).promptCard?.content) && (
+                <div className="mt-2.5 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-lg p-2.5 space-y-1">
+                  <div className="text-[10px] font-bold text-[var(--color-text-secondary)] uppercase tracking-wide">
+                    Visual Code Reference Card
+                  </div>
+                  <SyntaxHighlighter
+                    style={vscDarkPlus as any}
+                    language="python"
+                    PreTag="div"
+                    customStyle={{ margin: 0, padding: '0.5rem', background: 'var(--color-bg-tertiary)', fontSize: '10px', maxWidth: '100%', overflowX: 'auto' }}
+                  >
+                    {(q as any).prompt_card?.content || (q as any).promptCard?.content || ""}
+                  </SyntaxHighlighter>
+                </div>
+              )}
+
+              {/* Coding Specs for Standard Web Assessments */}
+              {q.type === "CODE" && !(q as any).rubric && isExpanded && (
                 <CodeDetailView 
                   languages={q.languages}
                   starterCodes={q.starterCodes}

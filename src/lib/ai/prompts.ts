@@ -66,11 +66,24 @@ Generate a structured curriculum (topics and descriptions) based on the job role
 `;
 
 /**
+ * MODULE: AI VOICE INTERVIEW TOPICS
+ * Contains rules for generating voice topics, key concept rubrics, and visual prompt cards.
+ */
+const MODULE_AI_VOICE_TOPIC = `
+### AI VOICE INTERVIEW RULES:
+1. VOICE TOPIC TYPES ONLY: Generate ONLY open-ended Voice Topics ("TEXT") or Code Discussion Topics ("CODE"). DO NOT generate MCQ options or compiler testcases.
+2. KEY CONCEPT RUBRIC: Every generated question MUST include a "rubric" object containing "key_concepts" (an array of 2 to 4 objects with "name", "criteria", and "weight"). Concept weights for a question MUST sum to 100.
+3. VISUAL CODE CARD: For "CODE" questions, include a "prompt_card" object with "card_type": "CODE_SNIPPET" and "content" containing the code snippet to be displayed on the candidate's screen during discussion.
+`;
+
+/**
  * DYNAMIC SCHEMA FACTORY
- * Generates a focused JSON schema based on selected tasks.
+ * Generates a focused JSON schema based on selected tasks and delivery method.
  * Manual implementation to ensure stability across Zod versions.
  */
-function getDynamicSchema(tasks: AITask[]) {
+function getDynamicSchema(tasks: AITask[], deliveryMethod?: string) {
+    const isAIInterview = deliveryMethod === "AI_INTERVIEW_WEB";
+
     const schema: any = {
         type: "object",
         properties: {
@@ -106,70 +119,104 @@ function getDynamicSchema(tasks: AITask[]) {
     }
 
     if (tasks.some(t => ["MCQ", "MULTI_SELECT", "CODE", "TEXT"].includes(t))) {
-        // Shared Data Types for coding
-        const dataTypes = ["integer", "float", "string", "boolean", "integer_array", "string_array", "float_array", "treeNode", "listNode", "object", "void"];
-
         // Base fields for all questions
         const questionProperties: any = {
-            type: { type: "string", enum: ["MCQ", "MULTI_SELECT", "TEXT", "CODE"] },
+            type: { type: "string", enum: isAIInterview ? ["TEXT", "CODE"] : ["MCQ", "MULTI_SELECT", "TEXT", "CODE"] },
             difficulty: { type: "string", enum: ["easy", "medium", "hard"] },
-            text: { type: "string", description: "The problem narrative. FORBIDDEN: Do not include function names, signatures, input/output examples, or constraints here. These are handled by the metadata." },
+            text: { type: "string", description: "The problem narrative or spoken discussion prompt." },
             points: { type: "number", default: 10 },
-            groupName: { type: "string", description: "The logical group this question belongs to (e.g. 'Binary Trees')" }
+            groupName: { type: "string", description: "The logical group this question belongs to (e.g. 'System Architecture')" }
         };
 
-        if (tasks.includes("MCQ") || tasks.includes("MULTI_SELECT")) {
-            questionProperties.options = { type: "array", items: { type: "string" } };
-            questionProperties.correctAnswers = { type: "array", items: { type: "string" } };
-        }
-
-        if (tasks.includes("CODE")) {
-            questionProperties.languages = { type: "array", items: { type: "string", enum: ["python", "javascript", "java", "cpp", "c"] } };
-            questionProperties.starterCodes = { type: "object", additionalProperties: { type: "string" }, description: "FORBIDDEN: No 'main'. Include structures + function." };
-            questionProperties.solutions = { type: "object", additionalProperties: { type: "string" }, description: "MUST structurally match starter_code identically (include all classes/structs/imports) but with completed logic." };
-            
-            // HIGH-FIDELITY SIGNATURES
-            questionProperties.signatures = { 
-                type: "object", 
-                additionalProperties: { 
-                    type: "object",
-                    properties: {
-                        name: { type: "string", description: "Function name exactly as in starter code" },
-                        returnType: { type: "string", enum: dataTypes },
-                        args: {
-                            type: "array",
-                            items: {
-                                type: "object",
-                                properties: {
-                                    name: { type: "string" },
-                                    type: { type: "string", enum: dataTypes }
-                                },
-                                required: ["name", "type"]
-                            }
-                        }
-                    },
-                    required: ["name", "returnType", "args"]
-                } 
-            };
-
-            // HIGH-FIDELITY TEST CASES
-            const testCaseStructure = {
+        if (isAIInterview) {
+            questionProperties.rubric = {
                 type: "object",
                 properties: {
-                    input: { type: "string", description: "Raw input string (legacy)" },
-                    inputs: { 
-                        type: "object", 
-                        additionalProperties: { type: "string" }, 
-                        description: "Map of argument names to their values. ALWAYS prefer this over 'input'." 
-                    },
-                    output: { type: "string", description: "Expected output. ALWAYS return as a string even for booleans/numbers/arrays." },
-                    expectedMutation: { type: "string", description: "The expected result of an in-place mutation if return type is void." }
+                    key_concepts: {
+                        type: "array",
+                        items: {
+                            type: "object",
+                            properties: {
+                                id: { type: "string" },
+                                name: { type: "string", description: "Concept Name (e.g. 'Dual-Writing Migration')" },
+                                criteria: { type: "string", description: "Grading signal criteria Gemini will evaluate" },
+                                weight: { type: "number", description: "Weight percentage (e.g. 50)" }
+                            },
+                            required: ["name", "criteria", "weight"]
+                        }
+                    }
                 },
-                required: ["inputs", "output"]
+                required: ["key_concepts"]
             };
 
-            questionProperties.publicTestCases = { type: "array", items: testCaseStructure };
-            questionProperties.hiddenTestCases = { type: "array", items: testCaseStructure };
+            if (tasks.includes("CODE")) {
+                questionProperties.prompt_card = {
+                    type: "object",
+                    properties: {
+                        title: { type: "string" },
+                        card_type: { type: "string", enum: ["CODE_SNIPPET", "TEXT"] },
+                        content: { type: "string", description: "The code snippet displayed on candidate screen" }
+                    },
+                    required: ["card_type", "content"]
+                };
+            }
+        } else {
+            // Shared Data Types for standard coding
+            const dataTypes = ["integer", "float", "string", "boolean", "integer_array", "string_array", "float_array", "treeNode", "listNode", "object", "void"];
+
+            if (tasks.includes("MCQ") || tasks.includes("MULTI_SELECT")) {
+                questionProperties.options = { type: "array", items: { type: "string" } };
+                questionProperties.correctAnswers = { type: "array", items: { type: "string" } };
+            }
+
+            if (tasks.includes("CODE")) {
+                questionProperties.languages = { type: "array", items: { type: "string", enum: ["python", "javascript", "java", "cpp", "c"] } };
+                questionProperties.starterCodes = { type: "object", additionalProperties: { type: "string" }, description: "FORBIDDEN: No 'main'. Include structures + function." };
+                questionProperties.solutions = { type: "object", additionalProperties: { type: "string" }, description: "MUST structurally match starter_code identically (include all classes/structs/imports) but with completed logic." };
+                
+                // HIGH-FIDELITY SIGNATURES
+                questionProperties.signatures = { 
+                    type: "object", 
+                    additionalProperties: { 
+                        type: "object",
+                        properties: {
+                            name: { type: "string", description: "Function name exactly as in starter code" },
+                            returnType: { type: "string", enum: dataTypes },
+                            args: {
+                                type: "array",
+                                items: {
+                                    type: "object",
+                                    properties: {
+                                        name: { type: "string" },
+                                        type: { type: "string", enum: dataTypes }
+                                    },
+                                    required: ["name", "type"]
+                                }
+                            }
+                        },
+                        required: ["name", "returnType", "args"]
+                    } 
+                };
+
+                // HIGH-FIDELITY TEST CASES
+                const testCaseStructure = {
+                    type: "object",
+                    properties: {
+                        input: { type: "string", description: "Raw input string (legacy)" },
+                        inputs: { 
+                            type: "object", 
+                            additionalProperties: { type: "string" }, 
+                            description: "Map of argument names to their values. ALWAYS prefer this over 'input'." 
+                        },
+                        output: { type: "string", description: "Expected output. ALWAYS return as a string even for booleans/numbers/arrays." },
+                        expectedMutation: { type: "string", description: "The expected result of an in-place mutation if return type is void." }
+                    },
+                    required: ["inputs", "output"]
+                };
+
+                questionProperties.publicTestCases = { type: "array", items: testCaseStructure };
+                questionProperties.hiddenTestCases = { type: "array", items: testCaseStructure };
+            }
         }
 
         schema.properties.questions = {
@@ -190,14 +237,18 @@ function getDynamicSchema(tasks: AITask[]) {
  * THE ORCHESTRATOR
  * Assembles the final system prompt.
  */
-export function getSystemPrompt(tasks: AITask[]) {
+export function getSystemPrompt(tasks: AITask[], deliveryMethod?: string) {
     let prompt = IDENTITY_SHELL;
     
-    if (tasks.includes("CODE")) prompt += MODULE_CODE;
-    if (tasks.includes("MCQ") || tasks.includes("TEXT")) prompt += MODULE_MCQ;
+    if (deliveryMethod === "AI_INTERVIEW_WEB") {
+        prompt += MODULE_AI_VOICE_TOPIC;
+    } else {
+        if (tasks.includes("CODE")) prompt += MODULE_CODE;
+        if (tasks.includes("MCQ") || tasks.includes("TEXT")) prompt += MODULE_MCQ;
+    }
     if (tasks.includes("SYLLABUS")) prompt += MODULE_SYLLABUS;
 
-    const schema = getDynamicSchema(tasks);
+    const schema = getDynamicSchema(tasks, deliveryMethod);
     const schemaJson = JSON.stringify(schema, null, 2);
     
     prompt += `\n### EXPECTED RESPONSE JSON STRUCTURE:\n${schemaJson}\n`;
