@@ -29,6 +29,12 @@ function LoginForm() {
   const [isLoading, setIsLoading] = useState(true);
   const [googleLoading, setGoogleLoading] = useState(false);
 
+  const getDestination = (memberships: { orgId: string }[]) => {
+    if (memberships.length === 1) return `/org/${memberships[0].orgId}`;
+    if (memberships.length > 1) return "/hub";
+    return "/dashboard";
+  };
+
   const handleRedirect = (fallback: string, replace = false) => {
     const isValidCallback = callbackUrl && callbackUrl.startsWith("/") && !callbackUrl.startsWith("//");
     const target = isValidCallback ? callbackUrl : fallback;
@@ -60,11 +66,7 @@ function LoginForm() {
       }
 
       if (res.success && res.data) {
-        if (res.data.orgMemberships.length > 0) {
-          handleRedirect("/hub", true);
-        } else {
-          handleRedirect("/dashboard", true);
-        }
+        handleRedirect(getDestination(res.data.orgMemberships), true);
       } else {
         await signOutClient();
         setIsLoading(false);
@@ -115,11 +117,7 @@ function LoginForm() {
       toast.success("Welcome back!");
 
       // 4. Route based on role
-      if (result.data.orgMemberships.length > 0) {
-        handleRedirect("/hub");
-      } else {
-        handleRedirect("/dashboard");
-      }
+      handleRedirect(getDestination(result.data.orgMemberships));
     } catch (err: unknown) {
       const error = err as { code?: string; message?: string };
       if (
@@ -136,6 +134,43 @@ function LoginForm() {
       }
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setGoogleLoading(true);
+    try {
+      const idToken = await signInWithGoogle();
+      const result = await loginUser(idToken);
+      if (!result.success || !result.data) {
+        toast.error(result.error ?? "Google sign-in failed");
+        return;
+      }
+      dispatch(
+        setUser({
+          uid: result.data.uid,
+          email: result.data.email,
+          displayName: result.data.displayName,
+        }),
+      );
+      dispatch(
+        setMemberships(
+          result.data.orgMemberships.map((m) => ({
+            orgId: m.orgId,
+            orgName: m.orgName,
+            role: m.role,
+          })),
+        ),
+      );
+      toast.success("Welcome back!");
+      handleRedirect(getDestination(result.data.orgMemberships));
+    } catch (err) {
+      const msg = (err as Error)?.message;
+      if (msg !== "cancelled") {
+        toast.error("Google sign-in failed. Please try again.");
+      }
+    } finally {
+      setGoogleLoading(false);
     }
   };
 
@@ -282,46 +317,7 @@ function LoginForm() {
           <button
             type="button"
             disabled={isLoading || googleLoading}
-            onClick={async () => {
-              setGoogleLoading(true);
-              try {
-                const idToken = await signInWithGoogle();
-                const result = await loginUser(idToken);
-                if (!result.success || !result.data) {
-                  toast.error(result.error ?? "Google sign-in failed");
-                  return;
-                }
-                dispatch(
-                  setUser({
-                    uid: result.data.uid,
-                    email: result.data.email,
-                    displayName: result.data.displayName,
-                  }),
-                );
-                dispatch(
-                  setMemberships(
-                    result.data.orgMemberships.map((m) => ({
-                      orgId: m.orgId,
-                      orgName: m.orgName,
-                      role: m.role,
-                    })),
-                  ),
-                );
-                toast.success("Welcome back!");
-                handleRedirect(
-                  result.data.orgMemberships.length > 0
-                    ? "/hub"
-                    : "/dashboard"
-                );
-              } catch (err) {
-                const msg = (err as Error)?.message;
-                if (msg !== "cancelled") {
-                  toast.error("Google sign-in failed. Please try again.");
-                }
-              } finally {
-                setGoogleLoading(false);
-              }
-            }}
+            onClick={handleGoogleLogin}
             className="w-full flex items-center justify-center gap-3 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] font-medium hover:bg-[var(--color-bg-tertiary)] disabled:opacity-50 disabled:cursor-not-allowed transition"
           >
             <svg className="w-5 h-5" viewBox="0 0 24 24">

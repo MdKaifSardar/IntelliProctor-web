@@ -144,15 +144,6 @@ export default function InvitePortal() {
           })),
         ),
       );
-
-      // Now accept the invite
-      const res = await acceptInvite(inviteData!.orgId, inviteId);
-      if (res.success) {
-        toast.success("Joined organization!");
-        router.push(`/org/${inviteData!.orgId}`);
-      } else {
-        toast.error(res.error || "Failed to join org");
-      }
     } catch (err: any) {
       toast.error(err.message || "Authentication failed");
     } finally {

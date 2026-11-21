@@ -36,7 +36,10 @@ export default function SignupPage() {
       const res = await checkSession();
       if (!mounted) return;
       if (res.success && res.data) {
-        if (res.data.orgMemberships.length > 0) {
+        const memberships = res.data.orgMemberships;
+        if (memberships.length === 1) {
+          router.replace(`/org/${memberships[0].orgId}`);
+        } else if (memberships.length > 1) {
           router.replace("/hub");
         } else {
           router.replace("/dashboard");
@@ -84,7 +87,7 @@ export default function SignupPage() {
       );
 
       toast.success("Account created!");
-      router.push("/hub");
+      router.push("/dashboard");
     } catch (err: unknown) {
       const error = err as { code?: string };
       if (error.code === "auth/email-already-in-use") {
@@ -124,7 +127,7 @@ export default function SignupPage() {
       );
 
       toast.success("Account created!");
-      router.push("/hub");
+      router.push("/dashboard");
     } catch (err) {
       const msg = (err as Error)?.message;
       if (msg !== "cancelled") {
