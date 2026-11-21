@@ -7,7 +7,6 @@ import {
   updateProfile,
   GoogleAuthProvider,
   signInWithPopup,
-  onAuthStateChanged,
   type Auth,
   type User,
 } from "firebase/auth";
@@ -92,43 +91,19 @@ export function getCurrentFirebaseUser(): User | null {
 
 /**
  * Get a fresh ID token for the current user.
- * Wait for auth initialization if currentUser is not yet populated.
+ * Awaits authStateReady() to ensure initial IndexedDB session load has finished.
  */
 export async function getIdToken(): Promise<string | null> {
   const auth = getFirebaseAuth();
-  if (auth.currentUser) {
-    return auth.currentUser.getIdToken(true);
+  await auth.authStateReady();
+
+  if (!auth.currentUser) return null;
+
+  try {
+    return await auth.currentUser.getIdToken(true);
+  } catch {
+    return null;
   }
-
-  return new Promise<string | null>((resolve) => {
-    let resolved = false;
-    
-    const timeout = setTimeout(() => {
-      if (!resolved) {
-        resolved = true;
-        unsubscribe();
-        resolve(null);
-      }
-    }, 15000);
-
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (!resolved) {
-        resolved = true;
-        clearTimeout(timeout);
-        unsubscribe();
-        if (!user) {
-          resolve(null);
-        } else {
-          try {
-            const token = await user.getIdToken(true);
-            resolve(token);
-          } catch {
-            resolve(null);
-          }
-        }
-      }
-    });
-  });
 }
 
 /**
