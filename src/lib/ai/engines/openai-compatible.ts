@@ -63,14 +63,19 @@ export class OpenAICompatibleEngine implements AIEngine {
 
       const sanitizedJson = extractJson(responseText);
 
+      let parsedJson: any = null;
       try {
-        const parsedJson = JSON.parse(sanitizedJson);
+        parsedJson = JSON.parse(sanitizedJson);
         
         // Runtime Schema Validation (Default to AIResponseSchema if none provided)
         const schema = responseSchema || (AIResponseSchema as any as z.ZodType<T>);
         return schema.parse(parsedJson);
       } catch (parseErr) {
         if (parseErr instanceof z.ZodError) {
+          console.error("=================== OPENAI / GROQ SCHEMA ERROR ===================");
+          console.error("[Zod Issues]:", JSON.stringify(parseErr.issues, null, 2));
+          console.error("[Raw AI Parsed JSON]:", JSON.stringify(parsedJson, null, 2));
+          console.error("==================================================================");
         }
         throw {
           code: "INVALID_JSON",

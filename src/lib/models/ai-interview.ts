@@ -51,18 +51,21 @@ export type AIInterviewConfig = z.infer<typeof AIInterviewConfigSchema>;
 // ─── Key Concept Rubric & Visual Prompt Cards ───────
 
 export const KeyConceptSchema = z.object({
-  id: z.string(),
+  id: z.string().optional(),
   name: z.string(),
   description: z.string().optional(),
-  weight: z.number().min(0).max(100).default(20),
-  criteria: z.string(),
+  weight: z.number().default(20),
+  criteria: z.string().optional().default("Demonstrates technical understanding"),
 });
 export type KeyConcept = z.infer<typeof KeyConceptSchema>;
 
 export const PromptCardSchema = z.object({
-  title: z.string(),
-  card_type: z.enum(["TEXT", "DIAGRAM", "CODE_SNIPPET", "ARCHITECTURE"]).default("TEXT"),
-  content: z.string(),
+  title: z.string().optional().default("Visual Reference"),
+  card_type: z.union([
+    z.enum(["TEXT", "DIAGRAM", "CODE_SNIPPET", "ARCHITECTURE", "CODE"]),
+    z.string()
+  ]).default("TEXT"),
+  content: z.string().default(""),
   image_url: z.string().optional(),
 });
 export type PromptCard = z.infer<typeof PromptCardSchema>;

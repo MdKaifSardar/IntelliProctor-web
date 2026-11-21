@@ -256,23 +256,46 @@ export async function generateAICoPilotResponse(
     // Post-Processing & Validation Guard for AI Voice Interviews
     if (deliveryMethod === "AI_INTERVIEW_WEB" && parsed.questions) {
       parsed.questions = parsed.questions.map((q: any) => {
-        // Ensure key concepts rubric is present
+        // Ensure key concepts rubric is present & valid
         if (!q.rubric || !q.rubric.key_concepts || q.rubric.key_concepts.length === 0) {
           q.rubric = {
             key_concepts: [
               {
                 id: "c_1",
-                name: q.text ? q.text.substring(0, 30) : "Technical Proficiency",
+                name: q.text ? q.text.substring(0, 35) : "Technical Proficiency",
                 criteria: `Demonstrates solid understanding of ${q.text || "topic"}`,
                 weight: 100,
               },
             ],
           };
+        } else {
+          // Auto-assign missing concept IDs and balance weights if needed
+          const conceptsCount = q.rubric.key_concepts.length;
+          const defaultWeight = Math.floor(100 / (conceptsCount || 1));
+          
+          q.rubric.key_concepts = q.rubric.key_concepts.map((c: any, idx: number) => ({
+            id: c.id || `c_${idx + 1}`,
+            name: c.name || `Technical Concept ${idx + 1}`,
+            criteria: c.criteria || "Demonstrates core understanding",
+            weight: typeof c.weight === "number" && c.weight > 0 ? c.weight : defaultWeight,
+          }));
         }
+
         // Force type to TEXT or CODE
         if (q.type !== "CODE") {
           q.type = "TEXT";
         }
+
+        // Standardize prompt card title and type for CODE topics
+        if (q.prompt_card || q.promptCard) {
+          const card = q.prompt_card || q.promptCard;
+          q.prompt_card = {
+            title: card.title || "Visual Code Reference",
+            card_type: card.card_type === "CODE" ? "CODE_SNIPPET" : (card.card_type || "CODE_SNIPPET"),
+            content: card.content || "",
+          };
+        }
+
         // Clean up unused standard fields
         delete q.options;
         delete q.correctAnswers;
